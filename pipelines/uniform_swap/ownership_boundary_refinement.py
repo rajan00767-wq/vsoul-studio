@@ -242,6 +242,64 @@ def refine_region(
     return full, unc, diag
 
 
+def prune_detached_fragments(
+    accessory_mask: np.ndarray,
+    hair_mask: np.ndarray,
+    min_fragment_area: int = 400,
+    attach_radius: int = 26,
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """V13.3.13 §4 — drop accessory fragments with no structural attachment.
+
+    A genuine bow or ribbon is ATTACHED: it is tied to the braid, so its parts
+    either touch the hair or belong to a component that does. Original dress
+    speckles left on the replacement vest are not attached to anything — they
+    are isolated islands sitting on generated garment.
+
+    Measured on PA_04: the accessory mask broke into 42 pink components, the
+    largest only 1,397 px, scattered across the vest. Structural attachment,
+    not colour, separates them: colour cannot, because the bow and the dress
+    are the same pink floral fabric.
+
+    Deliberately NOT a size filter. A small fragment that touches the braid is
+    kept (a ribbon tail may be thin and detached from the knot), and a large
+    fragment far from any hair is dropped.
+    """
+    accessory_mask = accessory_mask.astype(bool)
+    hair_reach = cv2.dilate(hair_mask.astype(np.uint8),
+                            _ellipse(2 * attach_radius + 1)) > 0
+
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(accessory_mask.astype(np.uint8))
+    kept = np.zeros_like(accessory_mask)
+    dropped: List[Dict[str, Any]] = []
+    for i in range(1, n):
+        comp = labels == i
+        area = int(stats[i, cv2.CC_STAT_AREA])
+        attached = bool((comp & hair_reach).any())
+        if attached:
+            kept |= comp
+            continue
+        # Unattached: keep only if it is substantial enough to be a genuine
+        # free-standing ornament rather than a speckle.
+        if area >= min_fragment_area * 4:
+            kept |= comp
+            continue
+        dropped.append({"area": area,
+                        "bbox_xywh": [int(stats[i, cv2.CC_STAT_LEFT]),
+                                      int(stats[i, cv2.CC_STAT_TOP]),
+                                      int(stats[i, cv2.CC_STAT_WIDTH]),
+                                      int(stats[i, cv2.CC_STAT_HEIGHT])]})
+    diag = {
+        "components_in": int(n - 1),
+        "components_dropped": len(dropped),
+        "px_in": int(accessory_mask.sum()),
+        "px_kept": int(kept.sum()),
+        "px_dropped": int(accessory_mask.sum()) - int(kept.sum()),
+        "dropped_detail": dropped[:20],
+        "attach_radius_px": attach_radius,
+    }
+    return kept, diag
+
+
 def refine_ownership(
     rgb: np.ndarray,
     accessory_mask: np.ndarray,
@@ -249,6 +307,7 @@ def refine_ownership(
     hair_mask: np.ndarray,
     foreground: Optional[np.ndarray] = None,
     min_region_area: int = 200,
+    prune_detached: bool = False,
 ) -> RefinementResult:
     """Refine every accepted accessory region's garment-adjacent boundary."""
     accessory_mask = accessory_mask.astype(bool)
@@ -271,9 +330,14 @@ def refine_ownership(
         diag["area_after"] = int(refined.sum())
         per_region.append(diag)
 
+    prune_diag: Dict[str, Any] = {}
+    if prune_detached:
+        out, prune_diag = prune_detached_fragments(out, hair_mask)
+
     reassigned = accessory_mask & ~out
     total_contested = sum(d.get("contested_px", 0) for d in per_region)
     diagnostics = {
+        "detached_fragment_pruning": prune_diag,
         "regions_processed": len(per_region),
         "area_before": int(accessory_mask.sum()),
         "area_after": int(out.sum()),

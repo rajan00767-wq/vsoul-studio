@@ -109,7 +109,8 @@ def accessory_mask(cfg: str, rgb, parse, layer, garment):
         foreground_alpha=parse.get("birefnet_alpha"))
     res = run(ev, enable_texture_evidence=True, enable_partitioning=True)
     ref = refine_ownership(rgb, res["accessory_mask"], garment, hair,
-                           foreground=ev.foreground)
+                           foreground=ev.foreground,
+                           prune_detached=True)
     return ref.accessory_mask
 
 
