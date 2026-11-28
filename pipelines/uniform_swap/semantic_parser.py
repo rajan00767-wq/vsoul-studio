@@ -98,6 +98,13 @@ class SemanticParser:
         result: Dict[str, Any] = {
             "schp_labels": schp_labels,
             "schp_probs": schp_probs,
+            # V13.3.13 §3: SCHP already computes these true softmax maps on every
+            # call (schp_service returns them whenever return_probabilities is
+            # set), but they were dropped here, so downstream consumers had only
+            # hard labels and had to fall back to morphological proxies for
+            # confidence. Surfacing them costs no extra inference.
+            "schp_hair_prob": schp_res.get("hair_prob"),
+            "schp_clothing_prob": schp_res.get("clothing_prob"),
             "bisenet_res": bisenet_res,
             "bisenet_parsing": bisenet_res.get("parsing"),
             "birefnet_alpha": birefnet_alpha,

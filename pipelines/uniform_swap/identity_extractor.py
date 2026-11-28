@@ -16,6 +16,7 @@ Implements:
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -41,11 +42,119 @@ from pipelines.uniform_swap.ontology_registry import (
 logger = logging.getLogger(__name__)
 
 
+def _experimental_discovery_enabled(parse_data: Optional[Dict[str, Any]]) -> bool:
+    """Is the V13.3.13 experimental accessory discovery path switched on?
+
+    Explicit opt-in only, so production behaviour is unchanged unless asked for.
+    `parse_data` wins over the environment, so a harness can enable it per call
+    without mutating global state.
+    """
+    if isinstance(parse_data, dict) and "experimental_accessory_discovery" in parse_data:
+        return bool(parse_data["experimental_accessory_discovery"])
+    return os.environ.get("UNIFORM_SWAP_EXPERIMENTAL_ACCESSORY_DISCOVERY", "") == "1"
+
+
 class IdentityExtractor:
     """Manages clean garment-free identity layer extraction and validation."""
 
     def __init__(self) -> None:
         pass
+
+    def _run_experimental_accessory_discovery(
+        self,
+        rgb: np.ndarray,
+        hair_mask: np.ndarray,
+        garment_mask: np.ndarray,
+        face_mask: np.ndarray,
+        neck_mask: np.ndarray,
+        parse_data: Dict[str, Any],
+        birefnet_alpha: Optional[np.ndarray],
+        face_center: Tuple[float, float],
+        face_height: float,
+        face_width: float,
+        chin_y: float,
+    ) -> Optional[Dict[str, Any]]:
+        """Configuration E discovery, reusing the existing semantic parse.
+
+        No model is loaded and no segmentation is re-run: SCHP's real softmax
+        maps come from `parse_data`, BiSeNet contributes hard labels only (it
+        exposes no probabilities — a measured §6 limitation, never faked), and
+        BiRefNet alpha is foreground support only.
+        """
+        try:
+            from pipelines.uniform_swap.accessory_discovery import build_evidence, run as run_disc
+        except Exception as exc:  # noqa: BLE001 - experimental path must never break production
+            logger.warning("[IDENTITY_EXTRACTOR][EXPERIMENTAL_D] unavailable: %s", exc)
+            return None
+
+        # Real SCHP probabilities when the parse carried them; otherwise the
+        # module falls back to morphological bands and records that it did.
+        hair_prob = parse_data.get("schp_hair_prob")
+        garment_prob = parse_data.get("schp_clothing_prob")
+        schp_probs = parse_data.get("schp_probs")
+        if hair_prob is None and schp_probs is not None:
+            hair_prob = schp_probs[SCHP_HAIR]
+        if garment_prob is None and schp_probs is not None:
+            garment_prob = np.sum(schp_probs[list(SCHP_CLOTHING_CLASSES)], axis=0)
+
+        try:
+            ev = build_evidence(
+                rgb=rgb,
+                hair_mask=hair_mask,
+                garment_mask=garment_mask,
+                face_mask=face_mask,
+                neck_mask=neck_mask,
+                face_center=face_center,
+                face_height=face_height,
+                face_width=face_width,
+                chin_y=chin_y,
+                hair_prob=hair_prob,
+                garment_prob=garment_prob,
+                foreground_alpha=birefnet_alpha,
+            )
+            res = run_disc(
+                ev,
+                enable_confidence_fusion=True,
+                enable_independent_discovery=True,
+                enable_refined_ownership=True,
+                enable_texture_evidence=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "[IDENTITY_EXTRACTOR][EXPERIMENTAL_D] discovery failed, keeping legacy: %s", exc
+            )
+            return None
+
+        objects: List[Dict[str, Any]] = []
+        for c in res["components"]:
+            if c.verdict != "accepted":
+                continue
+            objects.append({
+                "id": c.index,
+                "area": int(np.sum(c.mask)),
+                "centroid": c.centroid,
+                "bbox": c.bbox,
+                "median_rgb": list(c.median_rgb),
+                "mask": c.mask,
+                "ownership_score": c.score,
+                "ownership_cues": c.cues,
+                "source": "experimental_config_e",
+            })
+
+        return {
+            "accessory_mask": res["accessory_mask"],
+            "accessory_objects": objects,
+            "counts": res["counts"],
+            "legacy_mask": np.zeros(rgb.shape[:2], dtype=bool),
+            "diagnostic_masks": {
+                "exp_candidates": res["candidates"],
+                "exp_accepted": res["accessory_mask"],
+                "exp_rejected": res["rejected_mask"],
+                "exp_uncertain": res["uncertain_mask"],
+                "exp_alpha": res["accessory_alpha"],
+                "exp_diagnostics": res["diagnostics"],
+            },
+        }
 
     def extract_semantic_hair_accessories(
         self,
@@ -470,6 +579,52 @@ class IdentityExtractor:
             birefnet_alpha=birefnet_alpha,
             face_bbox=(fx1, fy1, fx2, fy2),
         )
+
+        # 4a. V13.3.13 §2 — EXPERIMENTAL staged accessory discovery (Configuration E).
+        #
+        # Opt-in only, via UNIFORM_SWAP_EXPERIMENTAL_ACCESSORY_DISCOVERY=1 or
+        # parse_data["experimental_accessory_discovery"]. Production default is
+        # unchanged: the legacy result above is delivered untouched.
+        #
+        # Measured basis: ~95% of the accessory pixels lost under translation
+        # never become candidates at all (4,999 of 5,255 px), and candidate
+        # recall falls 0.7979 -> 0.5447 for a 25x20 px shift. The replacement
+        # treats hair overlap as evidence rather than a prerequisite.
+        #
+        # This REPLACES the legacy mask when enabled rather than unioning with
+        # it: a union would silently reinstate the legacy vibrant-accessory
+        # bypass that §2 requires removed from the experimental path.
+        if _experimental_discovery_enabled(parse_data):
+            exp_result = self._run_experimental_accessory_discovery(
+                rgb=immutable_original_rgb,
+                hair_mask=orig_hair_mask,
+                garment_mask=np.isin(schp_labels, tuple(SCHP_CLOTHING_CLASSES))
+                | (np.isin(bisenet_p, tuple(BISENET_CLOTH)) if bisenet_p is not None
+                   else np.zeros((h, w), dtype=bool)),
+                face_mask=orig_face_mask,
+                neck_mask=orig_neck_mask,
+                parse_data=parse_data,
+                birefnet_alpha=birefnet_alpha,
+                face_center=(fcx, float(fy1 + fy2) * 0.5),
+                face_height=fh,
+                face_width=fw,
+                chin_y=float(chin_y),
+            )
+            if exp_result is not None:
+                legacy_acc_px = int(np.sum(orig_acc_mask))
+                orig_acc_mask = exp_result["accessory_mask"]
+                acc_objects = exp_result["accessory_objects"]
+                diag_masks = {**(diag_masks or {}), **exp_result["diagnostic_masks"]}
+                diag_masks["legacy_accessory_mask"] = exp_result["legacy_mask"]
+                logger.info(
+                    "[IDENTITY_EXTRACTOR][EXPERIMENTAL_D] Accessory ownership replaced: "
+                    "legacy %d px -> experimental %d px (%d accepted, %d rejected, "
+                    "%d uncertain components)",
+                    legacy_acc_px, int(np.sum(orig_acc_mask)),
+                    exp_result["counts"]["accepted"],
+                    exp_result["counts"]["rejected"],
+                    exp_result["counts"]["uncertain"],
+                )
 
         # Protect accessories first: accessories merge into hair/identity
         orig_hair_mask |= orig_acc_mask
