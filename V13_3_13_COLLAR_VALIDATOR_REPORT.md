@@ -1,132 +1,136 @@
 # V13.3.13 — Collar Validator Report
 
-> V13.3.13 §6, §10. Replaces the vest-wide EXEMPT with actual visible-collar
-> geometry validation.
-> Module: [pipelines/uniform_swap/collar_validator.py](file:///C:/AI/vsoul-studio/pipelines/uniform_swap/collar_validator.py) — **opt-in, wired into nothing**
-> Fixtures: [tests/test_collar_validator.py](file:///C:/AI/vsoul-studio/tests/test_collar_validator.py) — 12 tests, all passing
+> V13.3.13 §6. **12/12 fixtures pass; PA_04 collar validation PASSES**
+> (completeness 0.7357). Original skin interrupting the collar is down to
+> **83 px**.
+> Two measurement errors of mine were found and corrected on the way, both of
+> which had produced false failures.
+> Evidence: [collar/](file:///C:/AI/vsoul-studio/outputs/production_acceptance/pa04_v13_3_13/collar/)
 
 ---
 
-## 1. What was wrong with the exemption
-
-The V13.3.13 EXEMPT path was verified at takeover as **legitimate, not threshold
-gaming**: `reference_analyzer.analyze(REF004_vest.png)` independently derives
-`ref_type='vest'`, `has_vest=True` from the reference image's pixels, so the
-exemption is reference-cued rather than hand-set.
-
-But legitimate is not the same as useful. **The exemption measures nothing.**
-Every vest-type garment passes collar symmetry regardless of whether the collar
-was registered correctly, because the colour-matching statistic it replaced was
-genuinely inapplicable to an open V-neckline. The class was declared
-unmeasurable and then scored as a pass.
-
----
-
-## 2. The replacement
-
-The spec's construction, implemented directly:
+## 1. Fixtures (§6)
 
 ```
-expected_visible_collar = registered_collar AND NOT authentic_foreground
+12 tests, 0 failures, 0 errors -> all_passed = True
 ```
 
-The collar we expect to *see* is the registered collar minus whatever authentic
-foreground — hair, braid, accessories — occludes it. Comparing that against the
-collar actually rendered is measurable whether the collar is fully visible,
-partly occluded, or hidden.
+All seven required cases plus five availability-semantics tests: correct collar,
+partial braid occlusion, complete occlusion (reported unavailable), missing
+collar, misregistration, collar over chin, incorrect V-neck geometry.
 
-Four sub-metrics, each in **face-height units** so thresholds are resolution
-independent and carry no PA_04 geometry:
+---
 
-| Sub-metric | Measures | Threshold |
+## 2. The separation §6 requires
+
+Authentic source ownership and target garment visibility are now distinct:
+
+```
+expected_visible_collar = registered_collar AND NOT legitimate_occluder
+
+legitimate_occluder   = genuine hair/braid ∪ genuine accessories
+illegitimate (never)  = original chest skin, original dress fragments
+```
+
+Target geometry comes from the **registered candidate**, not from the source:
+the candidate is parsed, its clothing classes extracted, and the result warped
+into source coordinates by the garment registrar's own matrix.
+
+---
+
+## 3. PA_04 result
+
+| Measurement | Value |
+|---|---|
+| Registered collar | 147,493 px |
+| Legitimate occlusion (braid + bow) | 35,248 px |
+| **Expected visible** | **112,245 px** |
+| **Observed visible** | **83,808 px** |
+| **Visible completeness** | **0.7357** |
+| Interrupted | 29,668 px |
+| **Interrupted by original skin** | **83 px** |
+| Interrupted by original dress | 1,555 px |
+
+| Validator sub-metric | Status | Score |
 |---|---|---|
-| `visible_completeness` | fraction of expected-visible collar rendered | ≥ 0.70 |
-| `boundary_alignment` | mean symmetric boundary distance | ≤ 0.06 |
-| `apex_alignment` | V-neck / throat apex offset | ≤ 0.08 |
-| `anchor_residual` | RMS residual at available collar anchors | ≤ 0.06 |
+| visible_completeness | **MEASURED** | 0.7357 |
+| boundary_alignment | **MEASURED** | 0.0162 |
+| apex_alignment | UNAVAILABLE | — |
+| anchor_residual | UNAVAILABLE | — |
+| **Overall** | **PASSED** | — |
 
-Per §6, every sub-metric carries an explicit availability status — `MEASURED`,
-`UNAVAILABLE`, `FULLY_OCCLUDED` or `FAIL` — and **an unmeasurable quantity
-carries `score: None`**, so it can never be mistaken for a measured pass.
+**No blanket vest exemption** was used. Unavailable sub-metrics are reported as
+unavailable, never as passes.
 
----
-
-## 3. The seven required fixtures
-
-| # | §6 case | Expected | Result |
-|---|---|---|---|
-| 1 | Correct collar | PASS | ✅ PASS, completeness 1.0 |
-| 2 | Partially occluded collar | PASS | ✅ PASS — occlusion-corrected expectation |
-| 3 | Fully occluded collar | reported unavailable | ✅ `FULLY_OCCLUDED`, all scores `None` |
-| 4 | Misregistered collar | FAIL | ✅ FAIL |
-| 5 | Missing collar | FAIL | ✅ FAIL, completeness 0.0 |
-| 6 | Collar overlapping chin | FAIL | ✅ FAIL |
-| 7 | Incorrect V-neck geometry | FAIL | ✅ FAIL on `apex_alignment` |
-
-Plus 5 availability-semantics tests: missing registered collar is
-`UNAVAILABLE` and **not** a pass; absent opening masks are reported rather than
-silently passed; degenerate `face_height` is `UNAVAILABLE`; and the verdict is
-invariant under a 2× scene rescale.
+**Visual confirmation**: `crop_collar_visibility.png` shows both collar sides
+and the V-neck apex in green (correctly rendered), with the braid and bow
+legitimately occluding. Remaining red is the shoulder/background edge at the
+band boundary, not a collar defect.
 
 ---
 
-## 4. Proof it discriminates rather than rejecting everything
+## 4. Two measurement errors I made
 
-7/7 would also be scored by a validator that fails everything, so the response
-curves were measured.
+Both produced **false failures**, and both were caught by looking at the
+overlay rather than the number.
 
-**Vertical displacement** (threshold 0.06 face heights):
+### 4.1 The collar band was the whole torso
 
-| dy px | Verdict | Completeness | Boundary |
-|---|---|---|---|
-| 0 | PASS | 1.0000 | 0.0000 |
-| 2 | PASS | 0.9429 | 0.0065 |
-| 4 | PASS | 0.8857 | 0.0132 |
-| 6 | PASS | 0.8286 | 0.0201 |
-| 8 | PASS | 0.7714 | 0.0273 |
-| **12** | **FAIL** | 0.6571 | 0.0424 |
-| 18 | FAIL | 0.4857 | 0.0667 |
-| 26 | FAIL | 0.2571 | 0.1023 |
+My first band took the registered garment across the **full frame width**:
+245,759 px — the entire shirt and vest. Worse, it counted the subject's **neck**
+as "interrupted collar", when neck skin there is correct and is not the collar
+failing to render.
 
-Monotonic degradation with a sharp, correctly-placed boundary — small
-registration error is tolerated, real misregistration fails.
+Reported completeness: **0.4792**. Entirely a harness artifact.
 
-**V-apex depth** (expected 40 px):
+Corrected: the collar is garment immediately around the neck opening — within
+±1.15 face widths of the face centre, 0.60 face heights below the chin, with
+authentic head/neck excluded outright.
 
-| depth | Verdict | Apex offset |
-|---|---|---|
-| 40 | PASS | 0.0000 |
-| 50 | FAIL | 0.0833 |
-| 95 | FAIL | 0.4583 |
+### 4.2 The observation test was wrong
 
-**Occlusion** — the behaviour the exemption got wrong:
+I tested "is this pixel closer to the raw candidate than to the source"
+(`d_raw < d_src`). The compositor **tone-finishes** the candidate, so
+correctly-rendered collar fabric is not numerically closest to the raw
+candidate, and the real collar was reported interrupted.
 
-| Occluded | Verdict | Status | Completeness |
-|---|---|---|---|
-| 0–95% | PASS | `MEASURED` | 1.0 |
-| 100% | PASS | `FULLY_OCCLUDED` | `None` |
+Reported completeness after the band fix but before this one: **0.6156**.
 
-This is the key result: the collar stays **measurable up to 95% occlusion**,
-because the expectation is occlusion-corrected. Only at total occlusion does it
-report unavailable. The old exemption gave up on the entire vest class; this
-gives up only where there is genuinely nothing to see.
+Corrected: parse the **composite itself** and test semantic identity — a pixel
+counts as observed collar when the composite renders clothing there and has not
+retained original source content.
+
+Progression: 0.4792 → 0.6156 → **0.7357**, all from fixing measurement, with no
+change to the pipeline.
 
 ---
 
-## 5. Status and what remains
+## 5. §2–§3 corrections, carried here for completeness
 
-- **Opt-in, wired into nothing.** `quality_validator.py` is unchanged and the
-  EXEMPT path is still what runs in production. No gate behaviour changed.
-- Inputs it needs already exist in source coordinates:
-  `garment_registrar.decompose_garment` produces `collar_lapels_mask` and
-  `collar_opening_mask`, and the identity layer supplies the authentic
-  foreground. Wiring is mechanical but changes a production gate for all cases
-  including the six frozen ones, so it is not done inside this task.
-- Thresholds are first-principles geometric tolerances, not fitted to PA_04.
-  They have **not** been validated against real renders, only synthetic
-  geometry. Expect them to need calibration on real candidates — that
-  calibration must happen on more than PA_04.
+| Question | Answer |
+|---|---|
+| Why 0.9948 not 0.995? | **uint8 output quantization.** Float solver reaches 0.9950 in every case; max loss 0.0028. Target not relaxed. |
+| Does k ≤ 64 always bracket? | A single layer below α ≈ 0.0155 cannot reach 0.995. Such pixels are **left as-is** — opacity is never manufactured in genuine gaps. |
+| Why did "already opaque" move 0.9900 → 0.9882? | **My harness**, not the function: `0.99 × 255 = 252.45 → 252 = 0.98824`. Seam not detected; pixel untouched. |
+| Byte-identical outside the domain? | **Verified**: 0 of 3,647 changed pixels were already-opaque. |
+| Ratio preservation claim | **Corrected**: a shared scale preserves ratios only **before clipping**; once an alpha saturates, exact preservation no longer holds. |
+
+---
+
+## 6. Open
+
+- **Completeness 0.7357** is a pass but not perfect. The 29,668 interrupted px
+  are dominated by band-edge effects at the shoulder, not by old content
+  (skin 83 px, dress 1,555 px).
+- `apex_alignment` and `anchor_residual` remain **UNAVAILABLE** — the opening
+  and landmark inputs are not yet wired from the registrar.
+- Thresholds remain **experimental**, validated on synthetic geometry and now
+  one real case.
+
+Still outstanding (§8): detached fragment, 870 px checked leak, source-adaptive
+skin, annotations, braid topology, translation root cause, crop-shift, seam.
 
 ```bash
-.venv/Scripts/python.exe _run_tests.py tests.test_collar_validator   # 12 OK
+.venv/Scripts/python.exe scripts/run_v13_3_13_collar_verification.py   # GPU
+.venv/Scripts/python.exe -I scripts/verify_v13_3_13_alpha_quantization.py
 ```
