@@ -312,12 +312,47 @@ def discover_candidates(ev: Evidence) -> Tuple[np.ndarray, Dict[str, Any]]:
 
 # ──────────────── stage 3: component-level ownership ────────────────
 
+def _iter_regions(
+    ev: Evidence,
+    candidates: np.ndarray,
+    min_area: int,
+    enable_partitioning: bool,
+):
+    """Yield (mask, index) for each independently ownable region.
+
+    With partitioning off this is one region per connected component, the
+    V13.3.13 behaviour. With it on, mixed-ownership components are split first
+    (§4), so a bow resting on a dress is scored on its own evidence instead of
+    inheriting the dress's.
+    """
+    if enable_partitioning:
+        from pipelines.uniform_swap.candidate_partitioning import partition_candidates
+
+        hair_any = ev.hair_high | ev.hair_uncertain
+        subs, diag = partition_candidates(
+            ev.rgb, candidates, hair_mask=hair_any, min_component_area=min_area
+        )
+        # Record before yielding: a generator's trailing statements never run
+        # if the consumer stops early.
+        ev.diagnostics["partitioning"] = diag
+        for i, s in enumerate(subs):
+            yield s.mask, i
+        return
+
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(candidates.astype(np.uint8))
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] < min_area:
+            continue
+        yield labels == i, i
+
+
 def classify_components(
     ev: Evidence,
     candidates: np.ndarray,
     min_area: int = 60,
     max_area_ratio: float = 0.25,
     enable_texture_evidence: bool = True,
+    enable_partitioning: bool = False,
 ) -> List[Component]:
     """Decide ownership per connected object on the balance of evidence.
 
@@ -327,7 +362,6 @@ def classify_components(
     """
     h, w = ev.rgb.shape[:2]
     lab = cv2.cvtColor(ev.rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
-    n, labels, stats, cents = cv2.connectedComponentsWithStats(candidates.astype(np.uint8))
 
     hair_any = ev.hair_high | ev.hair_uncertain
     hair_dil = cv2.dilate(hair_any.astype(np.uint8), _ellipse(13)) > 0
@@ -343,12 +377,12 @@ def classify_components(
     max_area = int(max_area_ratio * h * w)
 
     out: List[Component] = []
-    for i in range(1, n):
-        comp = labels == i
-        area = int(stats[i, cv2.CC_STAT_AREA])
+    for comp, i in _iter_regions(ev, candidates, min_area, enable_partitioning):
+        area = int(comp.sum())
         if area < min_area or area > max_area:
             continue
-        cx, cy = float(cents[i][0]), float(cents[i][1])
+        rys, rxs = np.where(comp)
+        cx, cy = float(rxs.mean()), float(rys.mean())
         med = np.median(ev.rgb[comp], axis=0).astype(int)
         comp_lab = np.median(lab[comp], axis=0)
 
@@ -374,7 +408,12 @@ def classify_components(
             cues["rgb_boundary"] = 0.0
 
         # Compactness: ornaments are blob-like; garment regions are extended.
-        bw, bh = int(stats[i, cv2.CC_STAT_WIDTH]), int(stats[i, cv2.CC_STAT_HEIGHT])
+        # Geometry from the region's own mask: with partitioning enabled `i`
+        # indexes a subregion, not a connected component, so component stats
+        # would describe the wrong object.
+        bx0, bx1 = int(rxs.min()), int(rxs.max())
+        by0, by1 = int(rys.min()), int(rys.max())
+        bw, bh = bx1 - bx0 + 1, by1 - by0 + 1
         fill = area / float(max(1, bw * bh))
         extent_ratio = max(bw, bh) / float(max(1, min(bw, bh)))
         cues["compact"] = W_COMPACT * min(1.0, fill * 1.4) * (1.0 if extent_ratio < 6 else 0.3)
@@ -448,7 +487,7 @@ def classify_components(
 
         out.append(Component(
             index=i, mask=comp, area=area, centroid=(cx, cy),
-            bbox=(int(stats[i, cv2.CC_STAT_LEFT]), int(stats[i, cv2.CC_STAT_TOP]), bw, bh),
+            bbox=(bx0, by0, bw, bh),
             median_rgb=(int(med[0]), int(med[1]), int(med[2])),
             score=round(score, 3), verdict=verdict,
             cues={k: round(v, 3) for k, v in cues.items()}, reason=reason,
@@ -518,6 +557,7 @@ def run(
     enable_independent_discovery: bool = True,
     enable_refined_ownership: bool = True,
     enable_texture_evidence: bool = True,
+    enable_partitioning: bool = False,
 ) -> Dict[str, Any]:
     """Run the staged pipeline. Flags exist so §6 can ablate each stage.
 
@@ -542,7 +582,9 @@ def run(
         diag["legacy_hair_prerequisite_applied"] = True
 
     comps = classify_components(
-        ev, candidates, enable_texture_evidence=enable_texture_evidence
+        ev, candidates,
+        enable_texture_evidence=enable_texture_evidence,
+        enable_partitioning=enable_partitioning,
     )
 
     if not enable_refined_ownership:

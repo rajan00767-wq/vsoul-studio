@@ -155,9 +155,34 @@ def lattice_membership(
                 "period_y": py or 0, "period_x": px or 0}
 
     on_lattice = float(np.mean([1.0 if f <= tol else 0.0 for f in fits]))
+
+    # V13.3.13 §5: POSITION on the lattice is not membership OF the lattice.
+    # Measured on PA_04: a floral bow lying on a patterned dress sits at a
+    # lattice phase by coincidence and was charged the full -1.0 penalty,
+    # leaving the correctly-partitioned bow at +1.039 against a 1.2 accept
+    # threshold. An object is part of the garment's pattern only if its OWN
+    # interior carries that pattern's period too. Require the region to repeat
+    # at the garment's period before charging it as lattice.
+    rys2, rxs2 = np.where(region)
+    ry0, ry1 = int(rys2.min()), int(rys2.max())
+    rx0, rx1 = int(rxs2.min()), int(rxs2.max())
+    region_repeats = 0.0
+    if (ry1 - ry0) >= 3 * (py or 10**9) or (rx1 - rx0) >= 3 * (px or 10**9):
+        rmask = region[ry0:ry1 + 1, rx0:rx1 + 1]
+        r_rows = np.where(rmask, np.abs(gy[ry0:ry1 + 1, rx0:rx1 + 1]), 0).sum(axis=1)
+        r_cols = np.where(rmask, np.abs(gx[ry0:ry1 + 1, rx0:rx1 + 1]), 0).sum(axis=0)
+        r_py, r_px = period_of(r_rows), period_of(r_cols)
+        for own, garm in ((r_py, py), (r_px, px)):
+            if own and garm and abs(own - garm) <= max(2, int(0.25 * garm)):
+                region_repeats = 1.0
+                break
+
+    membership = on_lattice * region_repeats
     return {
-        "membership": round(on_lattice, 4),
+        "membership": round(membership, 4),
         "measurable": 1.0,
+        "on_lattice_position": round(on_lattice, 4),
+        "region_repeats_garment_period": region_repeats,
         "period_y": int(py or 0),
         "period_x": int(px or 0),
         "phase_offsets": [round(f, 4) for f in fits],
