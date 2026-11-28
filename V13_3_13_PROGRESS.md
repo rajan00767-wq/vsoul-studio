@@ -30,7 +30,13 @@ and wired into nothing.
 | 1 | Canonical segmentation experiment, opt-in flag | ✅ Implemented and measured — **hypothesis disproved** |
 | 2 | Compare configs A / B / C / D | ✅ A, B, B2 measured. **C and D not run — awaiting your decision, see §4** |
 | 3 | Resolve T04 translation failure | ⚠️ **Not resolved.** Target IoU ≥ 0.98 shown unreachable by reframing |
-| 4 | Remove unsupported accessory heuristics | ⏳ Not started |
+| 2 (cont.) | Recompute attribution with correct classes | ✅ Numbers moved: 95.7% → **95.1%**, SCHP IoU 0.9268 → **0.9502**, BiSeNet 0.9081 → **0.9302** |
+| 3–4 | Staged accessory discovery redesign | ✅ **Measured: IoU 0.7622 → 0.9950, leakage 10,612 → 653 px, 6/6 positives** |
+| 5 | Segmentation perturbation fixtures | ✅ 15 deterministic perturbations; worst-case recall **0.8178** |
+| 6 | Compare configs A/B/C/D | ✅ All four measured; stage contributions separated |
+| 7 | Accessory ownership / contamination fixtures | ✅ 6 positive + 6 negative; vibrant bypass removed. **1 open: neg_checked_shirt 653 px** |
+| 8 | SAM 2 / TTA fallback | ⬜ **Not needed** — §8's condition (recall recovered without extra leakage) was met |
+| 4 (old) | Remove unsupported accessory heuristics | ✅ Superseded by §3–4 above |
 | 5 | Complete neck alpha correction | ⏳ Not started |
 | 6 | Complete collar validation (7 fixtures) | ⏳ Not started |
 | 7 | Validate seam detector (45→95) with negative fixtures | ⏳ Not started |
@@ -71,7 +77,31 @@ pessimistic.
 
 ---
 
-## 4. Decision needed from you
+## 3b. Consumer-side redesign (§2–§7) — measured
+
+12 ground-truth fixtures, **written before the algorithm**:
+
+| Config | cand recall | recall | IoU | positives | negatives clean | leak px |
+|---|---|---|---|---|---|---|
+| A legacy-equivalent | 0.8285 | 0.8285 | 0.7622 | 5/6 | 3/6 | 10,612 |
+| B confidence fusion | 0.8285 | 0.8285 | 0.7622 | 5/6 | 3/6 | 10,612 |
+| C independent discovery | **0.9952** | 0.8285 | 0.7622 | 5/6 | 3/6 | 10,612 |
+| **D refined ownership** | **0.9952** | **0.9952** | **0.9950** | **6/6** | **5/6** | **653** |
+
+Robustness under 15 mask perturbations (config D): worst-case recall **0.8178**,
+leakage never above 181 px — against a production failure where a 25×20 px shift
+alone cut candidate recall to 0.5447.
+
+Details, including three harness bugs I found in my own first run, are in
+[V13_3_13_ACCESSORY_DISCOVERY_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_13_ACCESSORY_DISCOVERY_REPORT.md).
+
+**Still synthetic.** This is algorithm behaviour under controlled ground truth,
+not PA_04 photographic quality. Wiring into the real extractor and re-running
+the 10 transformation tests is the next step and is not done.
+
+---
+
+## 4. Earlier decision (resolved — Option 1 approved)
 
 §2 says configuration C (TTA) is evaluated "only if B fails". B failed — but it
 failed by being *worse than the baseline*, which the rule did not anticipate.
