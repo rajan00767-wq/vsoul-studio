@@ -154,6 +154,50 @@ class OverlapTests(unittest.TestCase):
 
 
 class ExportTests(unittest.TestCase):
+    def test_session_round_trip_preserves_vertex_edits_and_eraser(self):
+        from unittest.mock import patch
+
+        from PIL import Image
+        from tools.annotation_studio import server
+
+        with tempfile.TemporaryDirectory() as temp:
+            store = Path(temp)
+            source = store / "source.png"
+            Image.new("RGB", (64, 64)).save(source)
+            data = annotation_with(bow_outline=[square(10, 10, 40, 40)])
+            data["classes"]["bow_outline"][0]["points"][0] = [12, 10]
+            data["strokes"] = {"bow_outline": [
+                {"points": [[20, 20], [30, 20]], "width": 8, "erase": True},
+                {"points": [[25, 20]], "width": 2, "erase": False},
+                {"points": [[50, 50]], "width": 2, "erase": False},
+            ]}
+            with patch.multiple(server, STORE=store, SOURCE=source,
+                                SAVE_FILE=store / "session.json", EXPORT_DIR=store / "out"):
+                self.assertEqual(json.loads(server.get_annotation().body)["classes"], {})
+                self.assertEqual(json.loads(server.source_meta().body)["width"], 64)
+                self.assertEqual(Path(server.source_image().path), source)
+                self.assertTrue(json.loads(server.save(server.Payload(**data)).body)["ok"])
+                saved = json.loads(server.get_annotation().body)
+                self.assertEqual(saved["classes"], data["classes"])
+                self.assertEqual(saved["strokes"], data["strokes"])
+                self.assertTrue(json.loads(server.do_export(server.Payload(**saved)).body)["ok"])
+
+            out = store / "out"
+            self.assertEqual(json.loads((out / "polygons.json").read_text()), saved)
+            with Image.open(out / "masks/bow_complete.png") as image:
+                self.assertEqual(image.size, (64, 64))
+                self.assertEqual(image.getpixel((20, 20)), 0)
+                self.assertEqual(image.getpixel((25, 20)), 255)
+                self.assertEqual(image.getpixel((50, 50)), 255)
+
+    def test_hole_is_local_to_its_polygon(self):
+        outer = square(1, 1, 40, 40)
+        outer.holes = [square(10, 10, 30, 30).points]
+        ann = annotation_with(bow_loops=[square(15, 15, 25, 25), outer])
+        mask = rasterize_classes(ann, SIZE)["bow_loops"]
+        self.assertTrue(mask[20, 20])
+        self.assertFalse(mask[12, 12])
+
     def test_export_round_trip_and_manifest(self):
         from PIL import Image
 

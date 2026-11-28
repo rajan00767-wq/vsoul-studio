@@ -1,5 +1,38 @@
 # V13.3.13 — Annotation Studio and Hair-Layer Ablation
 
+## Handover verification
+
+The current [Annotation Studio instructions](tools/annotation_studio/README.md)
+cover vertex editing, brush and eraser persistence, and the blank review
+session. The validation suite now has 20 tests.
+
+The cached ablation export is reproducible with
+`.venv/Scripts/python.exe scripts/export_v13_3_13_hair_provenance.py`.
+It reads the four frozen captures and writes to
+`outputs/production_acceptance/pa04_v13_3_13/hair_layer_ablation/cached_provenance/`.
+Arm A matches the archived Configuration H composite byte for byte. All
+four arms have identical saved source and registered candidate RGB. The
+package includes 800 × 1024 composites, native-pixel crops, effective layer
+alpha masks, and signed per-channel RGB deltas. The intersection measures
+shared support of the effective standalone hair and accessory alphas,
+including their softened edges. The preserved captures omit the raw input
+mask pair and per-arm garment alpha.
+
+In the wedge ROI, the dominant compositor weight among skin-colored pixels
+was as follows. The counts use the existing diagnostic skin-color rule.
+
+| Arm | Joint identity | Visible source skin | Garment/background |
+|---|---:|---:|---:|
+| A, Configuration H | 1,014 | 81 | 124 |
+| B, accessories only | 853 | 81 | 124 |
+| C, hair only | 1,014 | 81 | 124 |
+| D, neither | 0 | 81 | 124 |
+
+Hair alone reproduces the wedge count in A. Accessories alone retain much of
+the wedge when hair is disabled. The remaining 205 skin-colored pixels lie
+on the visible source-skin and underlying garment/background layers. This
+revises the wedge interpretation in the original checkpoint below.
+
 > V13.3.13 §2–§8. **Annotation tool built and working.** Hair-layer ablation
 > confirms the dress fragments enter through the **hair layer**, not accessories.
 > Tool: [tools/annotation_studio/](file:///C:/AI/vsoul-studio/tools/annotation_studio/)

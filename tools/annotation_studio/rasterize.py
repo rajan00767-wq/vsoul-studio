@@ -23,7 +23,9 @@ human can see what was drawn twice.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
+import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +43,7 @@ LEAF_CLASSES: List[str] = [
     "bow_knot",
     "bow_loops",
     "ribbon_tails",
+    "bow_outline",
     "legitimate_gaps",
     "original_dress",
     "exposed_skin",
@@ -50,7 +53,7 @@ LEAF_CLASSES: List[str] = [
 
 # parent -> children union
 PARENTS: Dict[str, List[str]] = {
-    "bow_complete": ["bow_knot", "bow_loops", "ribbon_tails"],
+    "bow_complete": ["bow_knot", "bow_loops", "ribbon_tails", "bow_outline"],
 }
 
 # Classes subtracted from a parent after the union.
@@ -65,6 +68,7 @@ CLASS_PRIORITY: List[str] = [
     "bow_knot",
     "bow_loops",
     "ribbon_tails",
+    "bow_outline",
     "legitimate_gaps",
     "fine_hair_strands",
     "upper_braid",
@@ -90,6 +94,7 @@ CLASS_COLOURS: Dict[str, Tuple[int, int, int]] = {
     "background": (90, 90, 90),
     "ambiguous": (255, 60, 60),
     "bow_complete": (255, 40, 180),
+    "bow_outline": (255, 40, 180),
 }
 
 ANNOTATION_VERSION = "1.0"
@@ -126,9 +131,14 @@ def rasterize_shapes(shapes: Sequence[Shape], size: Tuple[int, int]) -> np.ndarr
     w, h = size
     mask = np.zeros((h, w), dtype=np.uint8)
     for s in shapes:
-        _fill(mask, s.points, 1)
+        if not s.holes:
+            _fill(mask, s.points, 1)
+            continue
+        region = np.zeros_like(mask)
+        _fill(region, s.points, 1)
         for hole in s.holes:
-            _fill(mask, hole, 0)
+            _fill(region, hole, 0)
+        mask |= region
     return mask > 0
 
 
@@ -142,7 +152,25 @@ def rasterize_classes(
 
     masks: Dict[str, np.ndarray] = {}
     for name in LEAF_CLASSES:
-        masks[name] = rasterize_shapes(shapes_by_class.get(name, []), size)
+        mask = rasterize_shapes(shapes_by_class.get(name, []), size).astype(np.uint8)
+        raster = annotation.get("rasters", {}).get(name)
+        if raster:
+            from PIL import Image
+
+            data = base64.b64decode(raster.split(",", 1)[-1])
+            with Image.open(io.BytesIO(data)) as image:
+                if image.size != size:
+                    raise ValueError("Brush raster dimensions must match the source.")
+                mask |= np.asarray(image.convert("RGBA"))[:, :, 3] > 10
+        for stroke in annotation.get("strokes", {}).get(name, []):
+            points = np.round(stroke["points"]).astype(np.int32)
+            width = max(1, round(stroke["width"]))
+            value = 0 if stroke["erase"] else 1
+            if len(points) == 1:
+                cv2.circle(mask, tuple(points[0]), width // 2, value, -1)
+            elif len(points) > 1:
+                cv2.polylines(mask, [points], False, value, width)
+        masks[name] = mask > 0
 
     for parent, children in PARENTS.items():
         acc = np.zeros(masks[LEAF_CLASSES[0]].shape, dtype=bool)
