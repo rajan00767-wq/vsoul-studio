@@ -166,6 +166,8 @@ class IdentityExtractor:
         bisenet_parsing: Optional[np.ndarray],
         birefnet_alpha: Optional[np.ndarray],
         face_bbox: Tuple[int, int, int, int],
+        *,
+        experimental_scalar_crown_vibrancy: bool = False,
     ) -> Tuple[np.ndarray, List[Dict[str, Any]], np.ndarray, List[Dict[str, Any]]]:
         """Section 6 & 8: Semantic hair accessory detection without hardcoded color thresholds.
         
@@ -411,7 +413,10 @@ class IdentityExtractor:
 
                     # Exclude skin and clothing; require chromatic distinction from natural scalp hair
                     clean_comp = closed_comp & ~face_mask & ~neck_mask & ~all_garment
-                    if np.sum(clean_comp) >= 25 and (sat_ratio > 0.35 or is_vibrant):
+                    # This branch decides on a whole object. The optional
+                    # experiment uses the existing component HSV predicate.
+                    crown_vibrancy = is_vibrant_comp if experimental_scalar_crown_vibrancy else is_vibrant
+                    if np.sum(clean_comp) >= 25 and (sat_ratio > 0.35 or crown_vibrancy):
                         accessory_mask |= clean_comp
                         obj_entry["mask"] = clean_comp
                         obj_entry["area"] = int(np.sum(clean_comp))
@@ -578,6 +583,8 @@ class IdentityExtractor:
             bisenet_parsing=bisenet_p,
             birefnet_alpha=birefnet_alpha,
             face_bbox=(fx1, fy1, fx2, fy2),
+            **({"experimental_scalar_crown_vibrancy": True}
+               if parse_data.get("experimental_scalar_crown_vibrancy") else {}),
         )
 
         # 4a. V13.3.13 §2 — EXPERIMENTAL staged accessory discovery (Configuration E).
