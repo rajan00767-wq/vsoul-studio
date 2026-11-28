@@ -63,11 +63,15 @@ CROP_REGIONS: Dict[str, Tuple[int, int, int, int]] = {
     "upper_braid": (300, 560, 520, 700),
     "lower_braid": (620, 900, 560, 740),
     "braid_to_bow_attachment": (690, 850, 540, 700),
-    "jaw_to_neck": (420, 580, 300, 520),
-    "neck_to_collar": (520, 680, 280, 540),
-    "left_collar": (540, 720, 180, 400),
-    "right_collar": (540, 720, 420, 640),
-    "vneck_apex": (560, 740, 320, 500),
+    # Corrected V13.3.13: the previous neck/collar boxes sat too high and
+    # showed the chin and jaw. A facial crop must never be labelled as a neck
+    # or collar crop. Measured against the composite: chin ~y560, collar line
+    # ~y640-700, V-neck apex ~y700-760, shoulders ~y700+.
+    "jaw_to_neck": (520, 660, 300, 520),
+    "neck_to_collar": (600, 740, 280, 540),
+    "left_collar": (620, 790, 170, 390),
+    "right_collar": (620, 790, 420, 640),
+    "vneck_apex": (650, 820, 320, 500),
     "bottom_torso_boundary": (900, 1024, 240, 640),
 }
 
