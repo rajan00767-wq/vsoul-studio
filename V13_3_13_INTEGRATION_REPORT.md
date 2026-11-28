@@ -2,8 +2,21 @@
 
 > V13.3.13 §2. Configuration E integrated behind an experimental flag and
 > compared against legacy extraction on **real** PA_04 images.
-> **Headline: the comparison invalidates the reference quantity that the whole
-> V13.3.x accessory effort has been optimising.** See §3.
+>
+> [!CAUTION]
+> **§3 of this report is RETRACTED.** It claimed PA_04 has no hair accessory and
+> that the 15,841 legacy pixels are the subject's pink dress. **That is false.**
+> The photograph contains a multicoloured floral bow tied to a long lateral
+> braid. See [PA04_SOURCE_VERIFICATION](file:///C:/AI/vsoul-studio/V13_3_13_PA04_SOURCE_VERIFICATION_REPORT.md).
+>
+> The corrected finding is the opposite of what §3 claimed: **Configuration E
+> destroyed the genuine bow** (13,594 px → 316 px in the bow region), and its
+> "zero garment overlap" is a **hard veto artefact**, not clean ownership —
+> 46,638 candidates inside the garment mask, 0 accepted, across 13 components.
+> See [GROUND_TRUTH_RECONCILIATION](file:///C:/AI/vsoul-studio/V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md).
+>
+> §1, §2, §5 and §6 of this report remain valid. §4's observations about
+> candidate volume and braid gaps also stand.
 > Harness: [run_v13_3_13_integration.py](file:///C:/AI/vsoul-studio/scripts/run_v13_3_13_integration.py)
 > Data: [integration_results.json](file:///C:/AI/vsoul-studio/outputs/production_acceptance/pa04_v13_3_13/integration/integration_results.json)
 
@@ -62,7 +75,18 @@ below.
 
 ---
 
-## 3. The finding that matters: PA_04 has no hair accessory
+## 3. RETRACTED — "PA_04 has no hair accessory"
+
+> [!CAUTION]
+> Everything in this section is **wrong** and is preserved only so the error is
+> auditable. PA_04 **does** carry a multicoloured floral bow on a lateral braid,
+> confirmed by opening the photograph. My three cues — pink colour, lower-torso
+> position, garment-mask overlap — are all equally consistent with a floral bow
+> resting on a floral dress at the end of a long braid, which is what the image
+> shows. I should have looked at the image before writing the claim.
+> Corrected analysis: [GROUND_TRUTH_RECONCILIATION](file:///C:/AI/vsoul-studio/V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md).
+
+### Original (incorrect) text follows
 
 I measured what the 15,841 "accessory" pixels actually are:
 

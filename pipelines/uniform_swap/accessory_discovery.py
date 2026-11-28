@@ -94,6 +94,9 @@ class Evidence:
     garment_high: np.ndarray       # confident garment
     ambiguous_fg: np.ndarray       # foreground that is neither confidently
     foreground: np.ndarray         # BiRefNet support only
+    # Garment-labelled foreground near hair: an accessory resting on clothing
+    # lands here, so it must stay eligible for candidacy (§5).
+    garment_contested: np.ndarray
     face: np.ndarray
     neck: np.ndarray
     face_center: Tuple[float, float]
@@ -183,6 +186,23 @@ def build_evidence(
         claimed = claimed | neck_mask.astype(bool)
     ambiguous_fg = fg & ~claimed
 
+    # V13.3.13 §5: semantic garment membership must NOT be an unconditional veto.
+    #
+    # Measured on PA_04: the floral bow rests ON the dress, so SCHP labels it
+    # clothing. With `ambiguous_fg = fg & ~claimed` alone, every bow pixel was
+    # excluded from candidacy before ownership could speak, and the bow ROI
+    # collapsed from 13,594 px to 316 px — the bow was destroyed, not cleaned.
+    #
+    # `garment_contested` marks garment-labelled foreground that sits near hair,
+    # i.e. where an accessory could legitimately be mislabelled as clothing. It
+    # is a DISCOVERY aid only: these pixels still have to win on ownership
+    # evidence, so a plain dress adjacent to a braid is not admitted on this
+    # basis alone.
+    hair_reach = cv2.dilate(hair_mask.astype(np.uint8), _ellipse(31)) > 0
+    garment_contested = fg & garment_mask & hair_reach & ~face_mask.astype(bool)
+    if neck_mask is not None:
+        garment_contested &= ~neck_mask.astype(bool)
+
     return Evidence(
         rgb=rgb,
         hair_high=hair_high,
@@ -190,6 +210,7 @@ def build_evidence(
         garment_high=garment_high,
         ambiguous_fg=ambiguous_fg,
         foreground=fg,
+        garment_contested=garment_contested,
         face=face_mask.astype(bool),
         neck=(neck_mask.astype(bool) if neck_mask is not None else np.zeros((h, w), bool)),
         face_center=face_center,
@@ -201,6 +222,7 @@ def build_evidence(
             "hair_high_px": int(hair_high.sum()),
             "hair_uncertain_px": int(hair_uncertain.sum()),
             "garment_high_px": int(garment_high.sum()),
+            "garment_contested_px": int(garment_contested.sum()),
             "ambiguous_fg_px": int(ambiguous_fg.sum()),
             "probabilities_available": probs_available,
         },
@@ -249,8 +271,12 @@ def discover_candidates(ev: Evidence) -> Tuple[np.ndarray, Dict[str, Any]]:
     d_hair = dist_to(hair_ref)
     d_garment = dist_to(garment_ref)
 
-    # (b) differs from both contexts, inside the foreground
-    cue_colour = ev.foreground & (d_hair > 22.0) & (d_garment > 22.0) & ~ev.face & ~ev.neck
+    # (b) differs from both contexts, inside the foreground.
+    # Includes garment-labelled pixels near hair (§5): an accessory lying on
+    # clothing is labelled clothing, and excluding it here destroyed the PA_04
+    # floral bow. Ownership still has to accept it.
+    colour_zone = (ev.foreground | ev.garment_contested) & ~ev.face & ~ev.neck
+    cue_colour = colour_zone & (d_hair > 22.0) & (d_garment > 22.0)
 
     # (c) anomaly within the hair region itself (a bow sitting ON the hair).
     # Must EXCLUDE confident hair: including it meant the hair mass itself
@@ -259,7 +285,9 @@ def discover_candidates(ev: Evidence) -> Tuple[np.ndarray, Dict[str, Any]]:
     hair_zone = cv2.dilate((ev.hair_high | ev.hair_uncertain).astype(np.uint8), _ellipse(9)) > 0
     cue_hair_anomaly = hair_zone & (d_hair > 26.0) & ~ev.hair_high & ~ev.face & ~ev.neck
 
-    candidates = (cue_semantic | cue_colour | cue_hair_anomaly) & ev.foreground
+    candidates = (cue_semantic | cue_colour | cue_hair_anomaly) & (
+        ev.foreground | ev.garment_contested
+    )
     candidates &= ~ev.face & ~ev.neck
     # Never propose confidently-classified hair or garment as an accessory; an
     # accessory is by definition something those classes do not already explain.
@@ -356,8 +384,17 @@ def classify_components(
         cues["off_hair_extension"] = W_OFF_HAIR_EXTENSION * min(1.0, off_hair * 1.5) if touches else 0.0
 
         # ── negative cues ──
+        # V13.3.13 §5: an accessory RESTING ON clothing is labelled clothing, so
+        # raw garment overlap cannot be charged at full weight. But discounting
+        # it entirely inside the contested band also excused a checked shirt's
+        # own squares (measured: both checked negatives leaked again). Contested
+        # overlap is therefore charged at a REDUCED weight rather than zero, and
+        # the texture cues below carry the burden of separating an ornament on
+        # cloth from cloth on cloth.
         g_frac = float((comp & ev.garment_high).sum()) / area
-        cues["garment_continuity"] = W_GARMENT_CONTINUITY * g_frac
+        g_contested = float((comp & ev.garment_high & ev.garment_contested).sum()) / area
+        g_open = max(0.0, g_frac - g_contested)
+        cues["garment_continuity"] = W_GARMENT_CONTINUITY * (g_open + 0.35 * g_contested)
 
         if garment_ref is not None:
             gd = float(np.linalg.norm(comp_lab - garment_ref))
@@ -440,7 +477,12 @@ def refine_boundaries(ev: Evidence, components: List[Component]) -> np.ndarray:
         m = c.mask.copy()
         if garment_ref is not None:
             d = np.linalg.norm(lab - garment_ref[None, None, :], axis=2)
-            bleed = m & ev.garment_high & (d < 16.0)
+            # V13.3.13 §5: strip only pixels that are BOTH confidently garment
+            # AND colour-continuous with it. A floral bow on a floral dress
+            # shares a palette, so a tighter colour radius is used here than the
+            # discovery threshold, and contested pixels the component won on
+            # evidence are never stripped purely for being labelled garment.
+            bleed = m & ev.garment_high & ~ev.garment_contested & (d < 16.0)
             m &= ~bleed
         m &= ~ev.face & ~ev.neck
         if m.sum() >= 20:
