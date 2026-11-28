@@ -4,6 +4,7 @@ import json
 import sys
 import time
 import argparse
+from functools import partial
 
 import cv2
 import numpy as np
@@ -42,7 +43,8 @@ def score(predict, truth, valid):
             "iou": tp / (tp + fp + fn) if tp + fp + fn else None}
 
 
-def evaluate(name, cache, labels, hair, accessory, result):
+def evaluate(name, cache, labels, hair, accessory, result, *, output_dir=OUT):
+    write = partial(save, directory=output_dir)
     rgb, garment, skin, joint = result
     truth_hair = labels["scalp_hair"] | labels["upper_braid"] | labels["lower_braid"]
     bow, dress, exposed = (labels[k] for k in ("bow_complete", "original_dress", "exposed_skin"))
@@ -73,36 +75,36 @@ def evaluate(name, cache, labels, hair, accessory, result):
         "wedge_evaluated_skin_joint_majority_px": int((wedge & exposed & valid & (alpha >= .5)).sum()),
         "face_changed_from_A_px": int(((rgb != cache["baseline"]).any(axis=2) & cache["face"]).sum()),
     }
-    save(f"{name}_source_rgb_weight", np.rint(source_weight * 255).astype(np.uint8))
+    write(f"{name}_source_rgb_weight", np.rint(source_weight * 255).astype(np.uint8))
     if name != "A":
         delta = np.abs(rgb.astype(np.int16) - cache["baseline"]).astype(np.uint8)
-        save(f"{name}_rgb_delta_from_A", delta)
+        write(f"{name}_rgb_delta_from_A", delta)
     for region in ("upper_braid", "lower_braid"):
         m = labels[region] & valid
         retained = m & (joint >= 128)
         _, _, stats, _ = cv2.connectedComponentsWithStats(retained.astype(np.uint8), connectivity=8)
         report[region] = {"rendered_recall": float(retained.sum()/m.sum()),
                           "largest_connected_fraction": float(stats[1:, 4].max(initial=0)/m.sum())}
-    save(f"{name}_composite", rgb)
+    write(f"{name}_composite", rgb)
     for key, mask in (("hair", hair), ("accessory", accessory), ("joint_alpha", joint),
                       ("skin_alpha", skin), ("garment_alpha", garment),
                       ("dress_rendered_leak", dress_leak),
                       ("skin_over_garment", skin_domain & (source_weight >= .5))):
-        save(f"{name}_{key}", mask)
+        write(f"{name}_{key}", mask)
     for key, predict, truth in (("hair", hair, truth_hair), ("bow", accessory, bow)):
         overlay = cache["source"].copy()
         fp, fn = predict & ~truth & valid, ~predict & truth & valid
         overlay[fp] = (overlay[fp] * .4 + np.array([255, 0, 20]) * .6).astype(np.uint8)
         overlay[fn] = (overlay[fn] * .4 + np.array([0, 160, 255]) * .6).astype(np.uint8)
-        save(f"{name}_{key}_fp_fn", overlay)
-        save(f"{name}_{key}_fp", fp)
-        save(f"{name}_{key}_fn", fn)
+        write(f"{name}_{key}_fp_fn", overlay)
+        write(f"{name}_{key}_fp", fp)
+        write(f"{name}_{key}_fn", fn)
     for key, (x1, y1, x2, y2) in CROPS.items():
-        save(f"{name}_crop_{key}", rgb[y1:y2, x1:x2])
+        write(f"{name}_crop_{key}", rgb[y1:y2, x1:x2])
     return report
 
 
-def measure_identity(cache, report):
+def measure_identity(cache, report, *, arms=("A", "B", "C", "D"), output_dir=OUT):
     from pipelines.uniform_swap.garment_registrar import garment_registrar
     app = garment_registrar._get_app()
     if app is None:
@@ -128,9 +130,9 @@ def measure_identity(cache, report):
         overlay = read(OUT / f"alignment_{name}.png")
         for x, y in np.rint(points).astype(int):
             cv2.drawMarker(overlay, (x, y), (255, 255, 255), cv2.MARKER_CROSS, 12, 2)
-        save(f"alignment_{name}_landmarks", overlay)
-    for arm in ("A", "B", "C", "D"):
-        result = detect_face(read(OUT / f"{arm}_composite.png"))
+        save(f"alignment_{name}_landmarks", overlay, directory=output_dir)
+    for arm in arms:
+        result = detect_face(read(output_dir / f"{arm}_composite.png"))
         report[arm]["facial_embedding_cosine"] = float(
             np.dot(reference.normed_embedding, result.normed_embedding))
 

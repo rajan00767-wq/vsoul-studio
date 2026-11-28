@@ -22,22 +22,27 @@ from tests.test_accessory_v2 import _ev
 class ExperimentalHairOwnershipTests(TestCase):
     def test_checked_garment_and_checked_bow(self):
         for fixture in (neg_checked_garment(), pos_checked_bow()):
-            with self.subTest(fixture=fixture.name):
-                hair, garment, face = fixture.hair_mask, fixture.garment_mask, fixture.face_mask
-                accessory = run(_ev(fixture), enable_texture_evidence=True)["accessory_mask"]
-                corrected = resolve_hair_ownership(
-                    fixture.rgb, hair=hair, accessory=accessory, legacy_accessory=accessory,
-                    schp=np.where(face, 13, np.where(hair, 2, np.where(garment, 5, 0))),
-                    bisenet=np.where(face, 1, np.where(hair, 17, np.where(garment, 16, 0))),
-                    matte=fixture.foreground_alpha, head_neck=face, face=face,
-                    garment_alpha=garment.astype(np.uint8) * 255, mode="D")
-                if fixture.kind == "negative":
-                    self.assertTrue((accessory & fixture.forbidden).any())
-                    self.assertFalse(((corrected.hair | corrected.accessory) & fixture.forbidden).any())
-                else:
-                    self.assertTrue(np.array_equal(corrected.accessory & fixture.accessory_truth,
-                                                   accessory & fixture.accessory_truth))
-                self.assertTrue(np.array_equal(corrected.hair, hair))
+            for followup in (False, True):
+                with self.subTest(fixture=fixture.name, followup=followup):
+                    self.assert_checked_fixture(fixture, followup)
+
+    def assert_checked_fixture(self, fixture, followup):
+        hair, garment, face = fixture.hair_mask, fixture.garment_mask, fixture.face_mask
+        accessory = run(_ev(fixture), enable_texture_evidence=True)["accessory_mask"]
+        corrected = resolve_hair_ownership(
+            fixture.rgb, hair=hair, accessory=accessory, legacy_accessory=accessory,
+            schp=np.where(face, 13, np.where(hair, 2, np.where(garment, 5, 0))),
+            bisenet=np.where(face, 1, np.where(hair, 17, np.where(garment, 16, 0))),
+            matte=fixture.foreground_alpha, head_neck=face, face=face,
+            garment_alpha=garment.astype(np.uint8) * 255, mode="D",
+            safeguard_transfer=followup, recover_accessory=followup)
+        if fixture.kind == "negative":
+            self.assertTrue((accessory & fixture.forbidden).any())
+            self.assertFalse(((corrected.hair | corrected.accessory) & fixture.forbidden).any())
+        else:
+            self.assertTrue(np.array_equal(corrected.accessory & fixture.accessory_truth,
+                                           accessory & fixture.accessory_truth))
+        self.assertTrue(np.array_equal(corrected.hair, hair))
 
     def test_skin_cannot_return_after_alpha_blur(self):
         mask = np.ones((11, 11), bool)

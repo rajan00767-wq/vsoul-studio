@@ -24,10 +24,10 @@ def read(path):
         return np.array(image)
 
 
-def save(name, image):
+def save(name, image, *, directory=OUT):
     if image.dtype == bool:
         image = image.astype(np.uint8) * 255
-    Image.fromarray(image).save(OUT / (name + ".png"))
+    Image.fromarray(image).save(directory / (name + ".png"))
 
 
 def align():
