@@ -109,3 +109,23 @@ See V13_3_13_ACCESSORY_PRESENCE_EVIDENCE.zip for the checkpoint, photographs,
 per-region scores, single-negative ablations and 50 passing regression tests.
 No default or application flags were changed. The six frozen cases and the
 performance worktree were left untouched.
+
+## P2 stabilization and hairline replay
+
+Frozen P0, P1 and P2 replay byte for byte. Accessory rejection exposed a
+source coverage dependency. Independent scalp ownership restores 1,450
+source-supported regression pixels and removes the prominent forehead lines.
+The raw P2 mask and 99.13% rendered bow coverage are preserved. The targeted
+dress pass reaches 0.094% leakage. The 341-pixel wedge and 154 unsupported
+boundary trace pixels remain under review, and hair accuracy is below target.
+The six positive fixture abstentions and checked negative were inspected
+without changing presence rules. All 56 focused tests passed.
+
+- [Hairline attribution](V13_3_13_HAIRLINE_REGRESSION_REPORT.md)
+- [P0 parity](V13_3_13_P0_REPLAY_PARITY_REPORT.md)
+- [P2 stabilization](V13_3_13_P2_STABILIZATION_REPORT.md)
+- [Fixture diagnosis](V13_3_13_PRESENCE_GENERALIZATION_REPORT.md)
+
+V13_3_13_P2_STABILIZATION_EVIDENCE.zip contains the offline checkpoint, full
+photographs, RGB/alpha traces, fixture overlays and hashes. No production
+flag, P2 inputs, SAM prompts or annotation changed. No frozen case was run.
