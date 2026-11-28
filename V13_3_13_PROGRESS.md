@@ -1,12 +1,36 @@
 # V13.3.13 progress
 
-## Current checkpoint
+## Current offline quality ceiling
+
+The independent review rejected Recovery and Combined for production.
+The diagnostic checkpoint preserves all existing H arms and adds a separate
+offline-only PA_04 script. R0 and R1 reproduce frozen D and Recovery
+byte for byte. R2–R4 are diagnostic label substitutions, with accepted
+annotations used only inside explicitly evaluated pixels.
+
+R4 renders all 14,427 evaluated bow pixels with majority joint alpha.
+It eliminates measured dress and wedge retention in the scored domains,
+while narrow excluded boundaries still show retained old source. The bow
+interior photographs isolate automatic discovery as the leading bottleneck.
+The broadest archived proposal union misses 3,633 evaluated bow pixels.
+Current architecture direction is localized discovery of missing loop and tail
+fabric, plus a separate review of the inherited matte and collar handoff.
+No new ownership rule, model, production flag or diffusion pass was added.
+
+- [Diagnostic quality ceiling](V13_3_13_DIAGNOSTIC_QUALITY_CEILING_REPORT.md)
+- [Automatic evidence coverage](V13_3_13_AUTOMATIC_EVIDENCE_COVERAGE_REPORT.md)
+
+The Git checkpoint, input and output hashes, and repository diff are in
+`V13_3_13_QUALITY_CEILING_EVIDENCE.zip`. All 47 focused regressions passed.
+No remaining frozen case was run.
+
+## Previous joint ownership checkpoint
 
 Configuration H is the experimental path. The independent photographic review
 rejected frozen Arm D for acceptance despite improvements in hair ownership,
-dress leakage and the collar wedge. The current joint-ownership follow-up
+dress leakage and the collar wedge. The joint-ownership follow-up
 preserves A and D from `dfafd2e9f2e40c61881f2c5c30644a9a22cf23db`.
-The exact new Git checkpoint, changes relative to D, effective flags, file
+That Git checkpoint, changes relative to D, effective flags, file
 hashes, and model weight checksums appear in the evidence archive provenance.
 The archive is `V13_3_13_JOINT_OWNERSHIP_EVIDENCE.zip`.
 
