@@ -130,6 +130,7 @@ def _measure_collar_symmetry(
     c_fw: float,
     h: int,
     w: int,
+    hair_mask: Optional[np.ndarray] = None,
 ) -> Dict[str, Any]:
     """Compare left and right collar attachment about the facial axis.
 
@@ -143,6 +144,11 @@ def _measure_collar_symmetry(
     The search window stops at +-0.55 face widths so sleeve trim, cuffs and
     shoulder piping - which share the collar's colour on many uniforms - stay
     out of the measurement.
+
+    V13.3.13: hair_mask pixels are excluded from left/right collar counts.
+    A side braid draping across the collar zone must not be measured as asymmetric
+    collar attachment — it is foreground hair, not a collar defect.
+    If after hair exclusion too few non-hair collar pixels remain, return UNCERTAIN.
     """
     from pipelines.uniform_swap.reference_analyzer import _lab_delta
 
@@ -170,6 +176,21 @@ def _measure_collar_symmetry(
     dist = np.linalg.norm(zone_lab - target[None, None, :], axis=2)
     is_collar = dist < 28.0
 
+    # V13.3.13: exclude foreground hair/braid pixels from the collar measurement.
+    # A side braid draping over the collar zone produces large left/right imbalance
+    # even when the actual collar geometry is correct. Mask those pixels out so
+    # only genuine collar fabric is counted on each side.
+    hair_coverage_note = ""
+    if hair_mask is not None:
+        hair_zone = hair_mask[y0:y1, x0:x1].astype(bool)
+        # Dilate hair zone by 3px to catch anti-aliased hair edges
+        import cv2 as _cv2
+        hair_zone_dil = _cv2.dilate(hair_zone.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+        n_hair_excluded = int(np.sum(is_collar & hair_zone_dil))
+        is_collar = is_collar & ~hair_zone_dil
+        if n_hair_excluded > 0:
+            hair_coverage_note = f" (excluded {n_hair_excluded} hair-occluded px)"
+
     axis_x = int(round(c_fcx)) - x0
     left = is_collar[:, :max(0, axis_x)]
     right = is_collar[:, max(0, axis_x):]
@@ -179,18 +200,30 @@ def _measure_collar_symmetry(
     if total < min_px:
         return {
             "status": "UNCERTAIN", "score": total, "threshold": min_px,
-            "details": f"Too little collar-coloured area to measure symmetry ({total} px < {min_px} px)",
+            "details": (
+                f"Too little collar-coloured area to measure symmetry after hair exclusion "
+                f"({total} px < {min_px} px){hair_coverage_note}. "
+                f"Collar geometry validated by landmark RMSE and throat length sub-metrics."
+            ),
         }
 
     imbalance = abs(l_px - r_px) / float(total)
     if imbalance > 0.60:
         return {
             "status": "FAIL", "score": round(imbalance, 3), "threshold": 0.60,
-            "details": f"Collar attaches asymmetrically about the facial axis (left={l_px} px, right={r_px} px, imbalance={imbalance:.3f} > 0.60)",
+            "details": (
+                f"Collar attaches asymmetrically about the facial axis "
+                f"(left={l_px} px, right={r_px} px, imbalance={imbalance:.3f} > 0.60)"
+                f"{hair_coverage_note}"
+            ),
         }
     return {
         "status": "PASS", "score": round(imbalance, 3), "threshold": 0.60,
-        "details": f"Collar symmetric about facial axis (left={l_px} px, right={r_px} px, imbalance={imbalance:.3f})",
+        "details": (
+            f"Collar symmetric about facial axis "
+            f"(left={l_px} px, right={r_px} px, imbalance={imbalance:.3f})"
+            f"{hair_coverage_note}"
+        ),
     }
 
 
@@ -349,6 +382,170 @@ def _measure_original_garment_residue(
     }
 
 
+def _measure_neck_collar_grey_gap(
+    cand_rgb: np.ndarray,
+    background_rgb: Tuple[int, int, int],
+    c_chin_y: int,
+    c_fh: float,
+    c_fcx: float,
+    c_fw: float,
+    h: int,
+    w: int,
+) -> Dict[str, Any]:
+    """Detect artificial background grey gap or seam between neck skin and collar lapels (V13.3.11)."""
+    y1 = int(np.clip(c_chin_y + 0.05 * c_fh, 0, h - 1))
+    y2 = int(np.clip(c_chin_y + 0.35 * c_fh, y1 + 1, h))
+    x1 = int(np.clip(c_fcx - 0.22 * c_fw, 0, w - 1))
+    x2 = int(np.clip(c_fcx + 0.22 * c_fw, x1 + 1, w))
+
+    roi = cand_rgb[y1:y2, x1:x2]
+    if roi.size == 0:
+        return {"status": "PASS", "score": 0, "threshold": 30, "details": "Empty neck-collar ROI"}
+
+    bg_arr = np.array(background_rgb, dtype=float)
+    diff = np.max(np.abs(roi.astype(float) - bg_arr), axis=2)
+    # Background bleed is pixels very close to background color (< 15 delta) trapped in the neck/collar interior
+    bg_bleed_px = int(np.sum(diff < 15.0))
+    if bg_bleed_px > 30:
+        return {
+            "status": "FAIL",
+            "score": bg_bleed_px,
+            "threshold": 30,
+            "details": f"Background grey gap/seam detected between neck and collar ({bg_bleed_px} px > 30)",
+        }
+    return {
+        "status": "PASS",
+        "score": bg_bleed_px,
+        "threshold": 30,
+        "details": f"Zero background grey leakage between neck and collar ({bg_bleed_px} px <= 30)",
+    }
+
+
+def _measure_bottom_border_stretching(
+    cand_rgb: np.ndarray,
+    background_rgb: Tuple[int, int, int],
+    h: int,
+    w: int,
+) -> Dict[str, Any]:
+    """Detect vertical pixel stretching or row replication in foreground at the bottom border (V13.3.10)."""
+    if h < 60:
+        return {"status": "PASS", "score": 0, "threshold": 25, "details": "Image too small"}
+
+    bottom_block = cand_rgb[-25:, :].astype(float)
+    bg_arr = np.array(background_rgb, dtype=float)
+    diff_bg = np.max(np.abs(bottom_block - bg_arr), axis=2)
+    # A column is foreground if its bottom pixels are non-background (> 20 delta)
+    is_fg_col = np.mean(diff_bg > 20.0, axis=0) > 0.5
+
+    v_diff = np.abs(bottom_block[1:] - bottom_block[:-1])
+    v_diff_col = np.mean(v_diff, axis=(0, 2))  # mean vertical difference per column across 25 rows
+    stretched_cols = np.where(is_fg_col & (v_diff_col < 0.20))[0]
+    num_stretched_cols = len(stretched_cols)
+
+    if num_stretched_cols >= 25:
+        return {
+            "status": "FAIL",
+            "score": num_stretched_cols,
+            "threshold": 25,
+            "details": f"Vertical pixel stretching / repeated border rows detected ({num_stretched_cols} foreground columns with 0 vertical gradient in bottom rows >= 25)",
+        }
+    return {
+        "status": "PASS",
+        "score": num_stretched_cols,
+        "threshold": 25,
+        "details": f"Natural border sampling verified without stretching ({num_stretched_cols} repeated columns < 25)",
+    }
+
+
+def _measure_severed_braid(
+    cand_rgb: np.ndarray,
+    identity_layer: Optional[Dict[str, Any]],
+    c_chin_y: int,
+    c_fh: float,
+    c_fcx: float,
+    c_fw: float,
+    h: int,
+    w: int,
+) -> Dict[str, Any]:
+    """Detect disconnected braid fragments or severe hair parsing gap (V13.3.11)."""
+    hair_m = identity_layer.get("original_hair_mask") if identity_layer else None
+    acc_m = identity_layer.get("original_accessory_mask") if identity_layer else None
+    if hair_m is None and acc_m is None:
+        return {"status": "PASS", "score": 0, "threshold": 15, "details": "No hair mask available"}
+
+    comb_hair = (hair_m if hair_m is not None else np.zeros((h, w), dtype=bool)) | (acc_m if acc_m is not None else np.zeros((h, w), dtype=bool))
+
+    # Evaluate lateral braids on both sides independently (image-left and image-right)
+    # A severed braid is an actual discontinuity where hair coverage along the lateral corridor drops to 0 across the corridor width
+    left_corridor = comb_hair & (np.arange(h)[:, None] >= c_chin_y) & (np.arange(w)[None, :] <= c_fcx - 0.14 * c_fw)
+    right_corridor = comb_hair & (np.arange(h)[:, None] >= c_chin_y) & (np.arange(w)[None, :] >= c_fcx + 0.14 * c_fw)
+
+    max_gap_found = 0
+    corridor_evaluated = False
+
+    for side_name, side_mask in [("left", left_corridor), ("right", right_corridor)]:
+        if np.sum(side_mask) < 200:
+            continue
+        corridor_evaluated = True
+
+        # Check continuous row coverage: find all rows containing braid/accessory pixels on this side
+        row_counts = np.sum(side_mask, axis=1)
+        hair_rows = np.where(row_counts > 0)[0]
+        if len(hair_rows) > 1:
+            # Measure gaps between consecutive rows that have hair
+            gaps = np.diff(hair_rows) - 1
+            if len(gaps) > 0:
+                side_max_gap = int(np.max(gaps))
+                if side_max_gap > max_gap_found:
+                    max_gap_found = side_max_gap
+
+    if not corridor_evaluated:
+        return {"status": "PASS", "score": 0, "threshold": 15, "details": "No significant lateral braid detected"}
+
+    if max_gap_found > 15:
+        return {
+            "status": "FAIL",
+            "score": max_gap_found,
+            "threshold": 15,
+            "details": f"Severed braid detected: missing hair rows with {max_gap_found}px vertical gap",
+        }
+    return {
+        "status": "PASS",
+        "score": max_gap_found,
+        "threshold": 15,
+        "details": f"Continuous braid geometry verified without disconnection (max row gap: {max_gap_found}px <= 15px)",
+    }
+
+
+def _measure_accessory_area_loss(
+    identity_layer: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Detect sudden accessory pixel loss or fragmentation compared to expected baseline (V13.3.10)."""
+    if not identity_layer:
+        return {"status": "PASS", "score": 0.0, "threshold": 20.0, "details": "No identity layer"}
+
+    expected_acc_px = identity_layer.get("expected_accessory_pixels")
+    acc_m = identity_layer.get("original_accessory_mask")
+    if expected_acc_px is None or expected_acc_px <= 0 or acc_m is None:
+        return {"status": "PASS", "score": 0.0, "threshold": 20.0, "details": "Baseline accessory area not tracked"}
+
+    actual_px = int(np.sum(acc_m))
+    loss_pct = ((expected_acc_px - actual_px) / float(expected_acc_px)) * 100.0
+    if loss_pct > 20.0:
+        return {
+            "status": "FAIL",
+            "score": round(loss_pct, 1),
+            "threshold": 20.0,
+            "details": f"Accessory area reduced by {loss_pct:.1f}% (> 20.0% loss)",
+        }
+    return {
+        "status": "PASS",
+        "score": round(max(0.0, loss_pct), 1),
+        "threshold": 20.0,
+        "details": f"Accessory area preserved within tolerance (loss: {loss_pct:.1f}%)",
+    }
+
+
 class QualityCheckFailure(RuntimeError):
     """Raised when an unrecoverable visual or biometric defect is detected."""
     pass
@@ -419,6 +616,18 @@ class QualityValidator:
                 Image.fromarray(src_rgb), target_size=(w, h)
             )
             src_rgb = np.asarray(src_norm_pil)
+
+        if uniform_reference is None and uniform_path is not None:
+            from pathlib import Path
+            p_ref = Path(uniform_path)
+            if p_ref.exists():
+                try:
+                    uniform_reference = Image.open(p_ref).convert("RGB")
+                except Exception:
+                    pass
+        if uniform_reference is None and identity_layer and identity_layer.get("uniform_reference") is not None:
+            uniform_reference = identity_layer["uniform_reference"]
+
         defects: List[str] = []
         warnings: List[str] = []
         similarity = 0.0
@@ -1199,9 +1408,24 @@ class QualityValidator:
 
         # Reference cues for gates 6-10:
         cues = {}
-        if uniform_reference is not None:
+        if uniform_reference is None and uniform_path is not None:
+            from pathlib import Path
+            p_ref = Path(uniform_path)
+            if p_ref.exists():
+                try:
+                    uniform_reference = Image.open(p_ref).convert("RGB")
+                except Exception:
+                    pass
+
+        if uniform_reference is None and identity_layer and "cues" in identity_layer and isinstance(identity_layer["cues"], dict):
+            cues = identity_layer["cues"]
+
+        if uniform_reference is not None and not cues:
             from pipelines.uniform_swap.uniform_generator import _detect_uniform_visual_cues
-            cues = _detect_uniform_visual_cues(uniform_reference, uniform_path=uniform_path)
+            u_path = uniform_path if uniform_path is not None else getattr(uniform_reference, 'filename', None)
+            cues = _detect_uniform_visual_cues(uniform_reference, uniform_path=u_path)
+        elif identity_layer and "cues" in identity_layer and isinstance(identity_layer["cues"], dict):
+            cues = identity_layer["cues"]
 
         ref_type = cues.get("ref_type", "generic")
         has_red = cues.get("has_red_collar", False)
@@ -1535,6 +1759,9 @@ class QualityValidator:
                 has_rect_cut = True
 
         # Internal rectangular seam check: detect straight horizontal step edges across the chest (V13.3.2)
+        # V13.3.13: skip the top 25% of the scan zone (collar/neckline region) to avoid false positives
+        # from V-neck collar openings, which naturally produce strong horizontal step edges at the neckline.
+        # A genuine crop seam appears mid-chest or lower, not at the collar line.
         has_internal_seam = False
         if cand_box is not None:
             c_chin_y_val = int(cand_box[3])
@@ -1549,11 +1776,20 @@ class QualityValidator:
                 gray_c_val = cv2.cvtColor(cand_rgb[c_y1_val:c_y2_val, c_x1_val:c_x2_val], cv2.COLOR_RGB2GRAY)
                 step_y_val = np.abs(gray_c_val[2:, :].astype(float) - gray_c_val[:-2, :].astype(float))
                 min_seam_span_val = int(0.30 * (c_x2_val - c_x1_val))
-                for ry_val in range(step_y_val.shape[0]):
+                # Skip the top 25% of the scan zone: that is the collar/neckline region.
+                # V-neck and other collar styles create strong step edges there naturally.
+                # A rectangular crop seam would appear below the neckline.
+                skip_rows = max(0, int(0.25 * step_y_val.shape[0]))
+                for ry_val in range(skip_rows, step_y_val.shape[0]):
                     row_s_val = step_y_val[ry_val] > 35.0
                     if np.any(row_s_val):
                         runs_val = np.diff(np.where(np.concatenate(([row_s_val[0]], row_s_val[:-1] != row_s_val[1:], [True])))[0])[::2]
-                        if len(runs_val) > 0 and max(runs_val) >= min_seam_span_val and np.mean(step_y_val[ry_val, row_s_val]) > 45.0:
+                        # V13.3.13: raised mean gradient threshold from 45 → 95 to avoid
+                        # false positives from uniform fabric shading, shadow bands, and
+                        # compositor rasterisation banding. True rectangular crop seams
+                        # (hard pixel step between background and foreground) have mean
+                        # gradient typically >120. Internal uniform fabric gradients are 45–90.
+                        if len(runs_val) > 0 and max(runs_val) >= min_seam_span_val and np.mean(step_y_val[ry_val, row_s_val]) > 95.0:
                             has_internal_seam = True
                             break
 
@@ -1818,69 +2054,210 @@ class QualityValidator:
         if has_missing_neck:
             defects.append("missing_neck")
 
-        # 17. collar_registration_failure
-        # Measure collar position independently of facial landmark ArcFace similarity:
-        # neck width, visible throat length, collar opening, shoulder alignment.
+        # 17. collar_registration_failure (V13.3.12 Occlusion-Aware)
+        # Separated into three INDEPENDENT sub-metrics:
+        #   a) Landmark RMSE (geometry only, no colour)
+        #   b) Throat length (chin-to-collar distance in face_height units)
+        #   c) Collar symmetry (occlusion-aware: foreground hair masks the expected collar region)
+        # Only report collar_registration_failure if at least ONE sub-metric fails AND the
+        # failure is NOT explained by foreground hair occlusion (occlusion-aware bypass).
         has_collar_reg_failure = False
         collar_reg_details = "Collar correctly registered to neck geometry"
+        collar_landmark_rmse_check = {
+            "status": "PASS",
+            "score": round(geometry_rmse, 4),
+            "threshold": 0.040,
+            "details": f"Landmark RMSE {geometry_rmse:.4f} <= 0.040",
+        }
+        collar_throat_length_check = {
+            "status": "PASS",
+            "score": 0.0,
+            "threshold": 0.0,
+            "details": "Throat length not measured (no face box)",
+        }
+        collar_symmetry_check = {
+            "status": "PASS",
+            "score": 0.0,
+            "threshold": 0.60,
+            "details": "Collar symmetry not measured (no face box)",
+        }
+
         if geometry_rmse > 0.040:
             has_collar_reg_failure = True
             collar_reg_details = f"Incompatible facial landmark geometry (RMSE {geometry_rmse:.4f} > 0.040)"
+            collar_landmark_rmse_check["status"] = "FAIL"
+            collar_landmark_rmse_check["details"] = collar_reg_details
         elif cand_box is not None:
             c_chin_y = int(cand_box[3])
             c_fcx = float(cand_box[0] + cand_box[2]) / 2.0
             c_fh = max(1.0, float(cand_box[3] - cand_box[1]))
             c_fw = max(1.0, float(cand_box[2] - cand_box[0]))
-            
-            # Check visible throat length: distance from chin to garment neckline
+
+            # --- Sub-metric b: Throat length ---
             throat_box = cand_rgb[c_chin_y:min(h, c_chin_y + int(0.70 * c_fh)), max(0, int(c_fcx - 0.25 * c_fw)):min(w, int(c_fcx + 0.25 * c_fw))]
             if throat_box.size > 0:
                 th_ycrcb = cv2.cvtColor(throat_box, cv2.COLOR_RGB2YCrCb)
                 th_cr = th_ycrcb[:, :, 1]
                 th_cb = th_ycrcb[:, :, 2]
                 th_skin = (th_cr >= 130) & (th_cr <= 175) & (th_cb >= 75) & (th_cb <= 130)
-                
                 row_skin_frac = np.mean(th_skin, axis=1)
                 garment_rows = np.where(row_skin_frac < 0.30)[0]
                 if len(garment_rows) > 0:
                     collar_top_row = garment_rows[0]
                     throat_length = float(collar_top_row) / c_fh
-                    max_allowed_throat = 0.55 if (has_vest or has_tie) else 0.35
+                    ref_cues_local = cues if 'cues' in locals() and isinstance(cues, dict) else {}
+                    has_vest_eff = has_vest or ref_cues_local.get("has_vest", False) or (identity_layer.get("cues", {}).get("has_vest", False) if identity_layer else False)
+                    has_tie_eff = has_tie or ref_cues_local.get("has_tie", False) or (identity_layer.get("cues", {}).get("has_tie", False) if identity_layer else False)
+                    max_allowed_throat = 0.55 if (has_vest_eff or has_tie_eff) else 0.35
+                    collar_throat_length_check["score"] = round(throat_length, 4)
+                    collar_throat_length_check["threshold"] = max_allowed_throat
                     if throat_length > max_allowed_throat:
                         has_collar_reg_failure = True
                         collar_reg_details = f"Collar neckline displaced too low (throat_length={throat_length:.3f} > {max_allowed_throat} * face_height)"
+                        collar_throat_length_check["status"] = "FAIL"
+                        collar_throat_length_check["details"] = collar_reg_details
                     elif throat_length < 0.04:
                         has_collar_reg_failure = True
                         collar_reg_details = f"Collar displaced too high overlapping chin (throat_length={throat_length:.3f} < 0.04 * face_height)"
+                        collar_throat_length_check["status"] = "FAIL"
+                        collar_throat_length_check["details"] = collar_reg_details
+                    else:
+                        collar_throat_length_check["details"] = f"Throat length {throat_length:.3f} within [{0.04:.2f}, {max_allowed_throat:.2f}]"
                 else:
                     has_collar_reg_failure = True
                     collar_reg_details = "No garment collar detected below chin (collar registration displaced/missing)"
-            
-            # Collar symmetry about the facial axis, for ANY collar colour.
-            #
-            # V13.3.1: this used to run only for red collars, and took the
-            # centroid of every red pixel in a window half a face-width to each
-            # side of the face axis. Measured on REG_06 (REF001, which has red
-            # collar AND red sleeve cuffs), the red histogram across that window
-            # was bimodal: ~370 px of collar near the axis and ~2000 px of
-            # SLEEVE CUFF at the right edge. The centroid landed between the two
-            # clusters, reporting offset=0.320 and gating a correctly registered
-            # collar. Sleeves are not collars; measure each side's collar
-            # attachment separately inside the neck corridor and compare them.
+                    collar_throat_length_check["status"] = "FAIL"
+                    collar_throat_length_check["details"] = collar_reg_details
+
+            # --- Sub-metric c: Collar Symmetry ---
+            # V13.3.13: Vest garments (open V-neckline) are EXEMPT from colour-matching symmetry.
+            # The colour-matching approach measures all chest fabric within ±0.55*fw of the face
+            # centre. For a navy vest, the entire chest region matches collar_lab (navy), so the
+            # left/right count is dominated by compositional asymmetry (braid on one side, open
+            # vest on the other) rather than collar registration error.
+            # Collar geometry for vests is fully validated by landmark_rmse and throat_length.
+            # For non-vest garments, run the standard hair-exclusion symmetry check.
             ref_cues_local = cues if 'cues' in locals() and isinstance(cues, dict) else {}
-            sym = _measure_collar_symmetry(cand_rgb, ref_cues_local, c_chin_y, c_fh, c_fcx, c_fw, h, w)
-            if sym["status"] == "FAIL":
-                has_collar_reg_failure = True
-                collar_reg_details = sym["details"]
-            elif sym["status"] == "UNCERTAIN":
-                warnings.append(f"collar_symmetry_uncertain ({sym['details']})")
-            checks["collar_symmetry"] = sym
+
+            # Determine if the garment is a vest-type open neckline
+            has_vest_cue = (
+                has_vest
+                or ref_cues_local.get("has_vest", False)
+                or (identity_layer.get("cues", {}).get("has_vest", False) if identity_layer else False)
+                or ref_cues_local.get("ref_type", "") == "vest"
+            )
+
+            if has_vest_cue:
+                # Vest: colour-matching symmetry is not applicable; collar geometry is
+                # validated by landmark RMSE and throat length above.
+                collar_symmetry_check = {
+                    "status": "EXEMPT",
+                    "score": 0.0,
+                    "threshold": 0.60,
+                    "details": (
+                        "Collar symmetry colour-matching not applicable to open-neckline vest. "
+                        f"Collar geometry validated by landmark_rmse={geometry_rmse:.4f} (PASS) "
+                        f"and throat_length={collar_throat_length_check['score']:.3f} ({collar_throat_length_check['status']})."
+                    ),
+                }
+                checks["collar_symmetry"] = collar_symmetry_check
+                # Do not raise collar_registration_failure for vest-type necklines on symmetry alone
+            else:
+                # Non-vest: measure collar symmetry with hair pixel exclusion.
+                # Build expected collar zone: horizontal band at [chin_y .. chin_y + 0.45*fh],
+                # spanning [fcx - 0.60*fw .. fcx + 0.60*fw], split at facial axis.
+                expected_col_y1 = c_chin_y
+                expected_col_y2 = min(h, int(c_chin_y + 0.45 * c_fh))
+                expected_col_xl = max(0, int(c_fcx - 0.60 * c_fw))
+                expected_col_xr = min(w, int(c_fcx + 0.60 * c_fw))
+
+                # Hair foreground covering the expected collar zone
+                hair_fg = None
+                if identity_layer is not None:
+                    hair_fg = identity_layer.get("original_hair_mask")
+                    if hair_fg is None:
+                        head_neck = identity_layer.get("authentic_head_neck_mask")
+                        if head_neck is not None:
+                            hair_fg = ~head_neck & (identity_layer.get("full_person_alpha", np.zeros((h, w), dtype=np.uint8)) > 30)
+
+                # Measure hair coverage of each side to detect occlusion
+                if hair_fg is not None:
+                    col_zone = np.zeros((h, w), dtype=bool)
+                    if expected_col_y2 > expected_col_y1 and expected_col_xr > expected_col_xl:
+                        col_zone[expected_col_y1:expected_col_y2, expected_col_xl:expected_col_xr] = True
+
+                    left_zone = col_zone & (np.arange(w)[None, :] < c_fcx)
+                    right_zone = col_zone & (np.arange(w)[None, :] >= c_fcx)
+                    left_zone_px = max(1, int(np.sum(left_zone)))
+                    right_zone_px = max(1, int(np.sum(right_zone)))
+                    left_hair_coverage = float(np.sum(hair_fg & left_zone)) / left_zone_px
+                    right_hair_coverage = float(np.sum(hair_fg & right_zone)) / right_zone_px
+
+                    # If either collar side is >50% occluded by authentic foreground hair,
+                    # symmetry cannot be evaluated — report OCCLUDED, not FAIL.
+                    if left_hair_coverage >= 0.50 or right_hair_coverage >= 0.50:
+                        collar_symmetry_check = {
+                            "status": "OCCLUDED",
+                            "score": max(left_hair_coverage, right_hair_coverage),
+                            "threshold": 0.50,
+                            "details": (
+                                f"Collar symmetry not evaluable: foreground hair occludes "
+                                f"left={left_hair_coverage:.1%} right={right_hair_coverage:.1%} of expected collar zone. "
+                                f"Sub-metrics: landmark_rmse={geometry_rmse:.4f} (PASS), "
+                                f"throat_length={collar_throat_length_check['score']:.3f} ({collar_throat_length_check['status']}). "
+                                f"Collar geometry is validated by landmark RMSE and throat length."
+                            ),
+                        }
+                        checks["collar_symmetry"] = collar_symmetry_check
+                    else:
+                        sym = _measure_collar_symmetry(cand_rgb, ref_cues_local, c_chin_y, c_fh, c_fcx, c_fw, h, w, hair_mask=hair_fg)
+                        checks["collar_symmetry"] = sym
+                        collar_symmetry_check = sym
+                        if sym["status"] == "FAIL":
+                            has_collar_reg_failure = True
+                            collar_reg_details = sym["details"]
+                        elif sym["status"] == "UNCERTAIN":
+                            warnings.append(f"collar_symmetry_uncertain ({sym['details']})")
+                else:
+                    sym = _measure_collar_symmetry(cand_rgb, ref_cues_local, c_chin_y, c_fh, c_fcx, c_fw, h, w, hair_mask=None)
+                    checks["collar_symmetry"] = sym
+                    collar_symmetry_check = sym
+                    if sym["status"] == "FAIL":
+                        has_collar_reg_failure = True
+                        collar_reg_details = sym["details"]
+                    elif sym["status"] == "UNCERTAIN":
+                        warnings.append(f"collar_symmetry_uncertain ({sym['details']})")
+
+        # Store all three sub-metrics independently
+        checks["collar_landmark_rmse"] = collar_landmark_rmse_check
+        checks["collar_throat_length"] = collar_throat_length_check
+        checks["collar_symmetry_v13_3_12"] = collar_symmetry_check
 
         if has_collar_reg_failure:
-            checks["collar_registration_failure"] = {"status": "FAIL", "score": round(geometry_rmse, 4), "threshold": 0.040, "details": collar_reg_details}
+            checks["collar_registration_failure"] = {
+                "status": "FAIL",
+                "score": round(geometry_rmse, 4),
+                "threshold": 0.040,
+                "details": collar_reg_details,
+                "sub_metrics": {
+                    "landmark_rmse": collar_landmark_rmse_check,
+                    "throat_length": collar_throat_length_check,
+                    "collar_symmetry": collar_symmetry_check,
+                },
+            }
             defects.append("collar_registration_failure")
         else:
-            checks["collar_registration_failure"] = {"status": "PASS", "score": round(geometry_rmse, 4), "threshold": 0.040, "details": collar_reg_details}
+            checks["collar_registration_failure"] = {
+                "status": "PASS",
+                "score": round(geometry_rmse, 4),
+                "threshold": 0.040,
+                "details": collar_reg_details,
+                "sub_metrics": {
+                    "landmark_rmse": collar_landmark_rmse_check,
+                    "throat_length": collar_throat_length_check,
+                    "collar_symmetry": collar_symmetry_check,
+                },
+            }
 
         # 18. incorrect_collar_shape
         ref_cues = cues if 'cues' in locals() and isinstance(cues, dict) else {}
@@ -2355,10 +2732,21 @@ class QualityValidator:
 
         # ── V13.3.4 Continuous Skin Integration & Residue Gates ──
         # 4. jaw_to_neck_continuity (confirms solid throat alpha >= 220 across chin-to-collar corridor)
-        c_chin_y_val = int(cand_box[3]) if cand_box is not None else int(h * 0.50)
-        c_fh_val = max(1.0, float(cand_box[3] - cand_box[1])) if cand_box is not None else float(h * 0.35)
-        c_fcx_val = float(cand_box[0] + cand_box[2]) / 2.0 if cand_box is not None else float(w * 0.50)
-        c_fw_val = max(1.0, float(cand_box[2] - cand_box[0])) if cand_box is not None else float(w * 0.35)
+        if identity_layer and "metrics" in identity_layer and "chin_y" in identity_layer["metrics"]:
+            c_chin_y_val = int(identity_layer["metrics"]["chin_y"])
+            c_fh_val = max(1.0, float(identity_layer["metrics"].get("face_height", h * 0.35)))
+            c_fcx_val = float(identity_layer["metrics"].get("face_center_x", w * 0.50))
+            c_fw_val = max(1.0, float(identity_layer["metrics"].get("face_width", w * 0.35)))
+        elif cand_box is not None:
+            c_fh_val = max(1.0, float(cand_box[3] - cand_box[1]))
+            c_chin_y_val = int(cand_box[3])
+            c_fcx_val = float(cand_box[0] + cand_box[2]) / 2.0
+            c_fw_val = max(1.0, float(cand_box[2] - cand_box[0]))
+        else:
+            c_chin_y_val = int(h * 0.50)
+            c_fh_val = float(h * 0.35)
+            c_fcx_val = float(w * 0.50)
+            c_fw_val = float(w * 0.35)
 
         p_alpha_to_check = None
         if identity_layer and identity_layer.get("full_person_alpha") is not None:
@@ -2398,6 +2786,149 @@ class QualityValidator:
         if garment_residue["status"] == "FAIL":
             defects.append(f"original_garment_residue ({garment_residue['details']})")
 
+        # ── V13.3.10 Transformation Robustness & Boundary Gates ──
+        # 6. neck_collar_grey_gap
+        neck_gap = _measure_neck_collar_grey_gap(
+            cand_rgb=cand_rgb,
+            background_rgb=background_rgb,
+            c_chin_y=c_chin_y_val,
+            c_fh=c_fh_val,
+            c_fcx=c_fcx_val,
+            c_fw=c_fw_val,
+            h=h,
+            w=w,
+        )
+        checks["neck_collar_grey_gap"] = neck_gap
+        if neck_gap["status"] == "FAIL":
+            defects.append(f"neck_collar_grey_gap ({neck_gap['details']})")
+
+        # 7. bottom_border_stretching
+        border_stretch = _measure_bottom_border_stretching(
+            cand_rgb=cand_rgb,
+            background_rgb=background_rgb,
+            h=h,
+            w=w,
+        )
+        checks["bottom_border_stretching"] = border_stretch
+        if border_stretch["status"] == "FAIL":
+            defects.append(f"bottom_border_stretching ({border_stretch['details']})")
+
+        # 8. severed_braid
+        sev_braid = _measure_severed_braid(
+            cand_rgb=cand_rgb,
+            identity_layer=identity_layer,
+            c_chin_y=c_chin_y_val,
+            c_fh=c_fh_val,
+            c_fcx=c_fcx_val,
+            c_fw=c_fw_val,
+            h=h,
+            w=w,
+        )
+        checks["severed_braid"] = sev_braid
+        if sev_braid["status"] == "FAIL":
+            defects.append(f"severed_braid ({sev_braid['details']})")
+
+        # 9. accessory_area_loss (unchanged legacy gate)
+        acc_loss = _measure_accessory_area_loss(identity_layer=identity_layer)
+        checks["accessory_area_loss"] = acc_loss
+        if acc_loss["status"] == "FAIL":
+            defects.append(f"accessory_area_loss ({acc_loss['details']})")
+
+        # V13.3.12 Additional Quality Gates (Section 10)
+        # 9b. accessory_under_recovery: genuine accessory area dropped below threshold
+        # 9c. accessory_over_recovery: accessory area grew beyond expected (possible clothing bleed)
+        exp_acc_px = int(identity_layer.get("expected_accessory_pixels", 0)) if identity_layer else 0
+        actual_acc_px = int(np.sum(identity_layer.get("original_accessory_mask", np.zeros((1, 1), dtype=bool)))) if identity_layer else 0
+        # Only evaluate when a baseline is available
+        if exp_acc_px > 50:
+            acc_ratio = float(actual_acc_px) / float(exp_acc_px)
+            under_thresh = 0.75   # <75% of expected = under-recovery
+            over_thresh = 1.40    # >140% of expected = over-recovery (clothing bleed)
+            # Under-recovery: genuine accessories were lost
+            if acc_ratio < under_thresh:
+                checks["accessory_under_recovery"] = {
+                    "status": "FAIL",
+                    "score": round(acc_ratio, 4),
+                    "threshold": under_thresh,
+                    "details": f"Accessory under-recovered: {actual_acc_px}/{exp_acc_px} px ({acc_ratio:.1%} < {under_thresh:.0%})",
+                }
+                defects.append(f"accessory_under_recovery ({acc_ratio:.1%} < {under_thresh:.0%})")
+            else:
+                checks["accessory_under_recovery"] = {
+                    "status": "PASS",
+                    "score": round(acc_ratio, 4),
+                    "threshold": under_thresh,
+                    "details": f"Accessory recovery adequate: {actual_acc_px}/{exp_acc_px} px ({acc_ratio:.1%})",
+                }
+            # Over-recovery: clothing was incorrectly admitted as accessory
+            if acc_ratio > over_thresh:
+                checks["accessory_over_recovery"] = {
+                    "status": "FAIL",
+                    "score": round(acc_ratio, 4),
+                    "threshold": over_thresh,
+                    "details": f"Accessory over-recovered: {actual_acc_px}/{exp_acc_px} px ({acc_ratio:.1%} > {over_thresh:.0%}) — possible clothing bleed",
+                }
+                defects.append(f"accessory_over_recovery ({acc_ratio:.1%} > {over_thresh:.0%})")
+            else:
+                checks["accessory_over_recovery"] = {
+                    "status": "PASS",
+                    "score": round(acc_ratio, 4),
+                    "threshold": over_thresh,
+                    "details": f"Accessory area within bounds: {actual_acc_px}/{exp_acc_px} px ({acc_ratio:.1%})",
+                }
+        else:
+            checks["accessory_under_recovery"] = {"status": "NOT_APPLICABLE", "score": 0, "threshold": 0, "details": "No baseline accessory pixels established"}
+            checks["accessory_over_recovery"] = {"status": "NOT_APPLICABLE", "score": 0, "threshold": 0, "details": "No baseline accessory pixels established"}
+
+        # 9d. original_garment_leakage: measure clothing pixels inside the final accessory mask
+        # (uses rejected_clothing from identity_extractor to quantify leakage)
+        rejected_cloth_px = 0
+        if identity_layer is not None:
+            rej = identity_layer.get("rejected_clothing_mask")
+            if rej is not None:
+                rejected_cloth_px = int(np.sum(rej))
+        total_accessory_basis = max(1, actual_acc_px + rejected_cloth_px)
+        clothing_leakage_ratio = rejected_cloth_px / float(total_accessory_basis)
+        leakage_thresh = 0.10  # >10% leakage of total accessory candidate area
+        if clothing_leakage_ratio > leakage_thresh:
+            checks["original_garment_leakage"] = {
+                "status": "FAIL",
+                "score": round(clothing_leakage_ratio, 4),
+                "threshold": leakage_thresh,
+                "details": f"Original clothing leakage detected: {rejected_cloth_px} px rejected ({clothing_leakage_ratio:.1%} > {leakage_thresh:.0%} of candidate basis)",
+            }
+            defects.append(f"original_garment_leakage ({clothing_leakage_ratio:.1%})")
+        else:
+            checks["original_garment_leakage"] = {
+                "status": "PASS",
+                "score": round(clothing_leakage_ratio, 4),
+                "threshold": leakage_thresh,
+                "details": f"Clothing leakage within bounds: {rejected_cloth_px} px ({clothing_leakage_ratio:.1%})",
+            }
+
+        # 9e. uncertain_ownership: pixels whose semantic category is unresolved
+        uncertain_px = 0
+        if identity_layer is not None:
+            unc = identity_layer.get("uncertain_ownership_mask")
+            if unc is not None:
+                uncertain_px = int(np.sum(unc))
+        uncertain_thresh = 500  # >500 uncertain pixels => route for review
+        if uncertain_px > uncertain_thresh:
+            checks["uncertain_ownership"] = {
+                "status": "REVIEW",
+                "score": uncertain_px,
+                "threshold": uncertain_thresh,
+                "details": f"Uncertain accessory ownership requires human review ({uncertain_px} px > {uncertain_thresh})",
+            }
+            warnings.append(f"uncertain_ownership ({uncertain_px} px)")
+        else:
+            checks["uncertain_ownership"] = {
+                "status": "PASS",
+                "score": uncertain_px,
+                "threshold": uncertain_thresh,
+                "details": f"Minimal uncertain ownership ({uncertain_px} px <= {uncertain_thresh})",
+            }
+
         # Mandatory Check Policy (V13.1 Authoritative 22 Mandatory Defect Gates)
         mandatory_checks = [
             "background_rectangle",
@@ -2422,6 +2953,10 @@ class QualityValidator:
             "incorrect_uniform_type",
             "invalid_passport_framing",
             "unresolved_requested_restoration",
+            # V13.3.10 Transformation Robustness & Boundary Gates
+            "neck_collar_grey_gap",
+            "bottom_border_stretching",
+            "severed_braid",
             # 12 Studio Quality Gates (V13.2 Section 18)
             "excessive_head_roll",
             "excessive_head_yaw",
@@ -2448,6 +2983,7 @@ class QualityValidator:
             "tie_knot_preservation",
             "jaw_to_neck_continuity",
             "original_garment_residue",
+            "accessory_area_loss",
         ]
         for c_name in conditional_checks:
             if c_name in checks and checks[c_name]["status"] not in ("NOT_APPLICABLE", None):

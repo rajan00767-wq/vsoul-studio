@@ -166,7 +166,7 @@ class GarmentRegistrar:
         cand_head_dil = cv2.dilate(cand_head.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
         garment_mask &= ~cand_head_dil
 
-        # Decompose Collar Lapels
+        # Decompose Collar Lapels and Central Neckline Opening
         hsv = cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2HSV)
         ref_type = uniform_cues.get("ref_type", "")
         has_red_collar = uniform_cues.get("has_red_collar", False) or ref_type == "red_collar"
@@ -174,6 +174,13 @@ class GarmentRegistrar:
         has_tie = uniform_cues.get("has_tie", False) or ref_type == "tie"
 
         collar_zone = garment_mask & (np.arange(h)[:, None] <= raw_chin_y + int(0.40 * raw_fh))
+
+        # Dynamic Candidate Neck Opening from Candidate Segmentation
+        cand_skin = ((cand_labels == 13) | (cand_labels == 1) | (cand_labels == 14)) & (cand_matte > 35)
+        cand_below_throat = np.arange(h)[:, None] >= (raw_chin_y - int(0.05 * raw_fh))
+        cand_above_chest = np.arange(h)[:, None] <= (raw_chin_y + int(0.40 * raw_fh))
+        cand_near_center = np.abs(np.arange(w)[None, :] - raw_fcx) <= int(0.30 * raw_fh)
+        collar_opening_mask = cand_skin & cand_below_throat & cand_above_chest & cand_near_center & ~garment_mask
 
         collar_lapels_mask = np.zeros((h, w), dtype=bool)
         if has_red_collar:
@@ -186,8 +193,8 @@ class GarmentRegistrar:
             is_navy = (cr < 90) & (cg < 95) & (cb > 60) & (cb > cr + 10)
             collar_lapels_mask = is_navy & collar_zone
         else:
-            # Generic collar: upper boundary of garment surrounding central opening
-            collar_upper = garment_mask & (np.arange(h)[:, None] <= raw_chin_y + int(0.25 * raw_fh))
+            # Generic collar: upper boundary of garment surrounding central opening, strictly excluding neck opening
+            collar_upper = garment_mask & ~collar_opening_mask & (np.arange(h)[:, None] <= raw_chin_y + int(0.35 * raw_fh))
             collar_lapels_mask = collar_upper
 
         # Clean noise in collar lapels
@@ -203,34 +210,17 @@ class GarmentRegistrar:
                 & (np.arange(h)[:, None] <= raw_chin_y + int(0.85 * raw_fh))
                 & garment_mask
             )
-            # SCHP label 11 is scarf/tie, or dark central fabric distinct from white/light shirt
             schp_tie = (cand_labels == 11) & tie_corridor
             cr = raw_rgb[:, :, 0].astype(int)
             cg = raw_rgb[:, :, 1].astype(int)
             cb = raw_rgb[:, :, 2].astype(int)
-            # Tie fabric in REF003 is dark navy / patterned with dark base
             is_dark_tie = (cr < 95) & (cg < 100) & (cb < 125) & tie_corridor
             tie_cand = (schp_tie | is_dark_tie) & ~collar_lapels_mask
             if np.sum(tie_cand) > 100:
                 tie_knot_mask = cv2.morphologyEx(tie_cand.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)).astype(bool)
 
-        # Collar Opening (throat opening between lapels above tie knot / placket)
-        collar_opening_mask = np.zeros((h, w), dtype=bool)
-        if np.any(collar_lapels_mask):
-            # Dynamic opening between lapels:
-            # Region between left and right lapels within neck corridor
-            y_lapel, x_lapel = np.where(collar_lapels_mask)
-            min_ly, max_ly = y_lapel.min(), y_lapel.max()
-            for y in range(min_ly, min(h, max_ly + 1)):
-                row_xs = x_lapel[y_lapel == y]
-                if len(row_xs) >= 2:
-                    lx1, lx2 = row_xs.min(), row_xs.max()
-                    collar_opening_mask[y, lx1:lx2] = True
-            collar_opening_mask &= ~collar_lapels_mask & ~tie_knot_mask
-            collar_opening_mask &= (np.arange(h)[:, None] <= raw_chin_y + int(0.50 * raw_fh))
-
         # Body and Sleeves (everything else in garment)
-        body_mask = garment_mask & ~collar_lapels_mask & ~tie_knot_mask
+        body_mask = garment_mask & ~collar_lapels_mask & ~tie_knot_mask & ~collar_opening_mask
 
         return GarmentComponents(
             raw_rgb=raw_rgb,
@@ -294,21 +284,8 @@ class GarmentRegistrar:
             flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0
         ) > 0.40
 
-        # Construct warped garment alpha
+        # Construct warped garment alpha strictly bounded by warped candidate silhouette
         warped_alpha = np.where(warped_garment_mask, warped_cand_matte, 0.0).clip(0, 255).astype(np.uint8)
-
-        # Lateral Shoulder Extension:
-        # If student's authentic shoulder silhouette extends laterally beyond warped garment,
-        # extrapolate garment fabric outward to cover authentic student silhouette naturally.
-        shoulder_zone = (src_person_matte > 0.35) & (np.arange(h_src)[:, None] >= src_chin_y + 10)
-        missing_shoulder = shoulder_zone & (warped_alpha < 35)
-
-        if np.any(missing_shoulder) and np.sum(missing_shoulder) > 50:
-            logger.info("[GARMENT_REGISTRAR] Extrapolating garment to cover authentic shoulders (%d px)", int(np.sum(missing_shoulder)))
-            warped_alpha[missing_shoulder] = 255
-            # Inpaint outward to bleed fabric texture without touching center chest
-            warped_rgb = cv2.inpaint(warped_rgb, missing_shoulder.astype(np.uint8), inpaintRadius=7, flags=cv2.INPAINT_TELEA)
-            warped_body |= missing_shoulder
 
         return RegisteredGarment(
             warped_rgb=warped_rgb,
@@ -333,50 +310,11 @@ class GarmentRegistrar:
         src_face_mask: np.ndarray,
         registered_garment: RegisteredGarment,
     ) -> np.ndarray:
-        """Extract visible neck skin strictly inside the registered collar opening.
-        
-        Ensures collar lapels and tie knots naturally overlap neck skin,
-        and never allows neck masks to overwrite target garment components.
-        """
+        """Extract visible neck skin strictly inside the registered collar opening."""
         h, w = src_rgb.shape[:2]
-        # Skin color detector (YCbCr + HSV)
-        ycrcb = cv2.cvtColor(src_rgb, cv2.COLOR_RGB2YCrCb)
-        cr = ycrcb[:, :, 1]
-        cb = ycrcb[:, :, 2]
-        is_skin = (cr >= 125) & (cr <= 180) & (cb >= 70) & (cb <= 135)
-
-        # Neck corridor between chin and clavicular line
-        y_grid = np.arange(h)[:, None]
-        x_grid = np.arange(w)[None, :]
-        dx_norm = np.abs(x_grid - src_fcx) / max(1.0, src_fh * 0.35)
-        throat_corridor = (
-            (y_grid >= src_chin_y - int(0.04 * src_fh))
-            & (y_grid <= src_chin_y + int(0.40 * src_fh))
-            & (dx_norm <= 1.0)
-        )
-
-        # Collar opening constraint: opening between registered lapels
-        opening_m = registered_garment.collar_opening_mask
-        # If opening mask is small, construct triangular throat hollow bounded by lapels
-        if np.sum(opening_m) < 200:
-            # Throat hollow is the central region not covered by collar lapels or tie knot
-            opening_m = throat_corridor & ~registered_garment.collar_lapels_mask & ~registered_garment.tie_knot_mask
-
-        # Authentic visible neck skin:
-        # Inside opening, genuine skin color, within subject matte, below chin line
-        visible_neck = (
-            is_skin
-            & opening_m
-            & (src_person_matte > 0.35)
-            & ~src_face_mask
-            & ~registered_garment.collar_lapels_mask
-            & ~registered_garment.tie_knot_mask
-        )
-
-        # Clean noise
-        if np.any(visible_neck):
-            visible_neck = cv2.morphologyEx(visible_neck.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
-
+        opening_m = registered_garment.collar_opening_mask & (np.arange(h)[:, None] > src_chin_y)
+        garment_occ = registered_garment.collar_lapels_mask | registered_garment.tie_knot_mask | registered_garment.body_mask
+        visible_neck = opening_m & ~garment_occ & (src_person_matte > 0.20) & ~src_face_mask
         return visible_neck
 
     def integrate_continuous_skin(
@@ -394,87 +332,63 @@ class GarmentRegistrar:
         src_fh: float,
         src_fcx: float,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Produce a continuous unbroken anatomical skin layer and reconstruct missing neck regions (V13.3.4).
+        """Produce continuous authentic head-neck anatomy with volumetric garment occlusion (V13.3.7).
 
         Guarantees:
-        1. 100% geometric connection between jawline and neck (zero disconnect / gaps).
-        2. Strict exclusion of original garment residue (e.g. green polo collar).
-        3. Dynamic target collar neckline boundary matching registered target lapels.
-        4. Color-harmonized missing skin reconstruction preserving authentic throat shading.
+        1. Authentic head, jaw, and neck form ONE continuous anatomical asset (no horizontal chin line cut).
+        2. Garment fabric occlusion determines visibility: skin is visible unless occluded by garment fabric.
+        3. Zero unaccounted skin pixels: visible_skin + occluded_skin == all_authentic_skin.
+        4. Zero skin bleeding onto garment fabric; zero unexpected background holes.
+        5. Zero synthetic skin reconstruction for authentic foreground pixels.
 
         Returns:
-            (final_skin_rgb, final_skin_alpha, visible_opening_mask, missing_skin_mask, reconstructed_skin_layer)
+            (final_skin_rgb, final_skin_alpha, visible_skin, missing_skin_mask, reconstructed_skin_layer)
         """
         h, w = src_rgb.shape[:2]
-        y_grid = np.arange(h)[:, None]
-        x_grid = np.arange(w)[None, :]
 
-        # 1. Continuous authentic source skin
-        continuous_source_skin = (face_mask | neck_mask | ears_mask) & (src_person_matte > 0.20)
+        # 1. Continuous Authentic Source Skin (Face, Ears, Jawline, Neck)
+        # Never severed by a horizontal chin line.
+        all_authentic_skin = (face_mask | ears_mask | neck_mask) & ~orig_garment_mask & (src_person_matte > 0.20)
 
-        # 2. Strict original garment residue exclusion
-        if orig_garment_mask is not None and np.any(orig_garment_mask):
-            garment_forbidden = cv2.dilate(orig_garment_mask.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
-            continuous_source_skin &= ~garment_forbidden
+        # 2. Target Garment Fabric Occlusion:
+        # Actual clothing fabric (collar lapels, tie, vest, body)
+        garment_fabric = (
+            registered_garment.collar_lapels_mask
+            | registered_garment.tie_knot_mask
+            | registered_garment.body_mask
+        ) & (registered_garment.warped_alpha > 50)
 
-        # 3. Solid target garment fabric (takes occlusion precedence over skin)
-        garment_solid = (registered_garment.warped_alpha > 50) & (
-            registered_garment.body_mask | registered_garment.collar_lapels_mask | registered_garment.tie_knot_mask
-        )
+        # Facial protection: Clothing never covers face core (above lower chin)
+        # Facial contour is preserved anatomically
+        face_core = (face_mask | ears_mask) & (np.arange(h)[:, None] <= src_chin_y + 5)
+        garment_fabric &= ~face_core
 
-        # 4. Target visible neckline opening
-        dx_norm = np.abs(x_grid - src_fcx) / max(1.0, src_fh * 0.42)
-        throat_corridor = (
-            (y_grid >= src_chin_y - int(0.02 * src_fh))
-            & (y_grid <= src_chin_y + int(0.60 * src_fh))
-            & (dx_norm <= 1.0)
-        )
-        visible_opening_mask = throat_corridor & ~garment_solid & (src_person_matte > 0.20)
+        # 3. Volumetric Occlusion:
+        # Every authentic skin pixel is visible UNLESS physically occluded by garment fabric.
+        visible_skin = all_authentic_skin & ~garment_fabric
+        occluded_skin = all_authentic_skin & garment_fabric
 
-        # 5. Missing skin region: required visible neck opening minus authentic source skin coverage
-        missing_skin_mask = visible_opening_mask & ~continuous_source_skin & (
-            (src_person_matte > 0.15) | (registered_garment.warped_alpha > 0.15)
-        )
+        # 4. Independent Missing Skin Verification:
+        # Check if there is any void where candidate intended collar opening but authentic skin does not exist
+        collar_opening_intended = registered_garment.collar_opening_mask & ~garment_fabric & (np.arange(h)[:, None] > src_chin_y)
+        missing_skin_mask = collar_opening_intended & ~all_authentic_skin & (src_person_matte > 0.35)
+        missing_count = int(np.sum(missing_skin_mask))
 
         final_skin_rgb = src_rgb.copy()
         reconstructed_skin_layer = np.zeros_like(src_rgb)
 
-        if np.any(missing_skin_mask):
-            # Sample authentic student neck/jaw skin directly above missing region
-            ref_skin_zone = continuous_source_skin & (y_grid >= src_chin_y - int(0.12 * src_fh)) & (y_grid <= src_chin_y + int(0.15 * src_fh))
-            if np.sum(ref_skin_zone) > 40:
-                ref_lab = cv2.cvtColor(src_rgb[ref_skin_zone].reshape(-1, 1, 3), cv2.COLOR_RGB2LAB).reshape(-1, 3).astype(np.float32)
-                mean_ref_lab = np.mean(ref_lab, axis=0)
-            else:
-                mean_ref_lab = np.array([170.0, 140.0, 145.0], dtype=np.float32)
+        # Only inpaint if genuine anatomical void exists (> 50px)
+        if missing_count > 50:
+            ref_skin_zone = all_authentic_skin & (np.arange(h)[:, None] >= src_chin_y) & (np.arange(h)[:, None] <= src_chin_y + int(0.15 * src_fh))
+            if np.sum(ref_skin_zone) > 50:
+                final_skin_rgb = cv2.inpaint(final_skin_rgb, missing_skin_mask.astype(np.uint8), inpaintRadius=5, flags=cv2.INPAINT_TELEA)
+                reconstructed_skin_layer[missing_skin_mask] = final_skin_rgb[missing_skin_mask]
 
-            cand_reconstructed = False
-            if cand_labels_warped is not None and raw_registered_rgb is not None:
-                cand_skin_pixels = missing_skin_mask & ((cand_labels_warped == 10) | (cand_labels_warped == 13))
-                if np.sum(cand_skin_pixels) > 50:
-                    cand_lab = cv2.cvtColor(raw_registered_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
-                    mean_cand_lab = np.mean(cand_lab[cand_skin_pixels], axis=0)
-                    delta_lab = mean_ref_lab - mean_cand_lab
-                    cand_lab[cand_skin_pixels] += delta_lab
-                    cand_lab = np.clip(cand_lab, 0, 255).astype(np.uint8)
-                    shifted_rgb = cv2.cvtColor(cand_lab, cv2.COLOR_LAB2RGB)
-                    final_skin_rgb[cand_skin_pixels] = shifted_rgb[cand_skin_pixels]
-                    reconstructed_skin_layer[cand_skin_pixels] = shifted_rgb[cand_skin_pixels]
-                    cand_reconstructed = True
+        # Anti-aliased boundary alpha: solid core, 1px smooth edge
+        final_skin_alpha = cv2.GaussianBlur(visible_skin.astype(np.float32) * 255.0, (3, 3), 0.8).clip(0, 255).astype(np.uint8)
+        final_skin_alpha[cv2.erode(visible_skin.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 255
 
-            # Localized texture-aware inpainting for remaining missing pixels or boundary smoothing
-            missing_to_inpaint = missing_skin_mask if not cand_reconstructed else (missing_skin_mask & (reconstructed_skin_layer.sum(axis=2) == 0))
-            if np.any(missing_to_inpaint):
-                final_skin_rgb = cv2.inpaint(final_skin_rgb, missing_to_inpaint.astype(np.uint8), inpaintRadius=7, flags=cv2.INPAINT_TELEA)
-                reconstructed_skin_layer[missing_to_inpaint] = final_skin_rgb[missing_to_inpaint]
-
-        # Combine authentic source skin and reconstructed missing throat skin
-        total_skin_mask = continuous_source_skin | missing_skin_mask
-        final_skin_alpha = cv2.GaussianBlur(total_skin_mask.astype(np.float32) * 255.0, (3, 3), 1.0).clip(0, 255).astype(np.uint8)
-        # 100% solid inside authentic face and neck core
-        final_skin_alpha[face_mask | (neck_mask & ~garment_forbidden)] = 255
-
-        return final_skin_rgb, final_skin_alpha, visible_opening_mask, missing_skin_mask, reconstructed_skin_layer
+        return final_skin_rgb, final_skin_alpha, visible_skin, missing_skin_mask, reconstructed_skin_layer
 
 
 garment_registrar = GarmentRegistrar()
