@@ -89,3 +89,23 @@ The benchmark is complete and SAM remains outside the application.
 The archive is V13_3_13_ACCESSORY_EXTRACTION_BENCHMARK.zip. All 47 focused
 regressions passed. The six frozen production cases, cached PA_04 inputs,
 application dependencies and performance worktree were preserved.
+
+## Accessory presence and prompt reliability
+
+The isolated follow-up preserves frozen S2 and R4. P2 suppresses all seven
+PA_16 false candidate regions and retains both visible PA_13 bows.
+It renders 99.13% of the evaluated PA_04 bow, with 0.133% original dress
+leakage and a 452 ms warm segmentation stage sum. The checked-garment
+negative still leaks and six synthetic positive fixtures abstain without
+a mask. P3's validated negative prompts reduce rendered coverage to
+68.83%, so P4 was left unrun. The PA_13 legacy exception now has a
+model-free reproduction and an opt-in scalar fix with parity on PA_04/16.
+
+- [Presence benchmark](V13_3_13_ACCESSORY_PRESENCE_REPORT.md)
+- [SAM prompt failure](V13_3_13_SAM_PROMPT_FAILURE_REPORT.md)
+- [Legacy extractor regression](V13_3_13_LEGACY_EXTRACTOR_REGRESSION_REPORT.md)
+
+See V13_3_13_ACCESSORY_PRESENCE_EVIDENCE.zip for the checkpoint, photographs,
+per-region scores, single-negative ablations and 50 passing regression tests.
+No default or application flags were changed. The six frozen cases and the
+performance worktree were left untouched.
