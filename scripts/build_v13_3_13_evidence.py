@@ -144,6 +144,9 @@ def composite(rgb: np.ndarray, raw: np.ndarray, layer, accessory: np.ndarray,
     # Accessories merge into the protected identity layer, as the extractor does.
     id_layer["original_hair_mask"] = layer["original_hair_mask"].astype(bool) | accessory
     id_layer["cues"] = {"ref_type": "vest", "has_vest": True}
+    # V13.3.13 §2: Configuration H explicitly enables the neck-seam
+    # correction; production default stays disabled.
+    id_layer["enable_complementary_coverage"] = True
     id_layer["expected_accessory_pixels"] = int(accessory.sum())
     cfg = UniformSwapConfig(compositor_version="v13_3_10", background_color=BG,
                             output_resolution=(w, h))
