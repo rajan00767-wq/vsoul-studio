@@ -72,3 +72,20 @@ The archive is `V13_3_13_JOINT_OWNERSHIP_EVIDENCE.zip`.
 No production flag was promoted. The six frozen cases and the separate
 performance worktree were left untouched. The joint ownership photographs
 are submitted for independent review.
+
+## Localized automatic accessory benchmark
+
+The independent review authorized a benchmark-only test of official SAM 2.1
+Tiny. The isolated Windows run measured 379 ms median warm S2 segmentation.
+S2 brought PA_04 rendered bow coverage from 68.33% to 89.33% and dress leakage
+from 1.38% to 0.246%, while leaving visible bow holes and missing the accuracy
+and leakage gates. The non-frozen no-bow portrait also triggered false masks.
+The benchmark is complete and SAM remains outside the application.
+
+- [SAM 2.1 Tiny feasibility](V13_3_13_SAM2_FEASIBILITY_REPORT.md)
+- [Localized accessory benchmark](V13_3_13_LOCALIZED_ACCESSORY_BENCHMARK_REPORT.md)
+- [Automatic prompt generation](V13_3_13_AUTOMATIC_PROMPT_GENERATION_REPORT.md)
+
+The archive is V13_3_13_ACCESSORY_EXTRACTION_BENCHMARK.zip. All 47 focused
+regressions passed. The six frozen production cases, cached PA_04 inputs,
+application dependencies and performance worktree were preserved.
