@@ -40,6 +40,12 @@ logger = logging.getLogger(__name__)
 
 PIPELINE_VERSION = "v13.3"
 
+# The delivered portrait is a print-ready school-ID asset, so the PNG must carry
+# 300 DPI metadata. This orchestrator never set it, unlike the legacy
+# qwen_edit_pipeline path, so deliverables shipped with dpi=None and printed at
+# the viewer's default density. Debug images deliberately keep no DPI.
+DELIVERABLE_DPI = (300, 300)
+
 
 def _sanitize_for_json(obj: Any) -> Any:
     """Recursively convert NumPy types, Paths, and tensors for clean JSON export."""
@@ -838,9 +844,9 @@ class UniformSwapOrchestrator:
         # V12.5 Task 9: Strict Diagnostic vs Production Output Separation
         # Failed diagnostic and raw-only candidates MUST NOT be written using the production delivery filename.
         if passed:
-            passport_crop_pil.save(approved_output_path)
-            passport_crop_pil.save(deb_path_dir / "approved_output.png")
-            passport_crop_pil.save(delivered_output_path)
+            passport_crop_pil.save(approved_output_path, format="PNG", dpi=DELIVERABLE_DPI)
+            passport_crop_pil.save(deb_path_dir / "approved_output.png", format="PNG", dpi=DELIVERABLE_DPI)
+            passport_crop_pil.save(delivered_output_path, format="PNG", dpi=DELIVERABLE_DPI)
             actual_delivered_path = delivered_output_path
             job_status = "completed"
             logger.info("[ORCHESTRATOR] Candidate PASSED both validation stages -> delivered production output: %s", delivered_output_path)
