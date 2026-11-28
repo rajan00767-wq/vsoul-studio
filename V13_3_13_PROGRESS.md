@@ -1,174 +1,141 @@
 # V13.3.13 — Progress
 
-> **Status 2026-11-28.** In progress. Checkpoint `b6b62bf` preserved;
-> V13.3.13 checkpoint `e3d88e3` created.
-> Human visual verdict: **NOT ISSUED** — stop condition not yet reached.
+> **Status 2026-11-28.** Checkpoints `b6b62bf` and `e3d88e3` preserved.
+> Machine result: **7/10** on the corrected suite (was 9/10 on the suite that
+> counted padding as valid source).
+> Human visual verdict: **NOT ISSUED** — stop condition not reached.
 
 ---
 
-## 1. Headline finding so far
+## 1. Headline results
 
-**The canonical segmentation hypothesis (§1–3) is DISPROVED by measurement.**
-Canonical normalization made translation equivariance *worse* on both hair
-masks; the current V13.3.12 pipeline is the best of the three configurations
-tested. Root cause: the landmark detector that canonicalization anchors on is
-itself non-equivariant (face height drifts up to 8.7 px, keypoints up to 4.4 px,
-under pure integer shifts), so reframing re-expresses the instability instead of
-removing it.
+| Finding | Evidence |
+|---|---|
+| **Canonical segmentation disproved** — all tested configs worse than current | [CANONICAL_SEGMENTATION](file:///C:/AI/vsoul-studio/V13_3_13_CANONICAL_SEGMENTATION_REPORT.md) |
+| **Accessory discovery redesigned** — IoU 0.7622 → **0.9950**, leakage 10,612 → **653 px** | [ACCESSORY_DISCOVERY](file:///C:/AI/vsoul-studio/V13_3_13_ACCESSORY_DISCOVERY_REPORT.md) |
+| **Seam threshold justification is false** — 45→95 lost real detection | [SEAM_VALIDATOR](file:///C:/AI/vsoul-studio/V13_3_13_SEAM_VALIDATOR_REPORT.md) |
+| **Collar now actually measured**, occlusion-aware, 7/7 fixtures | [COLLAR_VALIDATOR](file:///C:/AI/vsoul-studio/V13_3_13_COLLAR_VALIDATOR_REPORT.md) |
+| **Crop-shift padding was counted as valid source**; fixing it exposed 2 real defects | [COORDINATE_RECONCILIATION](file:///C:/AI/vsoul-studio/V13_3_13_COORDINATE_RECONCILIATION_REPORT.md) |
+| Consumer overhead **1.219 s = 0.33%** of runtime, 0 models, 0 diffusion passes | [RUNTIME_OVERHEAD](file:///C:/AI/vsoul-studio/V13_3_13_RUNTIME_OVERHEAD_REPORT.md) |
+| 300 DPI metadata fixed and verified on real runs | [DPI_METADATA](file:///C:/AI/vsoul-studio/V13_3_13_DPI_METADATA_REPORT.md) |
 
-Full evidence: [V13_3_13_CANONICAL_SEGMENTATION_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_13_CANONICAL_SEGMENTATION_REPORT.md).
-
-**No production behaviour changed** as a result. `canonical_frame.py` is opt-in
-and wired into nothing.
+**No production path behaviour was changed** except the two accepted
+corrections: 300 DPI metadata, and the crop-shift valid-domain mask. Every new
+module is opt-in and wired into nothing.
 
 ---
 
-## 2. Task status against the V13.3.13 spec
+## 2. Task status
 
 | § | Task | Status |
 |---|---|---|
-| 1 | Canonical segmentation experiment, opt-in flag | ✅ Implemented and measured — **hypothesis disproved** |
-| 2 | Compare configs A / B / C / D | ✅ A, B, B2 measured. **C and D not run — awaiting your decision, see §4** |
-| 3 | Resolve T04 translation failure | ⚠️ **Not resolved.** Target IoU ≥ 0.98 shown unreachable by reframing |
-| 2 (cont.) | Recompute attribution with correct classes | ✅ Numbers moved: 95.7% → **95.1%**, SCHP IoU 0.9268 → **0.9502**, BiSeNet 0.9081 → **0.9302** |
-| 3–4 | Staged accessory discovery redesign | ✅ **Measured: IoU 0.7622 → 0.9950, leakage 10,612 → 653 px, 6/6 positives** |
-| 5 | Segmentation perturbation fixtures | ✅ 15 deterministic perturbations; worst-case recall **0.8178** |
-| 6 | Compare configs A/B/C/D | ✅ All four measured; stage contributions separated |
-| 7 | Accessory ownership / contamination fixtures | ✅ 6 positive + 6 negative; vibrant bypass removed. **1 open: neg_checked_shirt 653 px** |
-| 8 | SAM 2 / TTA fallback | ⬜ **Not needed** — §8's condition (recall recovered without extra leakage) was met |
-| 4 (old) | Remove unsupported accessory heuristics | ✅ Superseded by §3–4 above |
-| 5 | Complete neck alpha correction | ⏳ Not started |
-| 6 | Complete collar validation (7 fixtures) | ⏳ Not started |
-| 7 | Validate seam detector (45→95) with negative fixtures | ⏳ Not started |
-| 8 | Reconcile coordinate and border reports | ⏳ Not started |
-| 9 | Ground truth, provenance export | ◐ **DPI metadata done and verified** ([report](file:///C:/AI/vsoul-studio/V13_3_13_DPI_METADATA_REPORT.md)); annotation overlays and provenance export pending |
-| 10 | Performance isolation | ◐ Segmentation-stage overhead measured; `vsoul-perf` untouched |
-| 11 | Mandatory deliverables | ◐ 2 of 7 reports written |
-| 12 | Stop condition | ⏳ Not reached |
+| 1 | Correct the scientific conclusion | ✅ Distinction documented: tested configs failed, not all possible approaches |
+| 2 | Recompute attribution, correct classes | ✅ Numbers moved: 95.7%→**95.1%**, SCHP 0.9268→**0.9502**, BiSeNet 0.9081→**0.9302** |
+| 3 | Redesign candidate discovery, 6 stages | ✅ Implemented; hair overlap is evidence, not prerequisite |
+| 4 | Independent candidate evidence | ✅ 3 independent detectors; no colour/vibrancy assumption |
+| 5 | Robustness perturbation fixtures | ✅ 15 deterministic perturbations; worst-case recall **0.8178** |
+| 6 | Compare configs A/B/C/D | ✅ All four measured; stage contributions isolated |
+| 7 | Ownership / contamination fixtures | ✅ 6 positive + 6 negative; **1 open:** `neg_checked_shirt` 653 px |
+| 8 | SAM 2 / TTA fallback | ⬜ **Not needed** — §8's precondition was not met |
+| 9 | Acceptance measurements | ✅ Thresholds unchanged; segmentation vs composite reported separately |
+| 10 | Neck alpha correction | ⏳ **Not done** |
+| 10 | Collar geometry validation + 7 fixtures | ✅ Done |
+| 10 | Seam negative fixtures | ✅ Done — justification disproved |
+| 10 | Coordinate reconciliation + crop-shift domain | ✅ Done |
+| 10 | Annotation overlay exports | ◐ Discovery/attribution overlays exported; provisional annotation overlays not |
+| 10 | Production provenance export | ⏳ **Not done** |
+| 11 | Performance constraints | ✅ All met; `vsoul-perf` untouched at `26e4535` |
+| 12 | Mandatory deliverables | ◐ 7 of 8 reports written; neck alpha outstanding |
+| 13 | Stop condition | ⏳ Not reached |
 
 ---
 
-## 3. Completed work
+## 3. Machine results — corrected suite
 
-### Canonical segmentation experiment (§1–3)
+| Suite | Test | Verdict | Notes |
+|---|---|---|---|
+| A | T01 baseline | PASS | |
+| A | T02 mirror | PASS | |
+| A | T03 scale 600×768 | PASS | |
+| A | T04 translation | PASS | synthetic masks — cannot reveal detector instability |
+| A | T05 crop shift | **FAIL** | `floating_torso`, `bottom_foreground_gap` — newly exposed |
+| B | T01 baseline | PASS | |
+| B | T02 mirror | PASS | |
+| B | T03 scale 600×768 | PASS | |
+| B | T04 translation | **FAIL** | accessory loss 34.5% — the original defect |
+| B | T05 crop shift | **FAIL** | `floating_torso`, `bottom_foreground_gap` — newly exposed |
 
-PA_04, pure +25x/+20y translation, IoU inside the shared valid domain only:
+**7/10.** The drop from 9/10 is the removal of a false pass: the old suite let
+the compositor synthesise a torso into padded rows it declared valid source.
 
-| Mask | A current | B canonical (trans-only) | B2 canonical (scale-norm) | Best |
-|---|---|---|---|---|
-| SCHP hair | **0.9502** | 0.9091 | 0.9377 | **A** |
-| BiSeNet hair | **0.9302** | 0.8817 | 0.8781 | **A** |
-| Person alpha | 0.9967 | **0.9969** | 0.9912 | B (tie) |
+Per §9, reported separately:
 
-Target was ≥ 0.98. No config reaches it on either hair mask.
-
-### DPI metadata correction (§9)
-
-Delivered PNGs now carry 300 DPI, verified on two fresh full production runs
-(reads back 299.9994; PNG stores px/metre as an integer). Separately documented
-per the spec. Guard: `tests/test_deliverable_dpi.py`.
-
-### Corrected measurement error
-
-My earlier V13.3.12 report used BiSeNet class 13 for hair in one probe; this
-pipeline uses **class 17**. Corrected BiSeNet translation IoU is **0.9302**, not
-0.9081. Conclusion unchanged (both far from 1.0), but the earlier number was
-pessimistic.
+- **Segmentation consistency**: SCHP 0.9502, BiSeNet 0.9302 under translation.
+  The **0.98 target remains unmet and is not withdrawn.**
+- **Consumer robustness**: worst-case accessory recall **0.8178** across 15
+  perturbations, vs 0.5447 for the production path under a mere 25×20 shift.
 
 ---
 
-## 3b. Consumer-side redesign (§2–§7) — measured
+## 4. Decisions needed from you
 
-12 ground-truth fixtures, **written before the algorithm**:
+Three gate changes are measured and ready but each alters production behaviour
+for all cases including the six frozen ones, so none was made unilaterally:
 
-| Config | cand recall | recall | IoU | positives | negatives clean | leak px |
-|---|---|---|---|---|---|---|
-| A legacy-equivalent | 0.8285 | 0.8285 | 0.7622 | 5/6 | 3/6 | 10,612 |
-| B confidence fusion | 0.8285 | 0.8285 | 0.7622 | 5/6 | 3/6 | 10,612 |
-| C independent discovery | **0.9952** | 0.8285 | 0.7622 | 5/6 | 3/6 | 10,612 |
-| **D refined ownership** | **0.9952** | **0.9952** | **0.9950** | **6/6** | **5/6** | **653** |
-
-Robustness under 15 mask perturbations (config D): worst-case recall **0.8178**,
-leakage never above 181 px — against a production failure where a 25×20 px shift
-alone cut candidate recall to 0.5447.
-
-Details, including three harness bugs I found in my own first run, are in
-[V13_3_13_ACCESSORY_DISCOVERY_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_13_ACCESSORY_DISCOVERY_REPORT.md).
-
-**Still synthetic.** This is algorithm behaviour under controlled ground truth,
-not PA_04 photographic quality. Wiring into the real extractor and re-running
-the 10 transformation tests is the next step and is not done.
+1. **Seam detector** — add a periodicity cue. Patterns repeat (stripes: 40
+   qualifying rows), seams do not (every genuine positive: 2). That separates
+   all 8 fixtures with no threshold tuning, and would let the gradient threshold
+   return to ~45–75, recovering the partial discontinuity currently missed.
+2. **Crop-shift gates** — should `floating_torso` / `bottom_foreground_gap` be
+   domain-aware, as the collar validator now is? I lean yes: a gate should not
+   fail the pipeline for faithfully reporting absent data.
+3. **Wire in the new modules** — accessory discovery and collar validation are
+   measured and opt-in. Wiring them is mechanical; re-validating the 10 tests
+   against real renders is the work.
 
 ---
 
-## 4. Earlier decision (resolved — Option 1 approved)
+## 5. Remaining V13.3.13 work
 
-§2 says configuration C (TTA) is evaluated "only if B fails". B failed — but it
-failed by being *worse than the baseline*, which the rule did not anticipate.
-TTA over a jittering anchor has no measured basis for reaching 0.98, and
-segmentation cost multiplies on a pipeline already 6.1× over its runtime budget.
-
-Two options I can measure, listed with my recommendation:
-
-1. **(Recommended) Fix the consumer, not the segmenter.** The 34.5% accessory
-   loss arises because accessory candidacy is a hard threshold on an unstable
-   hair mask. Making candidacy tolerant of a few percent of hair-mask variation
-   addresses the actual product defect without needing equivariant
-   segmentation. Also directly serves §4.
-2. **TTA without canonicalization.** Segment the raw framing at several small
-   offsets and vote — attacks phase sensitivity directly, no landmark anchor.
-   Segmentation is ~12 s of the 367 s run, so 2–4× there is a modest runtime
-   hit.
-
-I have not spent GPU time on either without your call.
+- **§10 neck alpha correction** — not started. The existing
+  `V13_3_12_NECK_ALPHA_REPORT.md` documents a proposal, not validated quality.
+- **§10 production provenance export** — commit hashes, working-tree diff, model
+  checksums, output hashes.
+- **§12** native-resolution neck/collar/braid/accessory crops and provisional
+  annotation overlays.
 
 ---
 
-## 5. Files changed this phase
+## 6. Files added this phase
 
-| File | Change |
+| File | Purpose |
 |---|---|
-| `pipelines/uniform_swap/canonical_frame.py` | **New.** Opt-in canonical frame; scale normalization off by default after measurement. Not wired in. |
-| `pipelines/uniform_swap/orchestrator.py` | `DELIVERABLE_DPI`; 300 DPI on the 3 production delivery saves |
-| `tests/test_canonical_frame.py` | **New.** 14 tests, no model loading |
-| `tests/test_deliverable_dpi.py` | **New.** 3 tests |
-| `scripts/run_v13_3_13_canonical_experiment.py` | **New.** A/B/B2 harness |
-| `V13_3_13_CANONICAL_SEGMENTATION_REPORT.md` | **New** |
-| `V13_3_13_DPI_METADATA_REPORT.md` | **New** |
+| `pipelines/uniform_swap/accessory_discovery.py` | 6-stage discovery (opt-in) |
+| `pipelines/uniform_swap/collar_validator.py` | occlusion-aware collar geometry (opt-in) |
+| `pipelines/uniform_swap/mask_perturbation.py` | §5 perturbation fixtures |
+| `pipelines/uniform_swap/canonical_frame.py` | disproved experiment, kept as evidence (opt-in) |
+| `tests/fixtures_accessory.py` | 6 positive + 6 negative accessory fixtures |
+| `tests/fixtures_seam.py` | 5 negative + 3 positive seam fixtures |
+| `tests/test_accessory_fixtures.py`, `test_collar_validator.py`, `test_seam_fixtures.py`, `test_canonical_frame.py`, `test_deliverable_dpi.py`, `test_identity_extractor_ordering.py` | 47 tests, no model loading |
+| `scripts/run_v13_3_13_*.py`, `audit_v13_3_13_evidence.py`, `benchmark_v13_3_13_overhead.py` | measurement harnesses |
 
-Probes (ad-hoc, `scratch/` convention): `probe_landmark_equivariance.py`,
-`show_canon.py`, `verify_dpi_real.py`.
-
----
-
-## 6. Commands
-
-```bash
-.venv/Scripts/python.exe _run_tests.py tests.test_canonical_frame         # 14 OK
-.venv/Scripts/python.exe _run_tests.py tests.test_deliverable_dpi         #  3 OK
-.venv/Scripts/python.exe scripts/run_v13_3_13_canonical_experiment.py     # ~30 s, GPU
-.venv/Scripts/python.exe scripts/benchmark_v13_3_12_pa04.py               # ~12 min, GPU
-```
+Full test suite: **57F/14E, identical to the pre-takeover baseline** `a6f9fc2`.
+All 47 new tests pass.
 
 ---
 
-## 7. Active constraints (unchanged)
-
-- Do **not** proceed with PA_01/02/03/05/11/12 until PA_04 passes human visual audit
-- Do **not** modify `C:/AI/vsoul-perf` — verified untouched at `26e4535`
-- No threshold manipulation to manufacture PASS
-- No PA_04-specific hardcoding
-- No additional diffusion passes
-- No evaluation annotations during inference
-
----
-
-## 8. Checkpoints
+## 7. Checkpoints
 
 | Commit | Meaning |
 |---|---|
 | `b6b62bf` | Pre-takeover Gemini-era state, preserved |
-| `9c1fe8e` | V13.3.12 closed_comp fix + independent root cause |
+| `9c1fe8e` | V13.3.12 `closed_comp` fix + independent root cause |
 | `344c21e` | V13.3.12 runtime/VRAM + orchestrator verification |
-| `361da2f` | V13.3.13 DPI metadata correction |
-| `e3d88e3` | V13.3.13 canonical frame module (opt-in, unwired) |
+| `361da2f` | 300 DPI metadata correction |
+| `e3d88e3` | canonical frame module (preserved per instruction) |
+| `d3ea9aa` | canonical segmentation disproved |
+| `3230022` | attribution recomputed + evidence availability audit |
+| `2ad0b5c` | staged accessory discovery |
+| `b29e9f0` | seam validator fixtures + disproof |
+| `ebcb11b` | occlusion-aware collar validation |
+| `7781d7f` | crop-shift valid-domain fix + coordinate reconciliation |
