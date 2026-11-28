@@ -70,6 +70,15 @@ W_GARMENT_CONTINUITY = -1.6
 W_GARMENT_COLOUR_MATCH = -1.4
 W_DEEP_IN_GARMENT = -1.0
 W_MEDIAL_TORSO = -1.2
+# V13.3.13 §3: texture continuity into the surroundings, and membership of the
+# garment's repeating lattice. Both are NEGATIVE-ONLY cues, which is the whole
+# point: a checked SHIRT's pattern continues past any one check square, while a
+# checked BOW's pattern stops at the bow's boundary. An accessory is therefore
+# never penalised for carrying a repeating pattern of its own.
+W_PATTERN_CONTINUITY = -1.5
+W_LATTICE_MEMBERSHIP = -1.0
+# Continuity below this is evidence of a distinct object, not of garment.
+PATTERN_CONTINUITY_FLOOR = 0.55
 
 ACCEPT_SCORE = 1.2
 UNCERTAIN_SCORE = 0.5
@@ -276,7 +285,11 @@ def discover_candidates(ev: Evidence) -> Tuple[np.ndarray, Dict[str, Any]]:
 # ──────────────── stage 3: component-level ownership ────────────────
 
 def classify_components(
-    ev: Evidence, candidates: np.ndarray, min_area: int = 60, max_area_ratio: float = 0.25
+    ev: Evidence,
+    candidates: np.ndarray,
+    min_area: int = 60,
+    max_area_ratio: float = 0.25,
+    enable_texture_evidence: bool = True,
 ) -> List[Component]:
     """Decide ownership per connected object on the balance of evidence.
 
@@ -359,6 +372,35 @@ def classify_components(
         medial = abs(cx - fcx) < 0.30 * fw and cy > ev.chin_y + 0.15 * fh
         cues["medial_torso"] = W_MEDIAL_TORSO if (medial and g_frac > 0.3) else 0.0
 
+        # ── texture cues (negative only, §3) ──
+        # These answer "is this region a tile of its surroundings?", never
+        # "does this region contain a pattern?". A patterned bow scores low
+        # continuity because its pattern stops at its boundary.
+        if enable_texture_evidence:
+            from pipelines.uniform_swap.texture_evidence import (
+                lattice_membership,
+                pattern_continuity,
+            )
+
+            gray = cv2.cvtColor(ev.rgb, cv2.COLOR_RGB2GRAY)
+            pc = pattern_continuity(gray, comp)
+            if pc["measurable"] and pc["continuity"] > PATTERN_CONTINUITY_FLOOR:
+                # Scale from the floor to 1.0 so only genuine continuation bites.
+                excess = (pc["continuity"] - PATTERN_CONTINUITY_FLOOR) / (
+                    1.0 - PATTERN_CONTINUITY_FLOOR
+                )
+                cues["pattern_continuity"] = W_PATTERN_CONTINUITY * float(excess)
+            else:
+                cues["pattern_continuity"] = 0.0
+
+            lm = lattice_membership(gray, comp, ev.garment_high)
+            cues["lattice_membership"] = (
+                W_LATTICE_MEMBERSHIP * float(lm["membership"]) if lm["measurable"] else 0.0
+            )
+        else:
+            cues["pattern_continuity"] = 0.0
+            cues["lattice_membership"] = 0.0
+
         score = float(sum(cues.values()))
         if score >= ACCEPT_SCORE:
             verdict, reason = "accepted", "evidence balance favours accessory"
@@ -433,6 +475,7 @@ def run(
     enable_confidence_fusion: bool = True,
     enable_independent_discovery: bool = True,
     enable_refined_ownership: bool = True,
+    enable_texture_evidence: bool = True,
 ) -> Dict[str, Any]:
     """Run the staged pipeline. Flags exist so §6 can ablate each stage.
 
@@ -456,7 +499,9 @@ def run(
         candidates = keep
         diag["legacy_hair_prerequisite_applied"] = True
 
-    comps = classify_components(ev, candidates)
+    comps = classify_components(
+        ev, candidates, enable_texture_evidence=enable_texture_evidence
+    )
 
     if not enable_refined_ownership:
         hair_dil = cv2.dilate(
