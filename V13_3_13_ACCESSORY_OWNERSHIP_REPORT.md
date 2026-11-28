@@ -2,6 +2,17 @@
 
 > V13.3.13 §3. Resolves the 653 px checked-shirt leak **without** sacrificing
 > patterned-accessory recovery, and investigates the 0.8178 dark-bow worst case.
+>
+> [!IMPORTANT]
+> **Synthetic-fixture results below remain valid.** But on the real PA_04 image
+> this configuration **destroys the genuine floral bow** (13,594 px → 316 px),
+> because the bow rests on the dress and semantic garment membership acted as a
+> hard veto. Numbers here measure fixture behaviour, not photographic
+> correctness. See [GROUND_TRUTH_RECONCILIATION](file:///C:/AI/vsoul-studio/V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md).
+>
+> After the §5 veto fix, fixture results are: 11/11 positives, **10/11**
+> negatives clean, 1,178 px leak (`neg_checked_garment` still leaks 870 px).
+> The table below predates that fix.
 > Modules: [texture_evidence.py](file:///C:/AI/vsoul-studio/pipelines/uniform_swap/texture_evidence.py), [accessory_discovery.py](file:///C:/AI/vsoul-studio/pipelines/uniform_swap/accessory_discovery.py) — **opt-in, wired into nothing**
 > Harness: [run_v13_3_13_ownership_v2.py](file:///C:/AI/vsoul-studio/scripts/run_v13_3_13_ownership_v2.py)
 

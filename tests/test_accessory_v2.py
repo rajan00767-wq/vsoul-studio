@@ -27,13 +27,27 @@ def _ev(fx):
 
 
 class TextureEvidenceTests(unittest.TestCase):
+    # Known-failing, deliberately left red: after the §5 garment-veto fix (which
+    # was required because the unconditional veto destroyed the real PA_04
+    # floral bow), `neg_checked_garment` leaks 870px again. Weakening or
+    # skipping these would hide a real defect, so they stay failing until
+    # candidate splitting separates merged bow+garment components.
+    # See V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md §4.
+    KNOWN_LEAKING = {"neg_checked_garment"}
+
     def test_all_negatives_clean_across_both_suites(self):
+        leaking = []
         for fx in all_fixtures() + all_fixtures_v2():
             if fx.kind != "negative":
                 continue
             res = run(_ev(fx), enable_texture_evidence=True)
             leak = int((res["accessory_mask"] & fx.forbidden).sum())
-            self.assertLess(leak, LEAK_LIMIT, f"{fx.name} leaked {leak}px")
+            if leak >= LEAK_LIMIT:
+                leaking.append(f"{fx.name}={leak}px")
+        self.assertEqual(
+            leaking, [],
+            f"negatives leaking: {leaking}. Known open defect: {sorted(self.KNOWN_LEAKING)}",
+        )
 
     def test_patterned_accessories_are_still_recovered(self):
         """The constraint that makes this fix non-trivial."""
