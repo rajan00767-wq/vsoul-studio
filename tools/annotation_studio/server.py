@@ -14,11 +14,10 @@ then open http://127.0.0.1:8011
 """
 from __future__ import annotations
 
-import base64
-import io
 import json
 import sys
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Dict
 
 import numpy as np
@@ -33,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.annotation_studio.rasterize import (  # noqa: E402
-    LEAF_CLASSES, Shape, export, rasterize_shapes,
+    export,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -41,7 +40,7 @@ STATIC = HERE / "static"
 
 # The ORIGINAL PA_04 photograph (§5: load the original source only).
 SOURCE = ROOT / "test_dataset" / "test_images" / "T016-T020" / "no_bows.png"
-STORE = ROOT / "outputs" / "production_acceptance" / "pa04_v13_3_13" / "annotations_human"
+STORE = ROOT / "outputs" / "production_acceptance" / "pa04_v13_3_13" / "annotation_studio"
 STORE.mkdir(parents=True, exist_ok=True)
 SAVE_FILE = STORE / "annotation_session.json"
 EXPORT_DIR = STORE / "export"
@@ -52,42 +51,8 @@ app = FastAPI(title="VSoul Annotation Studio")
 class Payload(BaseModel):
     classes: Dict[str, Any] = {}
     rasters: Dict[str, str] = {}
+    strokes: Dict[str, Any] = {}
     approval_status: str = "PROVISIONAL"
-
-
-def _decode_raster(data_url: str, size) -> np.ndarray:
-    """Decode a canvas dataURL into a boolean mask at source resolution."""
-    b64 = data_url.split(",", 1)[-1]
-    im = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
-    if im.size != size:
-        im = im.resize(size, Image.NEAREST)
-    return np.array(im)[:, :, 3] > 10
-
-
-def _merge(payload: Payload, size) -> Dict[str, Any]:
-    """Convert brush rasters into polygon contours so one format is exported.
-
-    Brush strokes are traced to contours rather than stored as bitmaps, so the
-    saved annotation is a single editable polygon document.
-    """
-    import cv2
-
-    classes: Dict[str, Any] = {k: list(v) for k, v in (payload.classes or {}).items()}
-    for cls, url in (payload.rasters or {}).items():
-        if cls not in LEAF_CLASSES:
-            continue
-        mask = _decode_raster(url, size)
-        if not mask.any():
-            continue
-        cont, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
-                                   cv2.CHAIN_APPROX_SIMPLE)
-        shapes = classes.setdefault(cls, [])
-        for c in cont:
-            pts = c.reshape(-1, 2)
-            if len(pts) >= 3:
-                shapes.append({"points": [[float(x), float(y)] for x, y in pts],
-                               "holes": []})
-    return {"classes": classes, "approval_status": payload.approval_status}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -120,9 +85,20 @@ def get_annotation() -> JSONResponse:
                          "approval_status": "PROVISIONAL"})
 
 
+def write_session(payload: Payload) -> None:
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=STORE,
+                            delete=False) as temporary:
+        path = Path(temporary.name)
+        json.dump(payload.model_dump(), temporary, indent=2)
+    try:
+        path.replace(SAVE_FILE)
+    finally:
+        path.unlink(missing_ok=True)
+
+
 @app.post("/api/save")
 def save(p: Payload) -> JSONResponse:
-    SAVE_FILE.write_text(json.dumps(p.model_dump(), indent=2), encoding="utf-8")
+    write_session(p)
     return JSONResponse({"ok": True, "path": str(SAVE_FILE)})
 
 
@@ -131,10 +107,9 @@ def do_export(p: Payload) -> JSONResponse:
     if not SOURCE.exists():
         raise HTTPException(404, "source not found")
     rgb = np.array(Image.open(SOURCE).convert("RGB"))
-    h, w = rgb.shape[:2]
-    annotation = _merge(p, (w, h))
+    annotation = p.model_dump()
     manifest = export(annotation, SOURCE, EXPORT_DIR, source_rgb=rgb)
-    SAVE_FILE.write_text(json.dumps(p.model_dump(), indent=2), encoding="utf-8")
+    write_session(p)
     return JSONResponse({"ok": True, "out_dir": str(EXPORT_DIR),
                          "manifest": manifest})
 

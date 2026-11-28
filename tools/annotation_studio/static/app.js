@@ -8,6 +8,7 @@
 'use strict';
 
 const CLASSES = [
+  { id: 'bow_outline', label: 'Genuine floral bow', c: '#ff28b4' },
   { id: 'bow_knot',          label: 'Bow knot',        c: '#ff00a0', parent: 'bow_complete' },
   { id: 'bow_loops',         label: 'Bow loops',       c: '#ff5ac8', parent: 'bow_complete' },
   { id: 'ribbon_tails',      label: 'Ribbon tails',    c: '#ffaadc', parent: 'bow_complete' },
@@ -29,6 +30,7 @@ const S = {
   cls: 'bow_loops',
   shapes: {},            // class -> [{points:[[x,y]..], holes:[[[x,y]..]..]}]
   draft: null,           // in-progress polygon/freehand (source coords)
+  strokes: {},         // class -> ordered paint and erase strokes
   raster: {},            // class -> offscreen canvas for brush strokes
   undo: [], redo: [],
   showOriginal: false, opacity: 0.55,
@@ -54,12 +56,15 @@ function toScreen(x, y) { return [x * S.zoom + S.panX, y * S.zoom + S.panY]; }
 function snapshot() {
   const rasters = {};
   for (const k in S.raster) rasters[k] = S.raster[k].toDataURL();
-  return JSON.stringify({ shapes: S.shapes, rasters });
+  return JSON.stringify({ shapes: S.shapes, strokes: S.strokes, rasters });
 }
 function pushUndo() { S.undo.push(snapshot()); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; }
 function restore(blob) {
   const d = JSON.parse(blob);
   S.shapes = d.shapes || {};
+  S.strokes = d.strokes || {};
+  S.vertex = null;
+  S.painting = null;
   S.raster = {};
   const pend = Object.entries(d.rasters || {});
   if (!pend.length) { draw(); return; }
@@ -75,19 +80,32 @@ function undo() { if (!S.undo.length) return; S.redo.push(snapshot()); restore(S
 function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); }
 
 /* ---------- raster (brush) layers ---------- */
-function rasterFor(cls) {
-  if (!S.raster[cls]) {
-    const c = document.createElement('canvas'); c.width = S.w; c.height = S.h;
-    S.raster[cls] = c;
-  }
-  return S.raster[cls];
-}
-function paint(x, y, erase) {
-  const c = rasterFor(S.cls), g = c.getContext('2d');
-  g.globalCompositeOperation = erase ? 'destination-out' : 'source-over';
-  g.fillStyle = '#fff';
-  g.beginPath(); g.arc(x, y, S.brush / 2, 0, Math.PI * 2); g.fill();
+function drawStroke(g, stroke) {
+  const [x, y] = stroke.points[0];
+  g.globalCompositeOperation = stroke.erase ? 'destination-out' : 'source-over';
+  g.beginPath();
+  g.arc(x, y, stroke.width / 2, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.moveTo(x, y);
+  for (const [px, py] of stroke.points.slice(1)) g.lineTo(px, py);
+  g.lineCap = g.lineJoin = 'round';
+  g.lineWidth = stroke.width;
+  g.stroke();
   g.globalCompositeOperation = 'source-over';
+}
+
+const overlay = document.createElement('canvas');
+
+function rings(shape) { return [shape.points, ...(shape.holes || [])]; }
+
+function contains(ring, [x, y]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[j];
+    if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
 }
 
 /* ---------- rendering ---------- */
@@ -105,30 +123,41 @@ function draw() {
 
   if (!S.showOriginal) {
     ctx.globalAlpha = S.opacity;
-    for (const k in S.raster) {
-      const tint = document.createElement('canvas');
-      tint.width = S.w; tint.height = S.h;
-      const tg = tint.getContext('2d');
-      tg.drawImage(S.raster[k], 0, 0);
-      tg.globalCompositeOperation = 'source-in';
-      tg.fillStyle = colourOf(k); tg.fillRect(0, 0, S.w, S.h);
-      ctx.drawImage(tint, 0, 0);
+    if (overlay.width !== S.w || overlay.height !== S.h) {
+      overlay.width = S.w; overlay.height = S.h;
     }
-    for (const k in S.shapes) {
-      ctx.fillStyle = colourOf(k);
-      for (const sh of S.shapes[k]) {
-        ctx.beginPath();
-        sh.points.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-        ctx.closePath();
-        for (const hole of (sh.holes || [])) {
-          ctx.moveTo(hole[0][0], hole[0][1]);
-          for (let i = hole.length - 1; i >= 0; i--) ctx.lineTo(hole[i][0], hole[i][1]);
-          ctx.closePath();
+    const g = overlay.getContext('2d');
+    for (const {id} of CLASSES) {
+      const shapes = S.shapes[id] || [];
+      const strokes = S.strokes[id] || [];
+      if (!shapes.length && !strokes.length && !S.raster[id]) continue;
+      g.clearRect(0, 0, S.w, S.h);
+      if (S.raster[id]) g.drawImage(S.raster[id], 0, 0);
+      g.fillStyle = g.strokeStyle = colourOf(id);
+      for (const shape of shapes) {
+        g.beginPath();
+        for (const ring of rings(shape)) {
+          ring.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+          g.closePath();
         }
-        ctx.fill('evenodd');
+        g.fill('evenodd');
       }
+      for (const stroke of strokes) drawStroke(g, stroke);
+      g.globalCompositeOperation = 'source-in';
+      g.fillRect(0, 0, S.w, S.h);
+      g.globalCompositeOperation = 'source-over';
+      ctx.drawImage(overlay, 0, 0);
     }
     ctx.globalAlpha = 1;
+  }
+
+  if (S.tool === 'edit') {
+    ctx.fillStyle = '#fff';
+    for (const shape of S.shapes[S.cls] || []) {
+      for (const ring of rings(shape)) {
+        for (const [x, y] of ring) ctx.fillRect(x - 3 / S.zoom, y - 3 / S.zoom, 6 / S.zoom, 6 / S.zoom);
+      }
+    }
   }
 
   if (S.draft && S.draft.points.length) {
@@ -150,7 +179,7 @@ function refreshCounts() {
     const el = document.getElementById('ct-' + c.id);
     if (!el) continue;
     const n = (S.shapes[c.id] || []).length;
-    const hasRaster = !!S.raster[c.id];
+    const hasRaster = !!S.raster[c.id] || !!S.strokes[c.id]?.length;
     el.textContent = n ? `${n}` : (hasRaster ? '~' : '');
   }
   hud.textContent = `zoom ${(S.zoom * 100).toFixed(0)}%  ·  ${S.w}×${S.h}  ·  ${S.cls}`
@@ -170,7 +199,7 @@ function buildSidebar() {
     d.onclick = () => {
       S.cls = c.id;
       document.querySelectorAll('.cls').forEach(e => e.classList.remove('on'));
-      d.classList.add('on'); refreshCounts();
+      d.classList.add('on'); draw();
     };
     box.appendChild(d);
   }
@@ -179,16 +208,17 @@ function buildSidebar() {
 /* ---------- interaction ---------- */
 function commitDraft() {
   if (!S.draft || S.draft.points.length < 3) { S.draft = null; draw(); return; }
-  pushUndo();
   const cls = S.draft.cls;
   S.shapes[cls] = S.shapes[cls] || [];
   if (S.holeMode) {
     const list = S.shapes[cls];
-    if (!list.length) { say('No shape in this class to cut a hole in.'); S.draft = null; draw(); return; }
-    const tgt = list[list.length - 1];
+    const tgt = [...list].reverse().find(shape => S.draft.points.every(point => contains(shape.points, point)));
+    if (!tgt) { say('Draw the hole inside a polygon of this class.'); S.draft = null; draw(); return; }
+    pushUndo();
     tgt.holes = tgt.holes || [];
     tgt.holes.push(S.draft.points);
   } else {
+    pushUndo();
     S.shapes[cls].push({ points: S.draft.points, holes: [] });
   }
   S.draft = null; draw();
@@ -204,8 +234,24 @@ stage.addEventListener('mousedown', e => {
     S.draft.points.push([x, y]);
   } else if (S.tool === 'free') {
     S.draft = { cls: S.cls, points: [[x, y]], freehand: true };
+  } else if (S.tool === 'edit') {
+    let nearest = 9 / S.zoom;
+    for (const shape of S.shapes[S.cls] || []) {
+      for (const ring of rings(shape)) {
+        ring.forEach(([px, py], index) => {
+          const distance = Math.hypot(px - x, py - y);
+          if (distance < nearest) {
+            nearest = distance;
+            S.vertex = {ring, index};
+          }
+        });
+      }
+    }
+    if (S.vertex) pushUndo();
   } else {
-    pushUndo(); paint(x, y, S.tool === 'erase'); S.painting = true;
+    pushUndo();
+    S.painting = {points: [[x, y]], width: S.brush, erase: S.tool === 'erase'};
+    (S.strokes[S.cls] ||= []).push(S.painting);
   }
   draw();
 });
@@ -217,13 +263,14 @@ stage.addEventListener('mousemove', e => {
   }
   const [x, y] = toSource(e.clientX, e.clientY);
   if (S.draft && S.draft.freehand && e.buttons & 1) { S.draft.points.push([x, y]); draw(); }
-  else if (S.painting && e.buttons & 1) { paint(x, y, S.tool === 'erase'); draw(); }
+  else if (S.painting && e.buttons & 1) { S.painting.points.push([x, y]); draw(); }
+  else if (S.vertex && e.buttons & 1) { S.vertex.ring[S.vertex.index] = [x, y]; draw(); }
   hud.textContent = `x ${x.toFixed(1)}  y ${y.toFixed(1)}  ·  zoom ${(S.zoom * 100).toFixed(0)}%  ·  ${S.cls}`
     + (S.holeMode ? '  ·  HOLE' : '');
 });
 
 window.addEventListener('mouseup', () => {
-  S.panning = false; S.painting = false;
+  S.panning = false; S.painting = null; S.vertex = null;
   if (S.draft && S.draft.freehand) commitDraft();
 });
 
@@ -249,10 +296,11 @@ window.addEventListener('keyup', e => { if (e.code === 'Space') S.spaceDown = fa
 /* ---------- controls ---------- */
 function setTool(t, btn) {
   S.tool = t; S.draft = null;
-  ['t-poly', 't-free', 't-brush', 't-erase'].forEach(i => document.getElementById(i).classList.remove('pri'));
+  ['t-poly', 't-free', 't-edit', 't-brush', 't-erase'].forEach(i => document.getElementById(i).classList.remove('pri'));
   btn.classList.add('pri'); draw();
 }
 document.getElementById('t-poly').onclick = e => setTool('poly', e.target);
+document.getElementById('t-edit').onclick = e => setTool('edit', e.target);
 document.getElementById('t-free').onclick = e => setTool('free', e.target);
 document.getElementById('t-brush').onclick = e => setTool('brush', e.target);
 document.getElementById('t-erase').onclick = e => setTool('erase', e.target);
@@ -291,14 +339,14 @@ async function rasterPayload() {
   return out;
 }
 document.getElementById('save').onclick = async () => {
-  const body = { classes: S.shapes, rasters: await rasterPayload(), approval_status: 'PROVISIONAL' };
+  const body = { classes: S.shapes, strokes: S.strokes, rasters: await rasterPayload(), approval_status: 'PROVISIONAL' };
   const r = await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   say(r.ok ? 'Saved (PROVISIONAL).' : 'Save failed.');
 };
 document.getElementById('load').onclick = loadAnnotation;
 document.getElementById('export').onclick = async () => {
   say('Exporting…', 0);
-  const body = { classes: S.shapes, rasters: await rasterPayload(), approval_status: 'PROVISIONAL' };
+  const body = { classes: S.shapes, strokes: S.strokes, rasters: await rasterPayload(), approval_status: 'PROVISIONAL' };
   const r = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const d = await r.json();
   say(r.ok ? `Exported to ${d.out_dir}` : ('Export failed: ' + (d.detail || '')), 7000);
@@ -308,6 +356,7 @@ async function loadAnnotation() {
   const r = await fetch('/api/annotation');
   if (!r.ok) return;
   const d = await r.json();
+  S.undo.length = S.redo.length = 0;
   S.shapes = d.classes || {};
   S.raster = {};
   const ents = Object.entries(d.rasters || {});
