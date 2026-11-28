@@ -120,6 +120,14 @@ def refine_region(
     G = garment[y0:y1, x0:x1]
     H = hair[y0:y1, x0:x1]
     barrier = _edge_barrier(rgb, box)
+    edge_cut = float(np.percentile(barrier, EDGE_PERCENTILE))
+
+    # Bare skin inside the region: never accessory, never protected (§4).
+    ycc = cv2.cvtColor(rgb[y0:y1, x0:x1], cv2.COLOR_RGB2YCrCb)
+    Yc, Crc, Cbc = ycc[:, :, 0], ycc[:, :, 1], ycc[:, :, 2]
+    # Same measured bounds as accessory_discovery.build_evidence: a looser
+    # window also matched white fabric and deleted genuine pale accessories.
+    S = (Yc > 90) & (Yc < 225) & (Crc >= 142) & (Crc <= 175) & (Cbc >= 85) & (Cbc <= 118) & ~H
 
     # 1. Contested band: accepted AND semantically garment AND near the boundary.
     inner = cv2.erode(R.astype(np.uint8),
@@ -157,15 +165,35 @@ def refine_region(
     keep &= ~ambiguous
     drop &= ~ambiguous
 
-    # Hair attachment overrides: a ribbon edge touching hair is kept even when
-    # the semantic mask calls it garment (§6, preserve fine ribbon edges).
-    attached = contested & hair_dil
-    keep |= attached
-    drop &= ~attached
-    ambiguous &= ~attached
+    # V13.3.13 §5: hair attachment is EVIDENCE, not an unconditional rule.
+    #
+    # Measured: the unconditional version protected 17,130 of 21,004 contested
+    # pixels (81.56%) — an override so broad it preserved dress wherever the
+    # braid lay across it, which is exactly the visible contamination. A garment
+    # fragment touching a braid is still garment.
+    #
+    # Protection now requires attachment AND corroboration: the pixel must also
+    # be closer to the accessory interior than to open garment, OR lie behind a
+    # real boundary. Bare skin is never protected.
+    attached = contested & hair_dil & ~S
+    corroborated = attached & (
+        (d_acc <= d_gar * 1.35)            # still accessory-leaning, or
+        | (barrier >= edge_cut)            # sits on a genuine boundary ridge
+    )
+    keep |= corroborated
+    drop &= ~corroborated
+    ambiguous &= ~corroborated
+    # Attached-but-uncorroborated pixels fall through to the distance verdict
+    # already computed, rather than being force-kept.
 
+    # Bare skin anywhere in the region is reassigned regardless of the band:
+    # an ornament is never exposed skin, and leaving it pastes source skin over
+    # the replacement uniform (§4). This is the one case that may act outside
+    # the contested band, because the defect it fixes is interior, not edge.
+    skin_in_region = R & S & ~H
     out = R.copy()
     out &= ~drop
+    out &= ~skin_in_region
     full = region.copy()
     full[y0:y1, x0:x1] = out
     unc = np.zeros_like(region)
@@ -176,7 +204,9 @@ def refine_region(
         "kept_px": int(keep.sum()),
         "reassigned_to_garment_px": int(drop.sum()),
         "uncertain_px": int(ambiguous.sum()),
-        "hair_attached_kept_px": int(attached.sum()),
+        "hair_attached_px": int(attached.sum()),
+        "hair_attached_corroborated_px": int(corroborated.sum()),
+        "skin_removed_px": int(skin_in_region.sum()),
     }
     return full, unc, diag
 
