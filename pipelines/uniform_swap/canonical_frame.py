@@ -110,6 +110,7 @@ def build_canonical_frame(
     face_height: float,
     person_extent: Optional[Tuple[int, int, int, int]] = None,
     canonical_size: Tuple[int, int] = CANONICAL_SIZE,
+    normalize_scale: bool = False,
 ) -> CanonicalFrame:
     """Build the similarity transform taking the subject into canonical space.
 
@@ -123,6 +124,10 @@ def build_canonical_frame(
             fits inside the canonical frame, so canonical positioning never
             crops genuine content.
         canonical_size: canonical frame (width, height).
+        normalize_scale: when False (the default), scale is fixed at 1.0 and only
+            translation is canonicalized. See the warning below — measured
+            results show scale normalization HURTS, because the detector's own
+            face-height jitter then becomes a scale difference.
 
     The transform is a pure similarity (uniform scale + translation, no rotation
     or shear), so it cannot distort anatomy. Rotation is deliberately NOT applied:
@@ -136,11 +141,25 @@ def build_canonical_frame(
         raise ValueError(f"face_height must be positive, got {face_height}")
 
     target_face_h = ch * CANONICAL_FACE_HEIGHT_RATIO
-    raw_scale = target_face_h / float(face_height)
 
-    # Quantize so that inputs differing only by a rigid transform get the same
-    # canonical scale, not one that differs in the far decimals.
-    scale = max(SCALE_QUANTUM, round(raw_scale / SCALE_QUANTUM) * SCALE_QUANTUM)
+    # MEASURED (V13.3.13 canonical experiment): normalizing scale makes
+    # equivariance WORSE, not better. InsightFace re-measured the same face as
+    # 487.0 px and 481.5 px under a pure 25x20 translation — 1.1% detector
+    # jitter. Quantizing that straddled a quantum boundary and produced canonical
+    # scales of 0.54 vs 0.56, so the networks saw genuinely different-sized
+    # subjects plus a resampling blur the raw framings never had. SCHP IoU fell
+    # 0.9502 -> 0.9377 and BiSeNet collapsed.
+    #
+    # Translation is what the detector reports stably, so canonicalize only
+    # translation by default and leave scale at 1.0. Then the canonical image is
+    # a pure integer-pixel shift of the source: no interpolation, no new blur,
+    # and the subject's size is untouched.
+    if normalize_scale:
+        raw_scale = target_face_h / float(face_height)
+        scale = max(SCALE_QUANTUM, round(raw_scale / SCALE_QUANTUM) * SCALE_QUANTUM)
+    else:
+        raw_scale = 1.0
+        scale = 1.0
 
     target_cx = cw * CANONICAL_FACE_CENTER[0]
     target_cy = ch * CANONICAL_FACE_CENTER[1]
@@ -165,7 +184,13 @@ def build_canonical_frame(
         x1, y1, x2, y2 = person_extent
         # Shrink until the whole person box fits. Genuine content is never cut to
         # achieve canonical positioning; the subject is made smaller instead.
-        for _ in range(64):
+        # Only applicable when scale is being normalized: with normalize_scale
+        # False the scale is pinned at 1.0, so shrinking would reintroduce the
+        # per-framing scale differences this mode exists to avoid. In that mode
+        # the caller must supply a canonical_size large enough to hold the
+        # subject, and `coverage_complete` reports whether it did.
+        shrink_budget = 64 if normalize_scale else 0
+        for _ in range(shrink_budget):
             corners = np.array(
                 [[x1, y1], [x2, y1], [x1, y2], [x2, y2]], dtype=np.float64
             )
@@ -182,14 +207,12 @@ def build_canonical_frame(
             forward = build(scale)
             shrink_applied += 1
             if scale <= SCALE_QUANTUM:
-                coverage_complete = False
                 break
-        else:
-            coverage_complete = False
 
+        # Authoritative coverage check, whether or not any shrinking happened.
         corners = np.array([[x1, y1], [x2, y1], [x1, y2], [x2, y2]], dtype=np.float64)
         mapped = corners @ forward[:, :2].T + forward[:, 2]
-        coverage_complete = coverage_complete and bool(
+        coverage_complete = bool(
             mapped[:, 0].min() >= 0
             and mapped[:, 1].min() >= 0
             and mapped[:, 0].max() <= cw - 1
@@ -320,8 +343,28 @@ def warp_labels_to_source(labels: np.ndarray, frame: CanonicalFrame) -> np.ndarr
 def relative_frame(src_frame: CanonicalFrame, dst_frame: CanonicalFrame) -> np.ndarray:
     """Affine taking src canonical space to dst canonical space.
 
-    For two framings of the same subject this should be close to identity; the
-    residual is a direct measure of how well canonicalization removed the
-    framing difference.
+    Note this is NOT identity for two framings of the same subject: each frame's
+    `forward` acts on its own source coordinates, and those sources differ by the
+    framing transform. To measure canonicalization quality, use
+    `canonical_alignment_residual`, which compares where CORRESPONDING points
+    land.
     """
     return compose_affine(dst_frame.forward, invert_affine(src_frame.forward))
+
+
+def canonical_alignment_residual(
+    src_frame: CanonicalFrame,
+    dst_frame: CanonicalFrame,
+    src_points: np.ndarray,
+    dst_points: np.ndarray,
+) -> float:
+    """Max distance, in canonical px, between corresponding points' canonical images.
+
+    `src_points[i]` and `dst_points[i]` are the same physical feature as located
+    in each framing. If canonicalization worked, both map to the same canonical
+    position and this is sub-pixel. This is the honest scalar measure of whether
+    the two framings present the same image to the networks.
+    """
+    a = np.asarray(src_points, dtype=np.float64) @ src_frame.forward[:, :2].T + src_frame.forward[:, 2]
+    b = np.asarray(dst_points, dtype=np.float64) @ dst_frame.forward[:, :2].T + dst_frame.forward[:, 2]
+    return float(np.abs(a - b).max())
