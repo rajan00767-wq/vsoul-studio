@@ -136,17 +136,39 @@ def partition_component(
                            "ridge_fraction": round(ridge_frac, 5)})]
 
     # Seeds: interior areas far from any ridge. Each becomes one object.
+    #
+    # The seed threshold must NOT be a single global fraction of dist.max(). A
+    # large open region raises dist.max() until smaller neighbouring objects
+    # fall below the bar and receive no seed, so the component reports a
+    # "single seed basin" and is never split — measured on a synthetic fixture
+    # where a 56px-radius blob abutting a wide field produced exactly one seed.
+    # Descend the threshold until more than one basin appears, which finds the
+    # coarsest split the evidence supports rather than assuming a scale.
     non_ridge = (sub & ~ridges).astype(np.uint8)
     dist = cv2.distanceTransform(non_ridge, cv2.DIST_L2, 5)
-    seed_thresh = max(2.0, 0.28 * float(dist.max()))
-    seeds = (dist >= seed_thresh).astype(np.uint8)
-    n_seeds, seed_labels = cv2.connectedComponents(seeds)
+    dmax = float(dist.max())
+    # Try the default scale first, then descend only if it yields a single
+    # basin. Starting coarse and breaking at the first multi-basin threshold
+    # was measured to REGRESS the real case: 0.55 fragments differently from
+    # 0.28 and lost the recovered bow entirely (21,624 px -> 316 px). The
+    # default is the operating point validated on real data; the descent exists
+    # solely to rescue components a large neighbour would otherwise starve of
+    # seeds.
+    n_seeds, seed_labels, seed_thresh = 0, None, 0.0
+    for frac in (0.28, 0.22, 0.17, 0.13, 0.10):
+        t = max(2.0, frac * dmax)
+        n, lbl = cv2.connectedComponents((dist >= t).astype(np.uint8))
+        if n > n_seeds:
+            n_seeds, seed_labels, seed_thresh = n, lbl, t
+        if n > 2:  # background + at least two basins
+            break
 
-    if n_seeds <= 2:  # background + one seed => nothing to separate
+    if n_seeds <= 2 or seed_labels is None:
         return [Subregion(parent_index, 0, comp, area,
                           (float(xs.mean()), float(ys.mean())), False,
                           {"reason": "single seed basin",
-                           "ridge_fraction": round(ridge_frac, 5)})]
+                           "ridge_fraction": round(ridge_frac, 5),
+                           "dist_max": round(dmax, 2)})]
 
     # Watershed over the boundary-strength surface. Markers: seeds as objects,
     # outside-component as background, ridges as unknown.
