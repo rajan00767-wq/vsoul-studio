@@ -402,16 +402,20 @@ class UniformCompositor:
             )
 
             mode = ownership_input["mode"]
+            safeguard = ownership_input.get("safeguard_transfer", False)
+            recovery = ownership_input.get("recover_accessory", False)
             ownership = resolve_hair_ownership(
                 src_rgb, hair=hair_m, accessory=acc_m,
                 legacy_accessory=ownership_input["legacy_accessory"],
                 schp=ownership_input["schp"], bisenet=ownership_input["bisenet"],
                 matte=biref_src_u8, head_neck=authentic_head_neck_mask,
                 face=identity_layer.get("original_face_mask", face_core),
-                garment_alpha=warped_garment_alpha, mode=mode)
+                garment_alpha=warped_garment_alpha, mode=mode,
+                safeguard_transfer=safeguard, recover_accessory=recovery)
             visible_skin_alpha, joint_alpha = apply_ownership_alpha(
                 ownership, biref_src_u8, authentic_head_neck_mask, hair_m | acc_m,
-                joint_alpha, visible_skin_alpha, mode=mode)
+                joint_alpha, visible_skin_alpha, mode=mode,
+                block_garment_skin=safeguard)
             repair_actions.append("experimental_hair_ownership")
 
         # Valid domain mask enforcement (V13.3.10)
