@@ -77,6 +77,10 @@ W_MEDIAL_TORSO = -1.2
 # never penalised for carrying a repeating pattern of its own.
 W_PATTERN_CONTINUITY = -1.5
 W_LATTICE_MEMBERSHIP = -1.0
+# V13.3.13 §4: bare skin is decisive evidence AGAINST accessory ownership, and
+# is weighted to dominate: a region that is mostly skin cannot be an ornament,
+# however well it scores on hair contact or boundary strength.
+W_SKIN_CONTENT = -3.0
 # Continuity below this is evidence of a distinct object, not of garment.
 PATTERN_CONTINUITY_FLOOR = 0.55
 
@@ -99,6 +103,10 @@ class Evidence:
     garment_contested: np.ndarray
     face: np.ndarray
     neck: np.ndarray
+    # Skin-coloured foreground anywhere, not just the labelled face/neck. An
+    # accessory is never bare skin, and exposed chest/shoulder skin outside the
+    # face and neck masks was being accepted as one (§4).
+    skin: np.ndarray
     face_center: Tuple[float, float]
     face_height: float
     face_width: float
@@ -203,6 +211,34 @@ def build_evidence(
     if neck_mask is not None:
         garment_contested &= ~neck_mask.astype(bool)
 
+    # V13.3.13 §3/§4: skin evidence, independent of the face/neck labels.
+    #
+    # Measured defect: Configuration G accepted a 4,727 px subregion of bare
+    # chest skin as an accessory (source RGB [216,156,124] pasted over the
+    # candidate's navy vest [32,35,58]), producing the irregular skin patch on
+    # the uniform. Nothing in discovery or ownership tested for skin at all —
+    # the face and neck masks did not cover exposed chest, so that skin was
+    # eligible.
+    #
+    # Luminance is required alongside chroma: a chroma-only YCrCb test puts dark
+    # brown hair (Cr~138, Cb~120) inside the skin range, which mislabelled 52.6%
+    # of the hair mask as skin when I first measured this.
+    # Bounds measured from real samples rather than taken from a generic range.
+    # A loose Cr>=135 / Cb<=130 window also matched WHITE fabric: a bow's white
+    # check squares (252,240,230 -> Cr 135, Cb 121) and a white ribbon
+    # (246,246,242 -> Cr 128, Cb 126) were classified as skin, deleting 69% of
+    # a genuine patterned bow. Real skin here sits at Cr 150-164, Cb 99-109;
+    # whites sit at Cr <= 135, Cb >= 120. The tightened window separates them,
+    # and the luminance cap excludes near-white fabric outright.
+    ycc = cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb)
+    Y, Cr, Cb = ycc[:, :, 0], ycc[:, :, 1], ycc[:, :, 2]
+    skin = (Y > 90) & (Y < 225) & (Cr >= 142) & (Cr <= 175) & (Cb >= 85) & (Cb <= 118)
+    skin &= fg
+    # An accessory lying ON skin is possible, so skin that is also confident
+    # hair or already-claimed accessory territory is not treated as bare skin.
+    skin &= ~hair_mask
+    garment_contested &= ~skin
+
     return Evidence(
         rgb=rgb,
         hair_high=hair_high,
@@ -213,6 +249,7 @@ def build_evidence(
         garment_contested=garment_contested,
         face=face_mask.astype(bool),
         neck=(neck_mask.astype(bool) if neck_mask is not None else np.zeros((h, w), bool)),
+        skin=skin,
         face_center=face_center,
         face_height=float(face_height),
         face_width=float(face_width),
@@ -223,6 +260,7 @@ def build_evidence(
             "hair_uncertain_px": int(hair_uncertain.sum()),
             "garment_high_px": int(garment_high.sum()),
             "garment_contested_px": int(garment_contested.sum()),
+            "skin_px": int(skin.sum()),
             "ambiguous_fg_px": int(ambiguous_fg.sum()),
             "probabilities_available": probs_available,
         },
@@ -292,6 +330,9 @@ def discover_candidates(ev: Evidence) -> Tuple[np.ndarray, Dict[str, Any]]:
     # Never propose confidently-classified hair or garment as an accessory; an
     # accessory is by definition something those classes do not already explain.
     candidates &= ~ev.hair_high
+    # Nor bare skin: an accessory is never exposed skin, and accepting chest
+    # skin pasted the source over the replacement uniform (§3).
+    candidates &= ~ev.skin
 
     # Close small gaps so one physical object is one component, without the
     # aggressive dilation the spec rules out (this does not grow the silhouette
@@ -447,6 +488,10 @@ def classify_components(
 
         medial = abs(cx - fcx) < 0.30 * fw and cy > ev.chin_y + 0.15 * fh
         cues["medial_torso"] = W_MEDIAL_TORSO if (medial and g_frac > 0.3) else 0.0
+
+        # Bare skin content: decisive against accessory ownership (§4).
+        skin_frac = float((comp & ev.skin).sum()) / area
+        cues["skin_content"] = W_SKIN_CONTENT * skin_frac
 
         # ── texture cues (negative only, §3) ──
         # These answer "is this region a tile of its surroundings?", never

@@ -111,7 +111,12 @@ def accessory_for(config: str, rgb: np.ndarray, parse, layer, garment):
     elif config == "F":
         res = run(ev, enable_texture_evidence=True, enable_partitioning=True)
         mask, extra = res["accessory_mask"], {}
-    elif config == "G":
+    elif config in ("G", "H"):
+        # NOTE: the skin-evidence and evidence-based hair-attachment fixes are
+        # applied IN PLACE in accessory_discovery.py and
+        # ownership_boundary_refinement.py, so a rebuild of "G" now executes the
+        # corrected code. The pre-fix Configuration G composite is preserved on
+        # disk from the frozen 6200009 evidence run; "H" is the corrected build.
         res = run(ev, enable_texture_evidence=True, enable_partitioning=True)
         ref = refine_ownership(rgb, res["accessory_mask"], garment, hair,
                                foreground=ev.foreground)
@@ -171,7 +176,7 @@ def main() -> None:
 
     composites: Dict[str, np.ndarray] = {}
     masks: Dict[str, np.ndarray] = {}
-    for cfg in ("legacy", "E", "F", "G"):
+    for cfg in ("legacy", "E", "F", "G", "H"):
         mask, extra, dt = accessory_for(cfg, rgb, parse, layer, garment)
         comp = composite(rgb, raw, layer, mask, f"ev_{cfg}")
         composites[cfg] = comp
@@ -226,7 +231,7 @@ def main() -> None:
         if y2 <= y1 or x2 <= x1:
             continue
         Image.fromarray(rgb[y1:y2, x1:x2]).save(CROPS / f"{cname}__00_source.png")
-        for cfg in ("legacy", "E", "F", "G"):
+        for cfg in ("legacy", "E", "F", "G", "H"):
             Image.fromarray(composites[cfg][y1:y2, x1:x2]).save(
                 CROPS / f"{cname}__{cfg}.png")
         crop_index[cname] = {"region_y1x1y2x2": [y1, x1, y2, x2],
@@ -278,7 +283,7 @@ def main() -> None:
 
     print("\n=== V13.3.13 CONFIGURATION G EVIDENCE ===")
     print(f"{'config':<10}{'acc_px':>9}{'garment':>9}{'sec':>8}")
-    for c in ("legacy", "E", "F", "G"):
+    for c in ("legacy", "E", "F", "G", "H"):
         v = report["configurations"][c]
         print(f"{c:<10}{v['accessory_px']:>9}{v['garment_overlap_px']:>9}"
               f"{v['ownership_runtime_s']:>8.2f}")
