@@ -48,6 +48,9 @@ def main() -> None:
     layer = identity_extractor.extract(
         rgb, job_id="neck_l", parse_data={**parse, "experimental_accessory_discovery": False})
     layer["cues"] = {"ref_type": "vest", "has_vest": True}
+    # §2: measure the Configuration H path, which enables the correction
+    # explicitly. Production default remains disabled.
+    layer["enable_complementary_coverage"] = True
 
     # Capture the compositor's internal alphas by instrumenting the blend.
     captured: Dict[str, Any] = {}

@@ -52,10 +52,20 @@ def _blend_straight_rgba(
     return np.clip(out_rgb, 0, 255).astype(np.uint8), np.clip(a_out * 255.0, 0, 255).astype(np.uint8)
 
 
+ENABLE_COMPLEMENTARY_COVERAGE = False
+"""V13.3.13 §2 — production isolation for the neck-seam correction.
+
+Default OFF so production behaviour is byte-identical to the pre-V13.3.13
+compositor. Configuration H enables it explicitly. Not promoted pending
+independent photographic approval.
+"""
+
+
 def _apply_complementary_coverage(
     garment_alpha: np.ndarray,
     skin_alpha: np.ndarray,
     joint_alpha: np.ndarray,
+    enabled: Optional[bool] = None,
 ) -> tuple:
     """V13.3.13 §8 — close interior layer seams so background cannot show through.
 
@@ -76,29 +86,59 @@ def _apply_complementary_coverage(
 
     Returns (garment_alpha, skin_alpha, joint_alpha, seam_px).
     """
+    if enabled is None:
+        enabled = ENABLE_COMPLEMENTARY_COVERAGE
+    if not enabled:
+        return garment_alpha, skin_alpha, joint_alpha, 0
+
     ga = garment_alpha.astype(np.float32) / 255.0
     sa = skin_alpha.astype(np.float32) / 255.0
     ja = joint_alpha.astype(np.float32) / 255.0
-    total = ga + sa + ja
-    # An interior seam is a pixel whose neighbourhood is solidly covered: the
-    # leak is a one-to-two pixel crack between layers, not a genuine silhouette
-    # edge. Requiring a high joint sum at the pixel itself (0.55) only closed
-    # 38% of the leak, because the thinnest cracks fall below that. Testing
-    # local context instead distinguishes a crack from the subject's outline.
+
+    # EFFECTIVE opacity under sequential Porter-Duff, which is what actually
+    # determines whether background survives:
+    #     bg_weight = (1-ga)(1-sa)(1-ja)
+    #     opacity   = 1 - bg_weight
+    bg_weight = (1.0 - ga) * (1.0 - sa) * (1.0 - ja)
+    opacity = 1.0 - bg_weight
+
+    # An interior seam is a soft pixel whose NEIGHBOURHOOD is solidly covered:
+    # the leak is a one-to-two pixel crack between layers, not a genuine
+    # silhouette edge whose fade has nothing solid beyond it.
     solid = (np.maximum.reduce([ga, sa, ja]) >= 0.9).astype(np.uint8)
     enclosed = cv2.erode(
         cv2.dilate(solid, np.ones((7, 7), np.uint8)), np.ones((3, 3), np.uint8)
     ) > 0
-    seam = enclosed & (total > 0.02) & (total < 1.0) & (
+    seam = enclosed & (opacity > 0.02) & (opacity < 0.995) & (
         np.maximum.reduce([ga, sa, ja]) < 0.985)
     if not np.any(seam):
         return garment_alpha, skin_alpha, joint_alpha, 0
-    scale = np.ones_like(total)
-    scale[seam] = 1.0 / np.maximum(total[seam], 1e-3)
+
+    # Solve for the scale k that drives EFFECTIVE opacity to 1, not the alpha
+    # sum to 1. Normalising the sum was mathematically wrong: with
+    # ga=0.40, sa=0.35, ja=0.25 the sum is already 1.0 while the true
+    # background weight is (0.60)(0.65)(0.75) = 0.2925, so 29% of the
+    # background still showed through and the operation was a no-op there.
+    #
+    # Scaling each alpha by k gives bg_weight(k) = prod(1 - k*a_i), which is
+    # monotonically decreasing in k, so a bisection converges reliably and
+    # cannot overshoot. 24 iterations resolve k to ~1e-7 of its range.
+    lo = np.ones_like(opacity)
+    hi = np.full_like(opacity, 64.0)
+    for _ in range(24):
+        mid = 0.5 * (lo + hi)
+        bw = ((1.0 - np.clip(ga * mid, 0.0, 1.0))
+              * (1.0 - np.clip(sa * mid, 0.0, 1.0))
+              * (1.0 - np.clip(ja * mid, 0.0, 1.0)))
+        too_transparent = bw > 0.005
+        lo = np.where(too_transparent, mid, lo)
+        hi = np.where(too_transparent, hi, mid)
+    k = np.where(seam, hi, 1.0)
+
     return (
-        np.clip(ga * scale * 255.0, 0, 255).astype(np.uint8),
-        np.clip(sa * scale * 255.0, 0, 255).astype(np.uint8),
-        np.clip(ja * scale * 255.0, 0, 255).astype(np.uint8),
+        np.clip(ga * k * 255.0, 0, 255).astype(np.uint8),
+        np.clip(sa * k * 255.0, 0, 255).astype(np.uint8),
+        np.clip(ja * k * 255.0, 0, 255).astype(np.uint8),
         int(seam.sum()),
     )
 
@@ -368,9 +408,15 @@ class UniformCompositor:
         bg_canvas[:, :] = target_bg_color
 
         # V13.3.13 §8: close interior layer seams before blending.
+        # Opt-in (§2): default OFF, so production output is unchanged. The
+        # identity layer may request it per call, which is how Configuration H
+        # enables it without mutating global state.
+        _cc_enabled = identity_layer.get(
+            "enable_complementary_coverage", ENABLE_COMPLEMENTARY_COVERAGE)
         warped_garment_alpha, visible_skin_alpha, joint_alpha, _seam_px = (
             _apply_complementary_coverage(
-                warped_garment_alpha, visible_skin_alpha, joint_alpha)
+                warped_garment_alpha, visible_skin_alpha, joint_alpha,
+                enabled=_cc_enabled)
         )
         if _seam_px:
             repair_actions.append(f"complementary_coverage_at_layer_seams({_seam_px}px)")
@@ -608,9 +654,15 @@ class UniformCompositor:
         bg_canvas[:, :] = target_bg_color
 
         # V13.3.13 §8: close interior layer seams before blending.
+        # Opt-in (§2): default OFF, so production output is unchanged. The
+        # identity layer may request it per call, which is how Configuration H
+        # enables it without mutating global state.
+        _cc_enabled = identity_layer.get(
+            "enable_complementary_coverage", ENABLE_COMPLEMENTARY_COVERAGE)
         warped_garment_alpha, visible_skin_alpha, joint_alpha, _seam_px = (
             _apply_complementary_coverage(
-                warped_garment_alpha, visible_skin_alpha, joint_alpha)
+                warped_garment_alpha, visible_skin_alpha, joint_alpha,
+                enabled=_cc_enabled)
         )
         if _seam_px:
             repair_actions.append(f"complementary_coverage_at_layer_seams({_seam_px}px)")
