@@ -54,6 +54,11 @@ AMBIGUITY_RATIO = 0.12
 # Boundary strength above this percentile acts as a barrier to propagation.
 EDGE_PERCENTILE = 82.0
 
+# Ablation switches (§5). Diagnostic only — both default to the corrected
+# behaviour, and no production path sets them.
+ABLATE_UNCONDITIONAL_HAIR = False  # True restores the pre-fix blanket override
+ABLATE_SKIN_REMOVAL = False        # True disables active skin removal
+
 
 @dataclass
 class RefinementResult:
@@ -130,9 +135,25 @@ def refine_region(
     S = (Yc > 90) & (Yc < 225) & (Crc >= 142) & (Crc <= 175) & (Cbc >= 85) & (Cbc <= 118) & ~H
 
     # 1. Contested band: accepted AND semantically garment AND near the boundary.
-    inner = cv2.erode(R.astype(np.uint8),
-                      np.ones((2 * CONTESTED_BAND_PX + 1,) * 2, np.uint8)) > 0
-    contested = R & G & ~inner
+    # V13.3.13 §6: the contested band is measured from the OUTER SILHOUETTE,
+    # not from the region mask itself.
+    #
+    # Measured: 603 px of genuine pink bow fabric (RGB [211,132,185]) were
+    # removed by refinement because SCHP labels the bow "garment", producing
+    # visible holes scattered through the bow body. A bow is thin and lobed, so
+    # every one of its pixels is close to SOME edge of R, and an erosion-based
+    # band therefore treated the whole ornament as contested. What is genuinely
+    # contested is only the outer boundary against neighbouring garment; the
+    # interior is settled by the fact that the ornament encloses it.
+    cont, _ = cv2.findContours(R.astype(np.uint8), cv2.RETR_EXTERNAL,
+                               cv2.CHAIN_APPROX_SIMPLE)
+    solid = np.zeros(R.shape, np.uint8)
+    cv2.drawContours(solid, cont, -1, 1, thickness=cv2.FILLED)
+    # Distance inward from the silhouette's outside.
+    d_in = cv2.distanceTransform(solid, cv2.DIST_L2, 5)
+    outer_band = (solid > 0) & (d_in <= CONTESTED_BAND_PX)
+
+    contested = R & G & outer_band
     if contested.sum() == 0:
         return region, np.zeros_like(region), {"skipped": "no contested band"}
 
@@ -176,10 +197,13 @@ def refine_region(
     # be closer to the accessory interior than to open garment, OR lie behind a
     # real boundary. Bare skin is never protected.
     attached = contested & hair_dil & ~S
-    corroborated = attached & (
-        (d_acc <= d_gar * 1.35)            # still accessory-leaning, or
-        | (barrier >= edge_cut)            # sits on a genuine boundary ridge
-    )
+    if ABLATE_UNCONDITIONAL_HAIR:
+        corroborated = contested & hair_dil  # pre-fix: blanket override
+    else:
+        corroborated = attached & (
+            (d_acc <= d_gar * 1.35)        # still accessory-leaning, or
+            | (barrier >= edge_cut)        # sits on a genuine boundary ridge
+        )
     keep |= corroborated
     drop &= ~corroborated
     ambiguous &= ~corroborated
@@ -190,7 +214,14 @@ def refine_region(
     # an ornament is never exposed skin, and leaving it pastes source skin over
     # the replacement uniform (§4). This is the one case that may act outside
     # the contested band, because the defect it fixes is interior, not edge.
-    skin_in_region = R & S & ~H
+    # Skin removal acts on the whole region, not just the band — the skin patch
+    # it fixes is interior. But a skin-coloured pixel ENCLOSED by ornament
+    # fabric is far more likely a warm highlight on the fabric than exposed
+    # skin, so only skin with a path to the outside is removed. This keeps the
+    # 4,727 px patch fix while not perforating the bow.
+    skin_reachable = S & (d_in <= CONTESTED_BAND_PX * 2)
+    skin_in_region = (R & skin_reachable & ~H) if not ABLATE_SKIN_REMOVAL \
+        else np.zeros_like(R)
     out = R.copy()
     out &= ~drop
     out &= ~skin_in_region
