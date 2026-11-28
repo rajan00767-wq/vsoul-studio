@@ -80,8 +80,28 @@ class UniformCompositor:
         debug_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
         """Execute garment extraction and RGBA subject compositing with version dispatch."""
-        compositor_version = getattr(config, "compositor_version", "v13_3_4")
-        if compositor_version == "v13_3_4":
+        compositor_version = getattr(config, "compositor_version", "v13_3_10")
+        if compositor_version in ("v13_3_10", "default"):
+            return self._composite_v13_3_10(
+                raw_vae_img=raw_vae_img,
+                normalized_source_img=normalized_source_img,
+                identity_layer=identity_layer,
+                raw_quality=raw_quality,
+                config=config,
+                job_id=job_id,
+                debug_dir=debug_dir,
+            )
+        elif compositor_version in ("v13_3_9", "v13_3_8"):
+            return self._composite_v13_3_9(
+                raw_vae_img=raw_vae_img,
+                normalized_source_img=normalized_source_img,
+                identity_layer=identity_layer,
+                raw_quality=raw_quality,
+                config=config,
+                job_id=job_id,
+                debug_dir=debug_dir,
+            )
+        elif compositor_version == "v13_3_4":
             return self._composite_v13_3_4(
                 raw_vae_img=raw_vae_img,
                 normalized_source_img=normalized_source_img,
@@ -110,6 +130,479 @@ class UniformCompositor:
             job_id=job_id,
             debug_dir=debug_dir,
         )
+
+    def _composite_v13_3_10(
+        self,
+        raw_vae_img: Image.Image,
+        normalized_source_img: Image.Image,
+        identity_layer: Dict[str, Any],
+        raw_quality: Dict[str, Any],
+        config: UniformSwapConfig,
+        job_id: str = "qwen_uniform",
+        debug_dir: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        """V13.3.10: Transformation Robustness, Garment Under-lap, and Valid Domain Compositor."""
+        if debug_dir is None:
+            debug_dir = Path("outputs/debug_phases")
+        debug_dir.mkdir(parents=True, exist_ok=True)
+
+        w, h = config.output_resolution
+        raw_rgb = np.asarray(raw_vae_img.resize((w, h), Image.Resampling.LANCZOS).convert("RGB"))
+        src_rgb = np.asarray(normalized_source_img.resize((w, h), Image.Resampling.LANCZOS).convert("RGB"))
+
+        mode = config.rgb_identity_restoration
+        exec_mode = config.execution_mode
+
+        if exec_mode == "raw_only" or mode == "off":
+            logger.info("[COMPOSITOR_V13_3_10] Mode is '%s'/'%s': bypassing compositing", exec_mode, mode)
+            repair_mask = np.zeros((h, w), dtype=np.uint8)
+            return {
+                "composite_img": raw_vae_img,
+                "composite_rgba": raw_vae_img.convert("RGBA"),
+                "assembled_fg_rgb": raw_rgb,
+                "assembled_fg_alpha": np.full((h, w), 255, dtype=np.uint8),
+                "localized_repair_mask": repair_mask,
+                "repair_mask_path": debug_dir / f"{job_id}_17_localized_repair_mask.png",
+                "actions": ["bypassed_raw_only"],
+            }
+
+        repair_actions = ["v13_3_10_transformation_robust_compositor"]
+
+        # Parse target background color
+        target_bg_color = getattr(config, "background_color", (211, 211, 211))
+        if not isinstance(target_bg_color, tuple) or len(target_bg_color) != 3:
+            from pipelines.uniform_swap.config import UniformSwapConfig
+            target_bg_color = UniformSwapConfig.parse_bg_color(target_bg_color)
+
+        src_rgb_to_use = identity_layer.get("illumination_corrected_rgb")
+        if src_rgb_to_use is None or src_rgb_to_use.shape != src_rgb.shape:
+            src_rgb_to_use = src_rgb.copy()
+        else:
+            src_rgb_to_use = src_rgb_to_use.copy()
+            repair_actions.append("applied_illumination_corrected_source_rgb")
+
+        # 1. Identity Masks from Audited Ontology
+        from pipelines.uniform_swap.ontology_registry import (
+            BISENET_CLOTH, SCHP_CLOTHING_CLASSES, BISENET_SKIN, BISENET_NECK, SCHP_SKIN_CLASSES,
+        )
+
+        authentic_head_neck_mask = identity_layer.get("authentic_head_neck_mask")
+        if authentic_head_neck_mask is None:
+            face_m = identity_layer.get("original_face_mask", np.zeros((h, w), dtype=bool))
+            neck_m = identity_layer.get("original_neck_mask", np.zeros((h, w), dtype=bool))
+            authentic_head_neck_mask = face_m | neck_m
+
+        hair_m = identity_layer.get("original_hair_mask", np.zeros((h, w), dtype=bool))
+        acc_m = identity_layer.get("original_accessory_mask", np.zeros((h, w), dtype=bool))
+
+        biref_src = identity_layer.get("birefnet_alpha")
+        if biref_src is None:
+            biref_src = identity_layer.get("full_person_alpha")
+        if biref_src is not None:
+            if biref_src.dtype == np.uint8:
+                src_person_matte = (biref_src.astype(np.float32) / 255.0).clip(0.0, 1.0)
+                biref_src_u8 = biref_src
+            else:
+                src_person_matte = biref_src.clip(0.0, 1.0).astype(np.float32)
+                biref_src_u8 = (src_person_matte * 255.0).astype(np.uint8)
+        else:
+            src_person_matte = np.ones((h, w), dtype=np.float32)
+            biref_src_u8 = np.full((h, w), 255, dtype=np.uint8)
+
+        # Pre-compositing edge decontamination
+        try:
+            from pipelines.uniform_swap.edge_decontamination import estimate_source_background_color, decontaminate_edges
+            src_bg_col, bg_conf = estimate_source_background_color(src_rgb)
+            if src_bg_col is not None and bg_conf >= 0.40:
+                bg_delta = np.max(np.abs(np.array(src_bg_col, dtype=float) - np.array(target_bg_color, dtype=float)))
+                if bg_delta > 35.0:
+                    clean_src_rgb, clean_alpha, _ = decontaminate_edges(
+                        src_rgb_to_use, biref_src_u8, src_bg_col, hair_mask=hair_m
+                    )
+                    src_rgb_to_use = clean_src_rgb
+                    biref_src_u8 = clean_alpha
+                    src_person_matte = clean_alpha.astype(np.float32) / 255.0
+                    repair_actions.append(f"decontaminated_source_hair_fringe_spill (from RGB{src_bg_col})")
+        except Exception as e:
+            logger.warning("[COMPOSITOR_V13_3_10] Edge decontamination error: %s", e)
+
+        src_chin_y = int(identity_layer.get("metrics", {}).get("chin_y", h * 0.50))
+        src_fh = float(identity_layer.get("metrics", {}).get("face_height", h * 0.35))
+        src_fcx = float(identity_layer.get("metrics", {}).get("face_center_x", w * 0.50))
+        src_fw = float(identity_layer.get("metrics", {}).get("face_width", w * 0.35))
+
+        # 2. Candidate Parsing and Anatomical Garment Registration
+        logger.info("[COMPOSITOR_V13_3_10] Registering target garment to student anatomy...")
+        from pipelines.uniform_swap.semantic_parser import semantic_parser
+        from pipelines.uniform_swap.garment_registrar import garment_registrar
+
+        cand_parse = semantic_parser.parse_source(raw_rgb, job_id=f"{job_id}_cand")
+        cand_schp = cand_parse["schp_labels"]
+        cand_bisenet = cand_parse["bisenet_res"]["parsing"]
+        cand_matte = cand_parse["birefnet_alpha"]
+
+        app = garment_registrar._get_app()
+        raw_faces = app.get(cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2BGR)) if app is not None else None
+        if raw_faces and len(raw_faces) > 0:
+            main_rf = max(raw_faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+            raw_chin_y = int(main_rf.bbox[3])
+            raw_fh = float(main_rf.bbox[3] - main_rf.bbox[1])
+            raw_fcx = float(main_rf.bbox[0] + main_rf.bbox[2]) * 0.5
+        else:
+            raw_chin_y = int(h * 0.50)
+            raw_fh = float(h * 0.35)
+            raw_fcx = float(w * 0.50)
+
+        id_dict = {
+            "metrics": {"chin_y": src_chin_y, "face_height": src_fh, "face_center_x": src_fcx, "face_width": src_fw},
+            "face_bbox": identity_layer.get("face_bbox", (int(src_fcx - src_fw*0.5), int(src_chin_y - src_fh), int(src_fcx + src_fw*0.5), int(src_chin_y))),
+        }
+        M, scale, dx, dy = garment_registrar.compute_registration_matrix(
+            raw_rgb, src_rgb, id_dict, raw_chin_y, raw_fh, raw_fcx
+        )
+
+        # 3. Garment Fabric Mask Generation with Under-Lap
+        cand_is_cloth = (np.isin(cand_bisenet, tuple(BISENET_CLOTH)) | np.isin(cand_schp, tuple(SCHP_CLOTHING_CLASSES))) & (cand_matte > 35)
+        cand_is_skin = ((cand_schp == 13) | (cand_bisenet == 1) | (cand_bisenet == 14)) & (cand_matte > 35)
+        cand_opening = (
+            cand_is_skin
+            & (np.arange(h)[:, None] >= raw_chin_y - int(0.05 * raw_fh))
+            & (np.arange(h)[:, None] <= raw_chin_y + int(0.38 * raw_fh))
+            & (np.abs(np.arange(w)[None, :] - raw_fcx) <= int(0.30 * raw_fh))
+            & ~cand_is_cloth
+        )
+        # Eroding opening ensures garment fabric under-laps the neck opening by 5px
+        cand_opening_eroded = cv2.erode(cand_opening.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+        cand_garment_fabric = cand_is_cloth & ~cand_opening_eroded
+
+        # Warp into source coordinate space (BORDER_CONSTANT = 0, no edge extrapolation)
+        warped_cand_rgb = cv2.warpAffine(raw_rgb, M, (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+        warped_cand_matte = cv2.warpAffine(cand_matte.astype(np.float32), M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+        warped_garment_fabric_mask = (cv2.warpAffine(cand_garment_fabric.astype(np.float32), M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0) > 0.40)
+        warped_garment_alpha = np.where(warped_garment_fabric_mask, warped_cand_matte, 0.0).clip(0, 255).astype(np.uint8)
+
+        # Color bleed to prevent dark resampling contours
+        warped_cand_rgb_bled = _bleed_edge_rgb(warped_cand_rgb, warped_garment_alpha, radius=11)
+        src_rgb_bled = _bleed_edge_rgb(src_rgb_to_use, biref_src_u8, radius=11)
+
+        # 4. Volumetric Garment Occlusion (Stage F3 Principle)
+        face_core = (np.arange(h)[:, None] <= src_chin_y + 5) & authentic_head_neck_mask
+        garment_fabric_effective = warped_garment_fabric_mask & ~face_core
+        visible_skin = authentic_head_neck_mask & ~garment_fabric_effective
+
+        visible_skin_alpha = cv2.GaussianBlur(visible_skin.astype(np.float32) * 255.0, (3, 3), 0.8).clip(0, 255).astype(np.uint8)
+        visible_skin_alpha[cv2.erode(visible_skin.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 255
+
+        # 5. Joint Hair and Accessory Asset (Stage G4 Principle)
+        joint_hair_acc_mask = (hair_m | acc_m) & ~authentic_head_neck_mask
+        joint_alpha = np.where(joint_hair_acc_mask & (biref_src_u8 > 20), biref_src_u8, 0).astype(np.uint8)
+        joint_alpha = cv2.GaussianBlur(joint_alpha.astype(np.float32), (3, 3), 0.8).clip(0, 255).astype(np.uint8)
+        joint_alpha[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = np.maximum(
+            joint_alpha[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0],
+            biref_src_u8[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0]
+        )
+
+        # Valid domain mask enforcement (V13.3.10)
+        valid_domain = identity_layer.get("valid_domain")
+        if valid_domain is not None:
+            warped_cand_rgb_bled = np.where(valid_domain[:, :, None], warped_cand_rgb_bled, 0)
+            warped_garment_alpha = np.where(valid_domain, warped_garment_alpha, 0).astype(np.uint8)
+            src_rgb_bled = np.where(valid_domain[:, :, None], src_rgb_bled, 0)
+            visible_skin_alpha = np.where(valid_domain, visible_skin_alpha, 0).astype(np.uint8)
+            joint_alpha = np.where(valid_domain, joint_alpha, 0).astype(np.uint8)
+            repair_actions.append("enforced_explicit_valid_domain_mask")
+
+        # 6. Multi-Layer Occlusion-Aware RGBA Compositing
+        bg_canvas = np.zeros_like(src_rgb)
+        bg_canvas[:, :] = target_bg_color
+
+        # Layer 1: Target Garment
+        fg_rgb, fg_alpha = _blend_straight_rgba(
+            bg_canvas, np.full((h, w), 255, dtype=np.uint8),
+            warped_cand_rgb_bled, warped_garment_alpha
+        )
+        repair_actions.append("layered_registered_target_garment")
+
+        # Layer 2: Continuous Visible Skin (Garment under-lap prevents any grey background bleed)
+        fg_rgb, fg_alpha = _blend_straight_rgba(
+            fg_rgb, fg_alpha,
+            src_rgb_bled, visible_skin_alpha
+        )
+        repair_actions.append("layered_continuous_visible_skin")
+
+        # Layer 3: Complete Hair and Authentic Accessories
+        if np.any(joint_alpha > 0):
+            fg_rgb, fg_alpha = _blend_straight_rgba(
+                fg_rgb, fg_alpha,
+                src_rgb_bled, joint_alpha
+            )
+            repair_actions.append("layered_joint_hair_and_accessories")
+
+        # Build final assembled RGBA foreground
+        subject_alpha = np.maximum.reduce([warped_garment_alpha, visible_skin_alpha, joint_alpha])
+        if valid_domain is not None:
+            subject_alpha = np.where(valid_domain, subject_alpha, 0).astype(np.uint8)
+
+        assembled_rgba = np.dstack([fg_rgb, subject_alpha])
+
+        # Flat composite on background
+        final_composite_img = Image.fromarray(fg_rgb, "RGB")
+        composite_rgba_pil = Image.fromarray(assembled_rgba, "RGBA")
+
+        # Update identity_layer
+        identity_layer["assembled_fg_rgba"] = assembled_rgba
+        identity_layer["full_person_alpha"] = subject_alpha
+        identity_layer["subject_matte"] = subject_alpha.astype(np.float32) / 255.0
+
+        # Save diagnostic artifacts
+        Image.fromarray(src_rgb).save(debug_dir / f"{job_id}_01_original_source.png")
+        Image.fromarray(warped_cand_rgb).save(debug_dir / f"{job_id}_02_registered_candidate.png")
+        Image.fromarray(visible_skin_alpha).save(debug_dir / f"{job_id}_05_visible_skin_alpha.png")
+        Image.fromarray(joint_alpha).save(debug_dir / f"{job_id}_06_hair_accessory_alpha.png")
+        final_composite_img.save(debug_dir / f"{job_id}_final_composite.png")
+        final_composite_img.save(debug_dir / "final_composite.png")
+
+        return {
+            "composite_img": final_composite_img,
+            "composite_rgba": composite_rgba_pil,
+            "assembled_fg_rgb": fg_rgb,
+            "assembled_fg_alpha": subject_alpha,
+            "localized_repair_mask": np.zeros((h, w), dtype=np.uint8),
+            "repair_mask_path": debug_dir / f"{job_id}_17_localized_repair_mask.png",
+            "actions": repair_actions,
+            "registration_scale": scale,
+            "registration_dx": dx,
+            "registration_dy": dy,
+        }
+
+    def _composite_v13_3_9(
+        self,
+        raw_vae_img: Image.Image,
+        normalized_source_img: Image.Image,
+        identity_layer: Dict[str, Any],
+        raw_quality: Dict[str, Any],
+        config: UniformSwapConfig,
+        job_id: str = "qwen_uniform",
+        debug_dir: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        """V13.3.9: Production Continuous Volumetric Garment Occlusion and Generalized Hair/Accessory Compositor."""
+        if debug_dir is None:
+            debug_dir = Path("outputs/debug_phases")
+        debug_dir.mkdir(parents=True, exist_ok=True)
+
+        w, h = config.output_resolution
+        raw_rgb = np.asarray(raw_vae_img.resize((w, h), Image.Resampling.LANCZOS).convert("RGB"))
+        src_rgb = np.asarray(normalized_source_img.resize((w, h), Image.Resampling.LANCZOS).convert("RGB"))
+
+        mode = config.rgb_identity_restoration
+        exec_mode = config.execution_mode
+
+        if exec_mode == "raw_only" or mode == "off":
+            logger.info("[COMPOSITOR_V13_3_9] Mode is '%s'/'%s': bypassing compositing", exec_mode, mode)
+            repair_mask = np.zeros((h, w), dtype=np.uint8)
+            return {
+                "composite_img": raw_vae_img,
+                "composite_rgba": raw_vae_img.convert("RGBA"),
+                "assembled_fg_rgb": raw_rgb,
+                "assembled_fg_alpha": np.full((h, w), 255, dtype=np.uint8),
+                "localized_repair_mask": repair_mask,
+                "repair_mask_path": debug_dir / f"{job_id}_17_localized_repair_mask.png",
+                "actions": ["bypassed_raw_only"],
+            }
+
+        repair_actions = ["v13_3_9_continuous_volumetric_compositor"]
+
+        # Parse target background color
+        target_bg_color = getattr(config, "background_color", (211, 211, 211))
+        if not isinstance(target_bg_color, tuple) or len(target_bg_color) != 3:
+            from pipelines.uniform_swap.config import UniformSwapConfig
+            target_bg_color = UniformSwapConfig.parse_bg_color(target_bg_color)
+
+        src_rgb_to_use = identity_layer.get("illumination_corrected_rgb")
+        if src_rgb_to_use is None or src_rgb_to_use.shape != src_rgb.shape:
+            src_rgb_to_use = src_rgb.copy()
+        else:
+            src_rgb_to_use = src_rgb_to_use.copy()
+            repair_actions.append("applied_illumination_corrected_source_rgb")
+
+        # 1. Identity Masks from Audited Ontology
+        from pipelines.uniform_swap.ontology_registry import (
+            BISENET_CLOTH, SCHP_CLOTHING_CLASSES, BISENET_SKIN, BISENET_NECK, SCHP_SKIN_CLASSES,
+        )
+
+        authentic_head_neck_mask = identity_layer.get("authentic_head_neck_mask")
+        if authentic_head_neck_mask is None:
+            face_m = identity_layer.get("original_face_mask", np.zeros((h, w), dtype=bool))
+            neck_m = identity_layer.get("original_neck_mask", np.zeros((h, w), dtype=bool))
+            authentic_head_neck_mask = face_m | neck_m
+
+        hair_m = identity_layer.get("original_hair_mask", np.zeros((h, w), dtype=bool))
+        acc_m = identity_layer.get("original_accessory_mask", np.zeros((h, w), dtype=bool))
+
+        biref_src = identity_layer.get("birefnet_alpha")
+        if biref_src is None:
+            biref_src = identity_layer.get("full_person_alpha")
+        if biref_src is not None:
+            if biref_src.dtype == np.uint8:
+                src_person_matte = (biref_src.astype(np.float32) / 255.0).clip(0.0, 1.0)
+                biref_src_u8 = biref_src
+            else:
+                src_person_matte = biref_src.clip(0.0, 1.0).astype(np.float32)
+                biref_src_u8 = (src_person_matte * 255.0).astype(np.uint8)
+        else:
+            src_person_matte = np.ones((h, w), dtype=np.float32)
+            biref_src_u8 = np.full((h, w), 255, dtype=np.uint8)
+
+        # Pre-compositing edge decontamination
+        try:
+            from pipelines.uniform_swap.edge_decontamination import estimate_source_background_color, decontaminate_edges
+            src_bg_col, bg_conf = estimate_source_background_color(src_rgb)
+            if src_bg_col is not None and bg_conf >= 0.40:
+                bg_delta = np.max(np.abs(np.array(src_bg_col, dtype=float) - np.array(target_bg_color, dtype=float)))
+                if bg_delta > 35.0:
+                    clean_src_rgb, clean_alpha, _ = decontaminate_edges(
+                        src_rgb_to_use, biref_src_u8, src_bg_col, hair_mask=hair_m
+                    )
+                    src_rgb_to_use = clean_src_rgb
+                    biref_src_u8 = clean_alpha
+                    src_person_matte = clean_alpha.astype(np.float32) / 255.0
+                    repair_actions.append(f"decontaminated_source_hair_fringe_spill (from RGB{src_bg_col})")
+        except Exception as e:
+            logger.warning("[COMPOSITOR_V13_3_9] Edge decontamination error: %s", e)
+
+        src_chin_y = int(identity_layer.get("metrics", {}).get("chin_y", h * 0.50))
+        src_fh = float(identity_layer.get("metrics", {}).get("face_height", h * 0.35))
+        src_fcx = float(identity_layer.get("metrics", {}).get("face_center_x", w * 0.50))
+        src_fw = float(identity_layer.get("metrics", {}).get("face_width", w * 0.35))
+
+        # 2. Candidate Parsing and Anatomical Garment Registration
+        logger.info("[COMPOSITOR_V13_3_9] Registering target garment to student anatomy...")
+        from pipelines.uniform_swap.semantic_parser import semantic_parser
+        from pipelines.uniform_swap.garment_registrar import garment_registrar
+
+        cand_parse = semantic_parser.parse_source(raw_rgb, job_id=f"{job_id}_cand")
+        cand_schp = cand_parse["schp_labels"]
+        cand_bisenet = cand_parse["bisenet_res"]["parsing"]
+        cand_matte = cand_parse["birefnet_alpha"]
+
+        app = garment_registrar._get_app()
+        raw_faces = app.get(cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2BGR)) if app is not None else None
+        if raw_faces and len(raw_faces) > 0:
+            main_rf = max(raw_faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+            raw_chin_y = int(main_rf.bbox[3])
+            raw_fh = float(main_rf.bbox[3] - main_rf.bbox[1])
+            raw_fcx = float(main_rf.bbox[0] + main_rf.bbox[2]) * 0.5
+        else:
+            raw_chin_y = int(h * 0.50)
+            raw_fh = float(h * 0.35)
+            raw_fcx = float(w * 0.50)
+
+        id_dict = {
+            "metrics": {"chin_y": src_chin_y, "face_height": src_fh, "face_center_x": src_fcx, "face_width": src_fw},
+            "face_bbox": identity_layer.get("face_bbox", (int(src_fcx - src_fw*0.5), int(src_chin_y - src_fh), int(src_fcx + src_fw*0.5), int(src_chin_y))),
+        }
+        M, scale, dx, dy = garment_registrar.compute_registration_matrix(
+            raw_rgb, src_rgb, id_dict, raw_chin_y, raw_fh, raw_fcx
+        )
+
+        # 3. Garment Fabric Mask Generation
+        cand_is_cloth = (np.isin(cand_bisenet, tuple(BISENET_CLOTH)) | np.isin(cand_schp, tuple(SCHP_CLOTHING_CLASSES))) & (cand_matte > 35)
+        cand_is_skin = ((cand_schp == 13) | (cand_bisenet == 1) | (cand_bisenet == 14)) & (cand_matte > 35)
+        cand_opening = (
+            cand_is_skin
+            & (np.arange(h)[:, None] >= raw_chin_y - int(0.05 * raw_fh))
+            & (np.arange(h)[:, None] <= raw_chin_y + int(0.38 * raw_fh))
+            & (np.abs(np.arange(w)[None, :] - raw_fcx) <= int(0.30 * raw_fh))
+            & ~cand_is_cloth
+        )
+        cand_garment_fabric = cand_is_cloth & ~cand_opening
+
+        # Warp into source coordinate space (BORDER_CONSTANT = 0, no edge extrapolation)
+        warped_cand_rgb = cv2.warpAffine(raw_rgb, M, (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+        warped_cand_matte = cv2.warpAffine(cand_matte.astype(np.float32), M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+        warped_garment_fabric_mask = (cv2.warpAffine(cand_garment_fabric.astype(np.float32), M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0) > 0.40)
+        warped_garment_alpha = np.where(warped_garment_fabric_mask, warped_cand_matte, 0.0).clip(0, 255).astype(np.uint8)
+
+        # Color bleed to prevent dark resampling contours
+        warped_cand_rgb_bled = _bleed_edge_rgb(warped_cand_rgb, warped_garment_alpha, radius=11)
+        src_rgb_bled = _bleed_edge_rgb(src_rgb_to_use, biref_src_u8, radius=11)
+
+        # 4. Volumetric Garment Occlusion (Stage F3 Principle)
+        face_core = (np.arange(h)[:, None] <= src_chin_y + 5) & authentic_head_neck_mask
+        garment_fabric_effective = warped_garment_fabric_mask & ~face_core
+        visible_skin = authentic_head_neck_mask & ~garment_fabric_effective
+
+        visible_skin_alpha = cv2.GaussianBlur(visible_skin.astype(np.float32) * 255.0, (3, 3), 0.8).clip(0, 255).astype(np.uint8)
+        visible_skin_alpha[cv2.erode(visible_skin.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 255
+
+        # 5. Joint Hair and Accessory Asset (Stage G4 Principle)
+        joint_hair_acc_mask = (hair_m | acc_m) & ~authentic_head_neck_mask
+        joint_alpha = np.where(joint_hair_acc_mask & (biref_src_u8 > 20), biref_src_u8, 0).astype(np.uint8)
+        joint_alpha = cv2.GaussianBlur(joint_alpha.astype(np.float32), (3, 3), 0.8).clip(0, 255).astype(np.uint8)
+        joint_alpha[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = np.maximum(
+            joint_alpha[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0],
+            biref_src_u8[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0]
+        )
+
+        # 6. Multi-Layer Occlusion-Aware RGBA Compositing
+        bg_canvas = np.zeros_like(src_rgb)
+        bg_canvas[:, :] = target_bg_color
+
+        # Layer 1: Target Garment
+        fg_rgb, fg_alpha = _blend_straight_rgba(
+            bg_canvas, np.full((h, w), 255, dtype=np.uint8),
+            warped_cand_rgb_bled, warped_garment_alpha
+        )
+        repair_actions.append("layered_registered_target_garment")
+
+        # Layer 2: Continuous Visible Skin
+        fg_rgb, fg_alpha = _blend_straight_rgba(
+            fg_rgb, fg_alpha,
+            src_rgb_bled, visible_skin_alpha
+        )
+        repair_actions.append("layered_continuous_visible_skin")
+
+        # Layer 3: Complete Hair and Authentic Accessories
+        if np.any(joint_alpha > 0):
+            fg_rgb, fg_alpha = _blend_straight_rgba(
+                fg_rgb, fg_alpha,
+                src_rgb_bled, joint_alpha
+            )
+            repair_actions.append("layered_joint_hair_and_accessories")
+
+        # Build final assembled RGBA foreground
+        subject_alpha = np.maximum.reduce([warped_garment_alpha, visible_skin_alpha, joint_alpha])
+        assembled_rgba = np.dstack([fg_rgb, subject_alpha])
+
+        # Flat composite on background
+        final_composite_img = Image.fromarray(fg_rgb, "RGB")
+        composite_rgba_pil = Image.fromarray(assembled_rgba, "RGBA")
+
+        # Update identity_layer
+        identity_layer["assembled_fg_rgba"] = assembled_rgba
+        identity_layer["full_person_alpha"] = subject_alpha
+        identity_layer["subject_matte"] = subject_alpha.astype(np.float32) / 255.0
+
+        # Save diagnostic artifacts
+        Image.fromarray(src_rgb).save(debug_dir / f"{job_id}_01_original_source.png")
+        Image.fromarray(warped_cand_rgb).save(debug_dir / f"{job_id}_02_registered_candidate.png")
+        Image.fromarray(visible_skin_alpha).save(debug_dir / f"{job_id}_05_visible_skin_alpha.png")
+        Image.fromarray(joint_alpha).save(debug_dir / f"{job_id}_06_hair_accessory_alpha.png")
+        final_composite_img.save(debug_dir / f"{job_id}_final_composite.png")
+        final_composite_img.save(debug_dir / "final_composite.png")
+
+        return {
+            "composite_img": final_composite_img,
+            "composite_rgba": composite_rgba_pil,
+            "assembled_fg_rgb": fg_rgb,
+            "assembled_fg_alpha": subject_alpha,
+            "localized_repair_mask": np.zeros((h, w), dtype=np.uint8),
+            "repair_mask_path": debug_dir / f"{job_id}_17_localized_repair_mask.png",
+            "actions": repair_actions,
+            "registration_scale": scale,
+            "registration_dx": dx,
+            "registration_dy": dy,
+        }
 
     def _composite_v13_3_4(
         self,

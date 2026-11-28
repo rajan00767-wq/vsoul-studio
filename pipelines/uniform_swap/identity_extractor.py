@@ -24,6 +24,19 @@ import numpy as np
 from PIL import Image
 
 from pipelines.uniform_swap.semantic_parser import semantic_parser
+from pipelines.uniform_swap.ontology_registry import (
+    BISENET_FACIAL_SKIN,
+    BISENET_FACIAL_FEATURES,
+    BISENET_EARS,
+    BISENET_NECK,
+    BISENET_ACCESSORIES,
+    BISENET_CLOTH,
+    BISENET_ALL_SKIN,
+    BISENET_PROTECTED_FACE,
+    SCHP_CLOTHING_CLASSES,
+    SCHP_HAIR,
+    SCHP_COMPOSITE_HEAD_NECK,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,17 +70,18 @@ class IdentityExtractor:
         fcx = float(fx1 + fx2) * 0.5
         chin_y = int(fy1 + fh * 0.85)
 
-        # Clothing regions in SCHP (5=upper clothes, 6=dress, 7=coat, 9=pants, 11=scarf/tie, 12=skirt, 1=hat/hood)
-        # and BiSeNet (16=cloth, 18=hat/hood)
-        schp_cloth = np.isin(schp_labels, (1, 5, 6, 7, 9, 11, 12))
-        bisenet_cloth = np.isin(bisenet_parsing, (16, 18)) if bisenet_parsing is not None else np.zeros((h, w), dtype=bool)
+        # Clothing regions according to audited ontology
+        schp_cloth = np.isin(schp_labels, tuple(SCHP_CLOTHING_CLASSES))
+        bisenet_cloth = np.isin(bisenet_parsing, tuple(BISENET_CLOTH)) if bisenet_parsing is not None else np.zeros((h, w), dtype=bool)
         all_garment = schp_cloth | bisenet_cloth
 
-        # Hair proximity zone: accessories sit directly on or touching the hair/braid silhouette
-        hair_dil = cv2.dilate(hair_mask.astype(np.uint8), np.ones((17, 17), np.uint8)).astype(bool)
-        # 2. Chromatic and textural distinction from scalp/hair
-        # Bows, ribbons and clips contrast strongly with natural hair in hue, saturation, or value.
-        # Scalp hair itself and ambient backdrop fringes must NEVER be classified as an accessory.
+        # Hair proximity zone: accessories sit directly on or touching the hair/braid silhouette.
+        # Scaled anatomically to 0.12*fh (approx 45px) to bridge opaque accessory gaps.
+        k_h = max(25, int(0.12 * fh))
+        hair_dil = cv2.dilate(
+            hair_mask.astype(np.uint8),
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_h, k_h)),
+        ).astype(bool)
         hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
         sat = hsv[:, :, 1]
         val = hsv[:, :, 2]
@@ -87,21 +101,18 @@ class IdentityExtractor:
             is_ambient_bg = (np.linalg.norm(rgb.astype(float) - bg_rgb_est[None, None, :], axis=2) < 40.0) | ((val > 195) & (sat < 35))
 
         # Distinguish garment fabric from accessories resting on the torso:
-        # Measure garment core color (away from hair)
         g_core = all_garment & ~hair_dil
         if np.sum(g_core) > 500:
             g_med = np.median(rgb[g_core], axis=0)
             g_diff = np.linalg.norm(rgb.astype(float) - g_med[None, None, :], axis=2)
-            # Pixels contrasting with the garment fabric by delta > 35 or not on garment
-            valid_acc_zone = ~all_garment | (g_diff > 35.0)
+            # Accessories contrasting with garment by delta > 25, or along braid line
+            valid_acc_zone = ~all_garment | (g_diff > 25.0) | hair_dil
         else:
-            valid_acc_zone = ~all_garment
+            valid_acc_zone = ~all_garment | hair_dil
 
         acc_corridor = hair_dil & ~face_mask & ~neck_mask & valid_acc_zone & ~is_ambient_bg
 
         # 1. Semantic parsing indicators
-        # SCHP LIP-20: label 4 (sunglasses/accessories), label 18 (scarf/accessory)
-        # Note: SCHP label 1 is HAT/HOOD and must NOT be classified as hair accessories!
         sem_acc = np.isin(schp_labels, (4, 18))
 
         if np.any(hair_mask):
@@ -114,17 +125,15 @@ class IdentityExtractor:
         color_diff = np.abs(hue.astype(float) - hair_h)
         color_diff = np.minimum(color_diff, 180.0 - color_diff)
 
-        # Colored accessories (blue, red, green, pink, yellow, maroon ribbons/bows):
-        # Must have significant hue deviation (> 25 deg) from natural hair OR high saturation (> 80)
-        is_chromatic_diff = ((color_diff > 25.0) & (sat >= 70)) | (sat >= 90)
-        chromatic_cand = is_chromatic_diff & (val >= 40) & acc_corridor
-        # Bright light accessories (white/pearlescent barrettes, clips, ribbons):
-        # Must be located within genuine hair boundary and distinct from ambient backdrop
+        # Colored accessories (vibrant ribbons, bows, and pastel/dusty rose/mauve floral pins):
+        is_vibrant = ((color_diff > 25.0) & (sat >= 55)) | (sat >= 85)
+        is_pastel_floral = (sat >= 25) & (val >= 45) & (color_diff > 18.0) & (val <= 235)
+        is_chromatic_diff = is_vibrant | is_pastel_floral
+        chromatic_cand = is_chromatic_diff & (val >= 35) & acc_corridor
         bright_cand = (val >= 210) & ((val - hair_v) > 65.0) & (sat < 45) & hair_mask & ~is_ambient_bg
 
-        # Foreground check via BiRefNet alpha
         if birefnet_alpha is not None:
-            fg = (birefnet_alpha > 120)
+            fg = (birefnet_alpha > 80)
             candidate_map = (sem_acc | chromatic_cand | bright_cand) & fg & valid_acc_zone
         else:
             candidate_map = (sem_acc | chromatic_cand | bright_cand) & valid_acc_zone
@@ -135,25 +144,25 @@ class IdentityExtractor:
         accessory_objects: List[Dict[str, Any]] = []
         badge_mask = np.zeros((h, w), dtype=bool)
         badge_objects: List[Dict[str, Any]] = []
+        rejected_clothing_mask = np.zeros((h, w), dtype=bool)
+        uncertain_ownership_mask = np.zeros((h, w), dtype=bool)
+        dist_to_hair = cv2.distanceTransform((~hair_mask).astype(np.uint8), cv2.DIST_L2, 5)
 
         for idx in range(1, num_c):
             comp = (labels == idx)
             area = stats[idx, cv2.CC_STAT_AREA]
-            # Genuine hair accessories (bows, ribbons, ties, clips) have realistic size (<= 18000 px)
-            if area < 60 or area > 18000:
+            if area < 40 or area > 35000:
                 continue
 
             cx = centroids[idx][0]
             cy = centroids[idx][1]
 
-            # Reject central torso clothing (e.g. necktie or badge below chin)
             is_central_torso = (abs(cx - fcx) < 0.16 * fw) and (cy > chin_y + fh * 0.20)
             if is_central_torso:
-                # Part of clothing / central placket
                 continue
 
             # Must touch hair or braid
-            touches_hair = np.any(comp & hair_mask) or np.any(comp & hair_dil)
+            touches_hair = np.any(comp & hair_mask) or np.any(comp & hair_dil) or np.any(closed_comp & hair_dil)
             # Lateral accessories (|cx - fcx| >= 0.16*fw) or top-of-head barrettes
             is_lateral = abs(cx - fcx) >= 0.16 * fw
             is_crown = cy < fy1 + fh * 0.20
@@ -205,21 +214,120 @@ class IdentityExtractor:
             # Distinguish genuine hair accessories from chest badges / garment details:
             # Hair bows, ribbons, clips, and braid accessories touch hair and are located at crown or lateral braids
             if touches_hair and (is_crown or is_lateral):
-                accessory_mask |= closed_comp
-                accessory_objects.append(obj_entry)
+                # V13.3.13: Treat vibrant (HSV-S > 60), large (> 200px) components as
+                # braid accessories even when they are not strictly lateral.
+                # A floral bow that shifts toward the face centre after a horizontal
+                # translation passes all evidence tests for a genuine bow but fails
+                # is_lateral (|cx - fcx| < 0.16*fw). The crown path would then reject
+                # it because its centroid overlaps the vest. Use the braid-accessory
+                # ownership rules (which handle garment overlap correctly) for any
+                # large vibrant component that touches the hair proximity band.
+                is_vibrant_comp = int(comp_hsv[1]) > 60
+                is_braid_accessory = (is_lateral and (cy > chin_y)) or (
+                    is_vibrant_comp and int(np.sum(comp)) > 200 and np.any(comp & hair_dil)
+                )
+                if is_braid_accessory:
+                    # Braid accessory (floral bow, ribbons, hair ties):
+                    # Multi-cue constrained ownership (V13.3.12):
+                    # Separation: candidate discovery, semantic ownership, boundary refinement.
+                    #
+                    # Rule: A genuine bow may COVER hair and extend beyond its silhouette.
+                    # Do NOT reject solely on direct core-hair overlap failure.
+                    # Instead apply evidence scoring: positives (touches dilated hair, semantic acc,
+                    # vibrant colour, small area) vs negatives (medial torso, deep clothing bleed).
+                    core_hair_px = int(np.sum(closed_comp & hair_mask))
+                    comp_area = int(np.sum(closed_comp))
+                    touches_dil = np.any(closed_comp & hair_dil)
+
+                    # Hard reject: component sits squarely in medial chest zone AND has
+                    # zero contact with the dilated hair proximity band — not an accessory.
+                    is_medial_chest = (abs(cx - fcx) < 0.28 * fw) and np.any(closed_comp & all_garment)
+                    if is_medial_chest and not touches_dil:
+                        rejected_clothing_mask |= (closed_comp & all_garment)
+                        continue
+
+                    # Soft reject: tiny core hair and mostly inside clothing (high clothing ratio)
+                    cloth_overlap_px = int(np.sum(closed_comp & all_garment))
+                    cloth_ratio = cloth_overlap_px / float(max(1, comp_area))
+                    # If >80% of the component is pure clothing AND no core hair contact AND
+                    # centroid is medial — reject as dress fabric
+                    if cloth_ratio > 0.80 and core_hair_px == 0 and abs(cx - fcx) < 0.35 * fw:
+                        rejected_clothing_mask |= (closed_comp & all_garment)
+                        continue
+
+                    # 2. Distance-to-hair boundary stripping (V13.3.11, retained):
+                    # Strip pixels that extend >12px into clothing away from the core hair.
+                    # Increased from 6px to 12px: genuine bows can partially overlap garment.
+                    #
+                    # V13.3.13: skip distance-to-hair stripping entirely for high-saturation
+                    # (floral/decorative) accessories — genuine bows have vibrant colour
+                    # (HSV saturation > 80) and can extend over garment fabric without
+                    # being clothing themselves. The colour distinguishes them from garment.
+                    # Only apply distance stripping to dull-coloured accessories that could
+                    # be misidentified garment trimmings (sat <= 80).
+                    is_vibrant_accessory = int(comp_hsv[1]) > 80  # HSV sat > 80/255
+                    if not is_vibrant_accessory:
+                        medial_cloth = all_garment & (np.abs(np.arange(w)[None, :] - fcx) < 0.32 * fw)
+                        deep_clothing_bleed = closed_comp & (medial_cloth & (dist_to_hair > 12.0))
+                        # Only reject non-hair-touching bleed
+                        deep_clothing_bleed &= ~(closed_comp & hair_dil)
+                        rejected_clothing_mask |= deep_clothing_bleed
+
+                        # Uncertain boundary: transition band [6px..12px] from hair inside garment
+                        uncertain_band = closed_comp & all_garment & (dist_to_hair > 6.0) & (dist_to_hair <= 12.0)
+                        uncertain_ownership_mask |= uncertain_band
+
+                        clean_comp = closed_comp & ~face_mask & ~neck_mask & ~deep_clothing_bleed
+                    else:
+                        # Vibrant accessory: preserve all pixels, only exclude face/neck
+                        clean_comp = closed_comp & ~face_mask & ~neck_mask
+                    if np.sum(clean_comp) >= 20:
+                        accessory_mask |= clean_comp
+                        obj_entry["mask"] = clean_comp
+                        obj_entry["area"] = int(np.sum(clean_comp))
+                        accessory_objects.append(obj_entry)
+                else:
+                    # Crown/upper accessories (hairpins, clips, barrettes):
+                    # Must be discrete ornaments, NOT natural scalp hair highlights.
+                    cloth_overlap = np.sum(closed_comp & all_garment & ~hair_mask)
+                    comp_area = np.sum(closed_comp)
+                    if comp_area > 0 and (cloth_overlap / float(comp_area)) > 0.30:
+                        rejected_clothing_mask |= (closed_comp & all_garment)
+                        continue  # Rejected source dress contamination
+
+                    # Exclude skin and clothing; require chromatic distinction from natural scalp hair
+                    clean_comp = closed_comp & ~face_mask & ~neck_mask & ~all_garment
+                    if np.sum(clean_comp) >= 25 and (sat_ratio > 0.35 or is_vibrant):
+                        accessory_mask |= clean_comp
+                        obj_entry["mask"] = clean_comp
+                        obj_entry["area"] = int(np.sum(clean_comp))
+                        accessory_objects.append(obj_entry)
             elif not touches_hair and cy > chin_y + fh * 0.28 and np.any(closed_comp & schp_cloth):
                 # An emblem, patch, or school badge on the chest / torso garment away from hair
                 badge_mask |= closed_comp
                 badge_objects.append(obj_entry)
 
         logger.info(
-            "[IDENTITY_EXTRACTOR] Semantic hair accessory extraction: found %d hair accessory object(s) (%d px), %d garment badge(s) (%d px)",
+            "[IDENTITY_EXTRACTOR] Semantic hair accessory extraction: found %d hair accessory object(s) (%d px), %d garment badge(s) (%d px), rejected %d cloth px",
             len(accessory_objects),
             int(np.sum(accessory_mask)),
             len(badge_objects),
             int(np.sum(badge_mask)),
+            int(np.sum(rejected_clothing_mask)),
         )
-        return accessory_mask, accessory_objects, badge_mask, badge_objects
+
+        diag_masks = {
+            "raw_bisenet_hair": (bisenet_parsing == 17) if bisenet_parsing is not None else np.zeros((h, w), dtype=bool),
+            "raw_schp_hair": (schp_labels == 2),
+            "orig_upper_clothing": all_garment,
+            "accessory_candidates": candidate_map,
+            "hair_proximity": hair_dil,
+            "accepted_accessories": accessory_mask,
+            "rejected_clothing": rejected_clothing_mask,
+            "uncertain_ownership": uncertain_ownership_mask,
+            "joint_hair_acc_alpha": (hair_mask | accessory_mask),
+        }
+        return accessory_mask, accessory_objects, badge_mask, badge_objects, diag_masks
 
     def extract(
         self,
@@ -251,54 +359,73 @@ class IdentityExtractor:
         bisenet_p = bisenet_res.get("parsing")
         birefnet_alpha = parse_data.get("birefnet_alpha")
 
-        if face_bbox is None:
-            # Fallback face box if not provided
-            fx1, fy1, fx2, fy2 = int(w * 0.25), int(h * 0.15), int(w * 0.75), int(h * 0.55)
-        else:
+        # Determine anatomical face geometry and chin landmark
+        from pipelines.uniform_swap.garment_registrar import garment_registrar
+        app = garment_registrar._get_app()
+        src_faces = app.get(cv2.cvtColor(immutable_original_rgb, cv2.COLOR_RGB2BGR)) if app is not None else None
+        if src_faces and len(src_faces) > 0:
+            main_f = max(src_faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+            fx1, fy1, fx2, fy2 = (int(v) for v in main_f.bbox)
+            chin_y = int(main_f.bbox[3])
+            fcx = float(fx1 + fx2) * 0.5
+            fw = max(1.0, float(fx2 - fx1))
+            fh = max(1.0, float(fy2 - fy1))
+        elif face_bbox is not None:
             fx1, fy1, fx2, fy2 = face_bbox
+            fw = max(1.0, float(fx2 - fx1))
+            fh = max(1.0, float(fy2 - fy1))
+            fcx = float(fx1 + fx2) * 0.5
+            chin_y = int(fy1 + fh * 0.88)
+        else:
+            fx1, fy1, fx2, fy2 = int(w * 0.25), int(h * 0.15), int(w * 0.75), int(h * 0.55)
+            fw = max(1.0, float(fx2 - fx1))
+            fh = max(1.0, float(fy2 - fy1))
+            fcx = float(fx1 + fx2) * 0.5
+            chin_y = int(fy1 + fh * 0.88)
 
-        fw = max(1.0, float(fx2 - fx1))
-        fh = max(1.0, float(fy2 - fy1))
-        fcx = float(fx1 + fx2) * 0.5
-        chin_y = int(fy1 + fh * 0.85)
-
-        # 1. Face & Ears: Preserve complete natural anatomical chin and jawline contour
-        schp_face = (schp_labels == 13)
-        bisenet_face = np.isin(bisenet_p, (1, 2, 3, 4, 5, 6, 10, 11, 12, 13)) if bisenet_p is not None else schp_face
-        orig_face_mask = schp_face | bisenet_face
-
-        schp_ears = (schp_labels == 3)
-        bisenet_ears = np.isin(bisenet_p, (7, 8)) if bisenet_p is not None else schp_ears
-        orig_ears_mask = schp_ears | bisenet_ears
-
-        # 2. Visible Neck & Throat
-        bisenet_neck = bisenet_res.get("neck_mask")
-        if bisenet_neck is None and bisenet_p is not None:
+        # 1. Protected Continuous Head & Neck Anatomy (V13.3.7):
+        # BiSeNet classes: 1 (skin), 2..6, 9..13 (facial features), 7,8 (ears), 14 (neck)
+        # SCHP classes: 13 (Face/Neck), 3 (Ears)
+        # CRITICAL V13.3.7 RULE: Never sever head and neck using a horizontal landmark line.
+        # Authentic head and neck are ONE continuous anatomical asset.
+        if bisenet_p is not None:
+            bisenet_face = np.isin(bisenet_p, tuple(BISENET_PROTECTED_FACE))
+            bisenet_ears = np.isin(bisenet_p, tuple(BISENET_EARS))
             bisenet_neck = (bisenet_p == 14)
-        elif bisenet_neck is None:
-            bisenet_neck = np.zeros((h, w), dtype=bool)
+            bisenet_all_skin = bisenet_face | bisenet_ears | bisenet_neck
+        else:
+            bisenet_face = (schp_labels == 13) & (np.arange(h)[:, None] <= chin_y)
+            bisenet_ears = (schp_labels == 3)
+            bisenet_neck = (schp_labels == 13) & (np.arange(h)[:, None] > chin_y)
+            bisenet_all_skin = (schp_labels == 13) | (schp_labels == 3)
 
-        # Anatomical neck corridor: natural throat contour between chin and clavicular notch.
-        # Uses an anatomical parabolic/elliptical curve to prevent horizontal chest seam artifacts.
-        y_grid = np.arange(h)[:, None]
-        x_grid = np.arange(w)[None, :]
-        dx_norm = np.clip(np.abs(x_grid - fcx) / max(1.0, fw * 0.38), 0.0, 1.0)
-        neck_bottom_curve = chin_y + fh * (0.26 - 0.12 * (dx_norm ** 2))
-        neck_corridor = (
-            (y_grid >= chin_y - fh * 0.02)
-            & (y_grid <= neck_bottom_curve)
-            & (dx_norm < 1.0)
-        )
-        cand_neck = (bisenet_neck | (schp_labels == 10)) & neck_corridor & ~orig_face_mask & ~orig_ears_mask
-        num_n, n_labels, _, _ = cv2.connectedComponentsWithStats(cand_neck.astype(np.uint8))
-        connected_neck = np.zeros((h, w), dtype=bool)
-        for idx in range(1, num_n):
-            comp = (n_labels == idx)
-            if np.any(comp & (np.arange(h)[:, None] <= chin_y + fh * 0.15)):
-                connected_neck |= comp
+        # Exclude source clothing (UpperClothes, Dress, Coat, etc.)
+        schp_cloth = np.isin(schp_labels, tuple(SCHP_CLOTHING_CLASSES))
+        bisenet_cloth = np.isin(bisenet_p, tuple(BISENET_CLOTH)) if bisenet_p is not None else np.zeros((h, w), dtype=bool)
+        src_cloth = schp_cloth | bisenet_cloth
 
-        # Conflict resolution: throat skin connected to chin is genuine visible neck
-        orig_neck_mask = connected_neck & ~orig_face_mask & ~orig_ears_mask
+        # Continuous authentic head-neck skin asset
+        authentic_head_neck_mask = bisenet_all_skin & ~src_cloth
+        if birefnet_alpha is not None:
+            authentic_head_neck_mask &= (birefnet_alpha > 35)
+
+        # Retain connected component containing facial center
+        num_sk, sk_labels, sk_stats, sk_centroids = cv2.connectedComponentsWithStats(authentic_head_neck_mask.astype(np.uint8))
+        if num_sk > 1:
+            main_sk_comp = np.zeros((h, w), dtype=bool)
+            for s_idx in range(1, num_sk):
+                scx, scy = sk_centroids[s_idx]
+                s_area = sk_stats[s_idx, cv2.CC_STAT_AREA]
+                # Keep main component containing face center or significant head/neck area
+                if (abs(scx - fcx) < fw * 0.75 and scy < chin_y + fh) or s_area >= 500:
+                    main_sk_comp |= (sk_labels == s_idx)
+            if np.any(main_sk_comp):
+                authentic_head_neck_mask = main_sk_comp
+
+        # Maintain semantic face vs neck masks as soft anatomical attributes, NOT cutting boundaries
+        orig_face_mask = authentic_head_neck_mask & (np.arange(h)[:, None] <= chin_y + 15)
+        orig_ears_mask = bisenet_ears & authentic_head_neck_mask
+        orig_neck_mask = authentic_head_neck_mask & (np.arange(h)[:, None] > chin_y)
 
         # Dynamic neck visibility classification (FIX 2)
         neck_px = int(np.count_nonzero(orig_neck_mask))
@@ -328,7 +455,7 @@ class IdentityExtractor:
                 orig_hair_mask |= comp
 
         # 4. Hair Accessories vs School Badges / Emblems
-        orig_acc_mask, acc_objects, badge_mask, badge_objects = self.extract_semantic_hair_accessories(
+        orig_acc_mask, acc_objects, badge_mask, badge_objects, diag_masks = self.extract_semantic_hair_accessories(
             immutable_original_rgb,
             hair_mask=orig_hair_mask,
             face_mask=orig_face_mask,
@@ -505,17 +632,14 @@ class IdentityExtractor:
         # 4e. Foreground Braids Overlapping Garment (Section 2, 3)
         braid_overlap_garment = orig_hair_mask & (np.arange(h)[:, None] >= chin_y)
 
-        # 5. Original Clothing / Garment Mask (including chest badge, coat, and hoodie/hat)
-        # SCHP clothing: 5 (upper), 6 (dress), 7 (coat), 9 (pants), 11 (scarf/tie), 12 (skirt)
-        # SCHP label 1 is hat/hood. BiSeNet: 16 is cloth, 18 is hat/hood.
-        schp_cloth = np.isin(schp_labels, (1, 5, 6, 7, 9, 11, 12))
-        bisenet_cloth = np.isin(bisenet_p, (16, 18)) if bisenet_p is not None else np.zeros((h, w), dtype=bool)
+        # 5. Original Clothing / Garment Mask according to audited ontology
+        schp_cloth = np.isin(schp_labels, tuple(SCHP_CLOTHING_CLASSES))
+        bisenet_cloth = np.isin(bisenet_p, tuple(BISENET_CLOTH)) if bisenet_p is not None else np.zeros((h, w), dtype=bool)
 
-        # In addition, any foreground person matte below chin level is garment/clothing
-        # (ensures dark hoodies, collars, and sweaters without SCHP tags are fully editable)
+        # Torso clothing fallback: only foreground below chin that is NOT authentic neck, face, hair, or accessories
         if birefnet_alpha is not None:
             fg_alpha = (birefnet_alpha > 120)
-            torso_cloth = fg_alpha & (np.arange(h)[:, None] >= chin_y)
+            torso_cloth = fg_alpha & (np.arange(h)[:, None] >= chin_y) & ~orig_neck_mask & ~orig_face_mask & ~orig_hair_mask & ~orig_acc_mask
         else:
             torso_cloth = np.zeros((h, w), dtype=bool)
 
@@ -527,12 +651,69 @@ class IdentityExtractor:
             val_issues.append("insufficient_face_pixels")
         is_valid = len(val_issues) == 0
 
+        # Build rgb_provenance_overlay (10th diagnostic mask)
+        prov_overlay = immutable_original_rgb.copy().astype(float)
+        prov_colors = np.zeros_like(prov_overlay)
+        prov_weights = np.zeros((h, w, 1), dtype=float)
+
+        # Garment: Slate blue
+        g_mask = orig_garment_mask[:, :, None]
+        prov_colors = np.where(g_mask, [60, 120, 220], prov_colors)
+        prov_weights = np.where(g_mask, 0.45, prov_weights)
+
+        # Head-Neck skin: Peach/Tan
+        sk_mask = authentic_head_neck_mask[:, :, None]
+        prov_colors = np.where(sk_mask, [240, 180, 140], prov_colors)
+        prov_weights = np.where(sk_mask, 0.40, prov_weights)
+
+        # Scalp hair & braid: Brown
+        h_mask = orig_hair_mask[:, :, None]
+        prov_colors = np.where(h_mask, [80, 50, 40], prov_colors)
+        prov_weights = np.where(h_mask, 0.50, prov_weights)
+
+        # Accepted accessories: Bright magenta
+        a_mask = orig_acc_mask[:, :, None]
+        prov_colors = np.where(a_mask, [255, 40, 160], prov_colors)
+        prov_weights = np.where(a_mask, 0.65, prov_weights)
+
+        # Rejected clothing: Red
+        if "rejected_clothing" in diag_masks:
+            r_mask = diag_masks["rejected_clothing"][:, :, None]
+            prov_colors = np.where(r_mask, [220, 40, 40], prov_colors)
+            prov_weights = np.where(r_mask, 0.60, prov_weights)
+
+        # Uncertain boundary: Amber/Yellow
+        if "uncertain_ownership" in diag_masks:
+            u_mask = diag_masks["uncertain_ownership"][:, :, None]
+            prov_colors = np.where(u_mask, [240, 220, 40], prov_colors)
+            prov_weights = np.where(u_mask, 0.55, prov_weights)
+
+        blended_prov = (prov_overlay * (1.0 - prov_weights) + prov_colors * prov_weights).clip(0, 255).astype(np.uint8)
+        diag_masks["rgb_provenance_overlay"] = blended_prov
+
+        if debug_dir is not None:
+            d_path = Path(debug_dir)
+            d_path.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(diag_masks["raw_bisenet_hair"].astype(np.uint8) * 255).save(d_path / "01_raw_bisenet_hair.png")
+            Image.fromarray(diag_masks["raw_schp_hair"].astype(np.uint8) * 255).save(d_path / "02_raw_schp_hair.png")
+            Image.fromarray(diag_masks["orig_upper_clothing"].astype(np.uint8) * 255).save(d_path / "03_orig_upper_clothing.png")
+            Image.fromarray(diag_masks["accessory_candidates"].astype(np.uint8) * 255).save(d_path / "04_accessory_candidates.png")
+            Image.fromarray(diag_masks["hair_proximity"].astype(np.uint8) * 255).save(d_path / "05_hair_proximity.png")
+            Image.fromarray(diag_masks["accepted_accessories"].astype(np.uint8) * 255).save(d_path / "06_accepted_accessories.png")
+            Image.fromarray(diag_masks["rejected_clothing"].astype(np.uint8) * 255).save(d_path / "07_rejected_clothing.png")
+            Image.fromarray(diag_masks["uncertain_ownership"].astype(np.uint8) * 255).save(d_path / "08_uncertain_ownership.png")
+            Image.fromarray(diag_masks["joint_hair_acc_alpha"].astype(np.uint8) * 255).save(d_path / "09_joint_hair_acc_alpha.png")
+            Image.fromarray(diag_masks["rgb_provenance_overlay"]).save(d_path / "10_rgb_provenance_overlay.png")
+
         result = {
+            "authentic_head_neck_mask": authentic_head_neck_mask,
+            "original_skin_mask": authentic_head_neck_mask,
             "original_face_mask": orig_face_mask,
             "original_ears_mask": orig_ears_mask,
             "original_neck_mask": orig_neck_mask,
             "original_hair_mask": orig_hair_mask,
             "original_accessory_mask": orig_acc_mask,
+            "diagnostic_masks": diag_masks,
             "accessory_objects": acc_objects,
             "original_badge_mask": badge_mask,
             "badge_objects": badge_objects,
@@ -570,6 +751,9 @@ class IdentityExtractor:
                 "issues": val_issues,
                 "metrics": {"neck_pixels": neck_px},
             },
+            # V13.3.12: Expose diagnostic ownership masks for validator quality gates
+            "rejected_clothing_mask": diag_masks.get("rejected_clothing"),
+            "uncertain_ownership_mask": diag_masks.get("uncertain_ownership"),
         }
 
         logger.info(
