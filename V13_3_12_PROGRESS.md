@@ -49,7 +49,8 @@
 | Neck Alpha Report | [V13_3_12_NECK_ALPHA_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_12_NECK_ALPHA_REPORT.md) | ✅ Written |
 | Production Parity Report | [V13_3_12_PRODUCTION_PARITY_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_12_PRODUCTION_PARITY_REPORT.md) | ✅ Written |
 | Progress (this document) | [V13_3_12_PROGRESS.md](file:///C:/AI/vsoul-studio/V13_3_12_PROGRESS.md) | ✅ Written |
-| Runtime/VRAM Benchmark | V13_3_12_RUNTIME_VRAM_REPORT.md | ⏳ Pending |
+| Independent Root Cause (Claude Code) | [V13_3_12_ROOT_CAUSE_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_12_ROOT_CAUSE_REPORT.md) | ✅ Written |
+| Runtime/VRAM + Production Orchestrator | [V13_3_12_RUNTIME_VRAM_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_12_RUNTIME_VRAM_REPORT.md) | ✅ Written — **runtime fails 60 s target by 6.1×** |
 
 **Outputs**:
 - Metrics JSON: [metrics.json](file:///C:/AI/vsoul-studio/outputs/production_acceptance/pa04_v13_3_12/metrics.json)
