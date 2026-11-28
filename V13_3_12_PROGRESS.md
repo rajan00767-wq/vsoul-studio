@@ -1,8 +1,22 @@
 # V13.3.12 — Progress Report and Release Checklist
 
-> **Status as of 2026-11-28** — V13.3.12 extended with V13.3.13 validator and extractor fixes.
-> Machine verdict: **PENDING final run** (see Section 4 for latest results before final run).
+> **Status as of 2026-11-28** — taken over by Claude Code from Gemini.
+> Machine verdict: **9/10** (measured, full suite re-run). Only
+> `suite_b/test_04_translation` fails.
 > Human visual verdict: **NOT YET ISSUED** — stop and present for independent visual audit before proceeding.
+>
+> [!IMPORTANT]
+> **Sections 4 and 5 below are Gemini-era claims and are partly superseded.**
+> Independent verification is in
+> [V13_3_12_ROOT_CAUSE_REPORT.md](file:///C:/AI/vsoul-studio/V13_3_12_ROOT_CAUSE_REPORT.md):
+> - The T04 `is_braid_accessory` fix is **inert** — 10,381 px before and after.
+> - The real T04 cause is **upstream segmentation non-equivariance**
+>   (BiSeNet hair IoU 0.9081 under pure translation); 95.7% of lost pixels never
+>   become accessory candidates at all.
+> - A separate **use-before-assignment bug** in `identity_extractor.py` was found
+>   and fixed.
+>
+> **Safety checkpoint before any Claude Code change: `b6b62bf`.**
 
 ---
 

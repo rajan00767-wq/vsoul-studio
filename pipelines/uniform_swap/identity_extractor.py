@@ -161,17 +161,22 @@ class IdentityExtractor:
             if is_central_torso:
                 continue
 
+            # Apply morphological closure to capture complete loop and tail geometry.
+            # V13.3.12: this MUST be computed before `touches_hair`. It used to be
+            # assigned below, so `touches_hair`'s third clause read the PREVIOUS
+            # component's `closed_comp` — accessory ownership then depended on the
+            # connected-component label order, which changes under translation. That
+            # is a transformation-dependent misclassification, not a PA_04 quirk.
+            closed_comp = cv2.morphologyEx(
+                comp.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)
+            ).astype(bool)
+
             # Must touch hair or braid
             touches_hair = np.any(comp & hair_mask) or np.any(comp & hair_dil) or np.any(closed_comp & hair_dil)
             # Lateral accessories (|cx - fcx| >= 0.16*fw) or top-of-head barrettes
             is_lateral = abs(cx - fcx) >= 0.16 * fw
             is_crown = cy < fy1 + fh * 0.20
             is_near_head = cy <= chin_y + fh * 0.28
-
-            # Apply morphological closure to capture complete loop and tail geometry
-            closed_comp = cv2.morphologyEx(
-                comp.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)
-            ).astype(bool)
 
             comp_rgb = rgb[closed_comp]
             med_rgb = np.median(comp_rgb, axis=0).astype(np.uint8) if len(comp_rgb) > 0 else np.array([0, 0, 0], dtype=np.uint8)
