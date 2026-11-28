@@ -393,6 +393,27 @@ class UniformCompositor:
             biref_src_u8[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0]
         )
 
+        # Research callers supply the source semantics they already computed.
+        # Production does not opt in or acquire additional semantic outputs.
+        ownership_input = identity_layer.get("experimental_hair_ownership")
+        if ownership_input is not None:
+            from pipelines.uniform_swap.experimental_hair_ownership import (
+                apply_ownership_alpha, resolve_hair_ownership,
+            )
+
+            mode = ownership_input["mode"]
+            ownership = resolve_hair_ownership(
+                src_rgb, hair=hair_m, accessory=acc_m,
+                legacy_accessory=ownership_input["legacy_accessory"],
+                schp=ownership_input["schp"], bisenet=ownership_input["bisenet"],
+                matte=biref_src_u8, head_neck=authentic_head_neck_mask,
+                face=identity_layer.get("original_face_mask", face_core),
+                garment_alpha=warped_garment_alpha, mode=mode)
+            visible_skin_alpha, joint_alpha = apply_ownership_alpha(
+                ownership, biref_src_u8, authentic_head_neck_mask, hair_m | acc_m,
+                joint_alpha, visible_skin_alpha, mode=mode)
+            repair_actions.append("experimental_hair_ownership")
+
         # Valid domain mask enforcement (V13.3.10)
         valid_domain = identity_layer.get("valid_domain")
         if valid_domain is not None:

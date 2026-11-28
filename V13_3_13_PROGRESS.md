@@ -139,3 +139,14 @@ All 47 new tests pass.
 | `b29e9f0` | seam validator fixtures + disproof |
 | `ebcb11b` | occlusion-aware collar validation |
 | `7781d7f` | crop-shift valid-domain fix + coordinate reconciliation |
+
+## PA_04 targeted hair correction checkpoint
+
+Configuration H now has an opt-in ownership experiment with controlled A–D
+captures, evaluated against the accepted PA_04 labels. See
+[V13_3_13_ANNOTATION_ALIGNMENT_REPORT.md](V13_3_13_ANNOTATION_ALIGNMENT_REPORT.md),
+[V13_3_13_HAIR_LAYER_OWNERSHIP_REPORT.md](V13_3_13_HAIR_LAYER_OWNERSHIP_REPORT.md)
+and [V13_3_13_HAIR_REFINEMENT_ABLATION_REPORT.md](V13_3_13_HAIR_REFINEMENT_ABLATION_REPORT.md).
+Arm D reduces measured dress and wedge contamination while regressing
+rendered bow coverage. Its receipt and photographic evidence are packaged
+in V13_3_13_HAIR_CORRECTION_EVIDENCE.zip for independent review.
