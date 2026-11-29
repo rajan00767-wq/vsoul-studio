@@ -54,10 +54,13 @@ def decode(cache, crop, prompt_box, positives, torch, predictor, *, normalized=F
 class Experiment:
     target = OUT / "final_transform_stabilization"
 
-    def segment(self, cache, control, audit, latency, torch, predictor, path):
+    def segment(self, cache, control, audit, latency, torch, predictor, path, *, normalized_only=False):
         """Use only accepted plans and source evidence. Run four isolated decodes per accepted ROI."""
         arms = {name:np.zeros_like(control) for name in ("context_only","prompts_only","expanded","normalized_local")}
+        if normalized_only:
+            arms = {"normalized_local": arms["normalized_local"]}
         time_ms = dict.fromkeys(arms, 0.)
+        local_regions = {}
         plans = []
         valid = cache["valid_domain"]
         vx,vy,vr,vb = bbox(valid)
@@ -101,15 +104,23 @@ class Experiment:
                 "expanded":(context,box,stable,False,False),
                 "normalized_local":(context,box,stable,True,flip),
             }
-            for arm,(local, bounds, positive, scale, reflect) in specifications.items():
+            for arm in arms:
+                local, bounds, positive, scale, reflect = specifications[arm]
                 t = time.perf_counter()
-                arms[arm] |= decode(cache,local,bounds,positive,torch,predictor,normalized=scale,reflected=reflect)
+                decoded = decode(cache,local,bounds,positive,torch,predictor,normalized=scale,reflected=reflect)
+                arms[arm] |= decoded
+                if normalized_only:
+                    local_regions[f"region_{i}_raw"] = decoded
+                    local_regions[f"region_{i}_footprint"] = support
                 time_ms[arm] += (time.perf_counter()-t)*1000
             plans.append(dict(region=i,crop=crop,expanded_context=context,baseline_box=base_box,
                               expanded_box=box,historical_positives=original,stable_positives=stable,reflected=flip))
         # Keep the reviewed controls as the delivery selection until the offline
         # ablations establish a consistently better rule across poses.
-        return control, dict(masks=arms, runtime_ms=time_ms, plans=plans, expanded_proposal=generated)
+        evidence = dict(masks=arms, runtime_ms=time_ms, plans=plans, expanded_proposal=generated)
+        if normalized_only:
+            evidence["local_regions"] = local_regions
+        return control, evidence
 
     def evaluate(self, cache, prior, original, photo, owner, proposal, audit, local, kind, params, path):
         with np.load(FROZEN/"aligned_annotations.npz") as native:

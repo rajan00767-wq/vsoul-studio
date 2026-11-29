@@ -57,7 +57,12 @@ def reference_frame(array, kind, parameters, shape):
     return result
 
 
-def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None):
+def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None, robust=None, capture_regions=False):
+    robust = audit is not None if robust is None else robust
+    if valid is None and (robust or audit is not None):
+        valid = np.ones_like(prior, dtype=bool)
+    if capture_regions and audit is None:
+        raise ValueError("Region capture requires an audit dictionary")
     t=time.perf_counter()
     cv2.setRNGSeed(2026)
     plans=proposals(cache,prior)
@@ -74,12 +79,13 @@ def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None):
         historical = judgment(diagnostics)
         shape = footprint
         status, reason = historical
+        roi = scope(plan)
         if audit is not None:
-            roi = scope(plan)
             for key, mask in dict(seed=plan["core"], footprint=footprint, **cues).items():
                 full = np.zeros_like(prior)
                 full[roi] = mask & valid[roi]
                 audit[f"region_{index}_{key}"] = full
+        if robust:
             features = diagnostics.copy()
             if not valid[roi].all():
                 cv2.setRNGSeed(2026)
@@ -93,8 +99,13 @@ def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None):
                         and continuity >= .55):
                     shape = pieces
             status, reason = corroborated_judgment(features)
-            audit[f"region_{index}_features"] = dict(historical=diagnostics, corrected=features,
-                historical_decision=historical, textile_repeat=repeat, grouped_support=components)
+            if audit is not None:
+                audit[f"region_{index}_features"] = dict(historical=diagnostics, corrected=features,
+                    historical_decision=historical, textile_repeat=repeat, grouped_support=components)
+                if capture_regions:
+                    final_footprint = np.zeros_like(prior)
+                    final_footprint[roi] = shape & valid[roi]
+                    audit[f"region_{index}_selected_footprint"] = final_footprint
             shape = shape & valid[roi]
         pos=points(plan["core"]&shape&~dilate(cues["skin"],2),5,max(2,min(shape.shape)//14))
         if status != "accept":
@@ -111,7 +122,7 @@ def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None):
             region=scope(plan)
             entry = {"crop":plan["box"],"prompt_box":plan["prompt_box"],
                      "decision":status,"reason":reason,"positives":pos}
-            if audit is not None:
+            if audit is not None and robust:
                 entry.update(audit.pop(f"region_{len(regions)}_features"))
             regions.append(entry)
             if status!="accept": continue
@@ -119,7 +130,12 @@ def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None):
             masks,_,_=predictor.predict(point_coords=np.asarray(pos,np.float32),
                point_labels=np.ones(len(pos),np.int32),box=np.asarray(plan["prompt_box"],np.float32),
                multimask_output=False)
-            output[region]|=masks[0].astype(bool)
+            decoded = masks[0].astype(bool)
+            output[region] |= decoded
+            if capture_regions:
+                full = np.zeros_like(prior)
+                full[region] = decoded & valid[region]
+                audit[f"region_{len(regions)-1}_raw"] = full
     torch.cuda.synchronize()
     return output,{"localization_ms":localization,"presence_ms":presence,
                    "SAM_encoder_decoder_ms":(time.perf_counter()-t)*1000,"regions":regions}
