@@ -42,6 +42,11 @@ def evaluate(pilot, destination):
             )
             scored = reference["scored"] & ~reference["excluded"] & valid
             garment = reference["garment"] & scored
+            mixed_skin_garment = token_any(pad(face | neck)) & token_any(pad(union))
+            mixed_hair_garment = token_any(pad(hair)) & token_any(pad(union))
+            mixed_background = token_any(pad(face | hair | ears)) & token_any(~pad(opaque))
+            incompatible = token_any(pad(union | neck) | ~pad(valid))
+            neighbors = np.lib.stride_tricks.sliding_window_view(np.pad(incompatible, 1), (3, 3)).any(axis=(2, 3))
             controls = {}
             for name, weights in masks.items():
                 spatial = expand(weights)[:h, :w] > 0
@@ -51,6 +56,10 @@ def evaluate(pilot, destination):
                     "neck_pixels": int((neck & valid).sum()), "neck_kept": int((spatial & neck & valid).sum()),
                     "reviewed_garment_kept": int((spatial & garment).sum()),
                     "protected_tokens": int((weights > 0).sum()),
+                    "mixed_skin_garment_tokens": int(mixed_skin_garment.sum()),
+                    "mixed_hair_garment_tokens": int(mixed_hair_garment.sum()),
+                    "mixed_head_nonopaque_tokens": int(mixed_background.sum()),
+                    "protected_neighboring_neck_or_cloth_tokens": int(((weights > 0) & neighbors).sum()),
                     "head_and_cloth_tokens_kept": int(((weights > 0) & token_any(pad(face | hair | ears))
                                                        & token_any(pad(union))).sum()),
                     "head_and_background_tokens_kept": int(((weights > 0) & token_any(pad(face | hair | ears))
