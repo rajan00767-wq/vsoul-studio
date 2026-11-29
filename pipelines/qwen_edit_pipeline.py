@@ -1245,6 +1245,10 @@ def _chunked_transformer_forward(
 
         if profile is not None:
             event(profile, f"block_forward_submit_{start}", stamp)
+            sync_start = time.perf_counter()
+            if torch.cuda.is_available():
+                torch.cuda.synchronize(dev)
+            event(profile, f"block_forward_wait_{start}", sync_start)
         stamp = time.perf_counter()
         for block in blocks:
             block.to("cpu")
