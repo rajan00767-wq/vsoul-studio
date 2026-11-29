@@ -36,3 +36,16 @@ def test_native_restoration_never_changes_blocked_or_held_pixels():
     assert not layer_alpha[held | blocked].any()
     assert np.all(result[:, 1] == source[:, 1])
     assert np.all(layer_alpha[:, 3] == 128)
+
+
+def test_native_restoration_abstains_when_retained_head_disagrees():
+    alpha = np.full((2, 2), 255, np.uint8)
+    source = np.zeros((2, 2, 3), np.uint8)
+    generated = np.full_like(source, 180)
+    full = alpha > 0
+    blocked = ~full
+    result, contribution, _ = restore_native_boundary(
+        source, generated, alpha, full, full, blocked, blocked, full, None,
+    )
+    np.testing.assert_array_equal(result, generated)
+    assert not contribution.any()
