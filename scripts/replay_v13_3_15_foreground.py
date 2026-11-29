@@ -25,6 +25,15 @@ def main():
     parser.add_argument("--foreground", action="store_true", help="Also replay V13.3.15 with layer exports")
     parser.set_defaults(foreground=True)
     args=parser.parse_args()
+    revision = subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip()
+
+    def tracked_diff():
+        return subprocess.check_output(["git","diff","HEAD","--","pipelines/uniform_swap",
+                                        "scripts/replay_v13_3_15_foreground.py"])
+
+    if tracked_diff():
+        raise RuntimeError("Commit the replay code before recording evidence")
+
     def image(label):
         with Image.open(args.saved/f"{args.job}_{label}.png") as opened:
             return opened.convert("RGB")
@@ -63,6 +72,7 @@ def main():
         path=args.output/name
         path.mkdir(parents=True,exist_ok=True)
         local=dict(layer)
+        local["accessory_validation_debug"] = {}
         if experimental:
             local["v13_3_14_source_labels"]=(parsed["schp_labels"],parsed["bisenet_parsing"])
         config=UniformSwapConfig(output_resolution=source.size,background_color=bg,
@@ -77,6 +87,8 @@ def main():
         report=validator.validate_candidate(composed,original,identity_layer=local,
             uniform_reference=uniform,background_rgb=bg,job_id=f"{cache_key}_{name}")
         validator.save_validation_json(report,path/"quality.json")
+        for label, mask in local["accessory_validation_debug"].items():
+            Image.fromarray(mask.astype(np.uint8)*255).save(path/f"{label}.png")
         output[name]=dict(composite_ms_includes_model_startup=name=="before",composite_ms=milliseconds,
             flags=dict(v13_3_14_ownership=config.v13_3_14_ownership, v13_3_15_foreground=config.v13_3_15_foreground),
             actions=result["actions"],defects=report["defects"],passed=report["passed"],
@@ -101,10 +113,10 @@ def main():
             face_changed_vs_v13_3_14_px=int((changed & layer["original_face_mask"]).sum()),
             face_interior_changed_vs_v13_3_14_px=int((changed & face_interior).sum()))
         Image.fromarray(np.clip(delta*4,0,255).astype(np.uint8)).save(args.output/"rgb_difference_x4.png")
-        output["revision"] = subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip()
-        tracked_diff = subprocess.check_output(["git","diff","HEAD","--","pipelines/uniform_swap",
-                                                "scripts/replay_v13_3_15_foreground.py"])
-        output["tracked_replay_files_clean"] = not tracked_diff
+        if revision != subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip() or tracked_diff():
+            raise RuntimeError("Replay code changed during the run")
+        output["revision"] = revision
+        output["tracked_replay_files_clean"] = True
         def sha256(path):
             return hashlib.sha256(path.read_bytes()).hexdigest()
         output["sha256"] = {str(path.relative_to(args.output)).replace(chr(92),"/"):sha256(path)
