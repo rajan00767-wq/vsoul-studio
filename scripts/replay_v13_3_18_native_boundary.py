@@ -42,6 +42,9 @@ def main():
     began = perf_counter()
     target = semantic_parser.parse_source(raw, job_id="v13_3_18_D_native_restore")
     parse_seconds = perf_counter() - began
+    import torch
+    parse_gpu_peak_mib = (torch.cuda.max_memory_allocated() / 2**20
+                          if torch.cuda.is_available() else None)
     target_b, target_s, target_matte = (target[key] for key in ("bisenet_parsing", "schp_labels", "birefnet_alpha"))
     bg = (target_matte < 16) & (target_b == 0) & (target_s == 0)
     head_target = np.isin(target_b, tuple(BISENET_PROTECTED_FACE) + (17,)) | (target_s == 2)
@@ -120,6 +123,7 @@ def main():
         "source_neck_covered_by_target_cloth_pixels": int((source_neck & target_cloth).sum()),
         "overlapping_neck_semantic_pixels": int((source_neck & target_neck).sum()),
         "parse_seconds": parse_seconds, "restoration_seconds": restore_time,
+        "parse_gpu_peak_allocated_mib": parse_gpu_peak_mib,
     }, indent=2), encoding="utf-8")
 
 
