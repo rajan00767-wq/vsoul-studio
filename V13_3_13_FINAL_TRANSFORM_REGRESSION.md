@@ -1,0 +1,5 @@
+# V13.3.13 final transformation regression integrity
+
+The previous focused run reported 97 passes and one matte failure. The expanded rerun reports 126 passes, four failures and four passing subtests. Independent-object fixtures and sampled-domain fixtures pass.
+
+All four failures reproduce at 5a77ef4. The matte fixture preserves the blue garment but changes a pale accessory touching the source boundary. The two checked-fabric assertions report the same 870-pixel false accessory on the synthetic checked garment under the existing detector. The experiment's separate textile-veto benchmark already rejects its checked negative, but that research path does not repair the older detector. The prompt-budget check is a source-wiring assertion: the 1,100-character window following the positive prompt budget call contains neither the expected EDGE LOCK marker nor its jagged-edge phrase. This is evidence of missing explicit retention in that path. It does not establish the rendered effect of adding the instruction, and no diffusion experiment was run.

@@ -109,7 +109,8 @@ def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None):
     with torch.inference_mode(),torch.autocast("cuda",dtype=torch.bfloat16):
         for plan,status,reason,pos in decided:
             region=scope(plan)
-            entry = {"crop":plan["box"],"decision":status,"reason":reason,"positives":pos}
+            entry = {"crop":plan["box"],"prompt_box":plan["prompt_box"],
+                     "decision":status,"reason":reason,"positives":pos}
             if audit is not None:
                 entry.update(audit.pop(f"region_{len(regions)}_features"))
             regions.append(entry)
@@ -179,8 +180,8 @@ def recovery(cache):
                                   mode="D",recover_accessory=True)
 
 
-def main(*, robust=False, rerun_padded=False):
-    target=OUT/("transformation_robustness" if robust else "transformations")
+def main(*, robust=False, rerun_padded=False, experiment=None):
+    target=experiment.target if experiment else OUT/("transformation_robustness" if robust else "transformations")
     target.mkdir(parents=True,exist_ok=True)
     base=prior_inputs()[0]["PA_04"][0]
     source=base["source"]
@@ -227,6 +228,10 @@ def main(*, robust=False, rerun_padded=False):
                 registration={"registration_note":"pre-registered RGB and alphas transported together with source"}
                 latency=None
             cached["valid_domain"]=valid
+            historical_proposal = proposal
+            local = None
+            if experiment and reextract and kind != "baseline":
+                proposal, local = experiment.segment(cached, proposal, audit, latency, torch, predictor, path)
             final,owner,_,edge,_,_,stage=finalize(cached,prior,proposal)
             img=final[0]
             # Valid sampling never changes the validator or gate thresholds.
@@ -329,6 +334,9 @@ def main(*, robust=False, rerun_padded=False):
                             median_alpha=float(np.median(semantic["full_person_alpha"][sampled])) if sampled.any() else None)
                     np.savez_compressed(path/"legacy_objects.npz", **masks)
                     entry["legacy_objects"] = objects
+            if experiment:
+                entry["experiment"] = experiment.evaluate(cached, prior, historical_proposal, final, owner,
+                    proposal, audit, local, kind, params, path)
             print(suite_name,case,result["passed"],result["defects"],flush=True)
             # Persist each completed case even if a later test errors.
             (target/"metrics.json").write_text(json.dumps(report,indent=2,default=suite.json_default),encoding="utf-8")
