@@ -129,3 +129,28 @@ without changing presence rules. All 56 focused tests passed.
 V13_3_13_P2_STABILIZATION_EVIDENCE.zip contains the offline checkpoint, full
 photographs, RGB/alpha traces, fixture overlays and hashes. No production
 flag, P2 inputs, SAM prompts or annotation changed. No frozen case was run.
+
+## Final PA_04 offline stabilization and ten-case validation
+
+The final anatomy pass physically unmixed 143 supported hair-edge pixels
+while retaining all layer alphas, frozen P2 and 99.13% rendered bow
+coverage. Dress leakage remains 0.094% and facial similarity is .99339.
+The disputed 341 wedge pixels and 154 unsupported outer pixels were
+audited without erasing braid or inventing anatomy.
+
+Independent generalization gives one split-fixture recovery with grouping,
+and removes the checked negative with the textile probe while preserving
+the checked bow. The attachment-pathway probe admits a false region on
+PA_13. The ten historical transformations give 1/10 with unchanged gates.
+Mirror and translation fail end-to-end before SAM because presence rejects
+the bow. Crop-shift photos reach the final valid row while canvas-based
+bottom gates still fail on padding. All 58 focused tests passed.
+
+- [Final anatomy](V13_3_13_FINAL_ANATOMY_REPORT.md)
+- [Wedge boundary](V13_3_13_WEDGE_BOUNDARY_REPORT.md)
+- [Limited generalization](V13_3_13_GENERALIZATION_FINAL_REPORT.md)
+- [Transformation validation](V13_3_13_TRANSFORMATION_VALIDATION_REPORT.md)
+
+The evidence archive is V13_3_13_FINAL_QUALITY_EVIDENCE.zip. Configuration H
+remains experimental. Production flags, the raw PA_04 SAM mask, the
+Porter-Duff solver and the six frozen cases were preserved.
