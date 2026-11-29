@@ -89,6 +89,8 @@ class UniformSwapConfig:
     # 10. Execution mode: "production", "raw_only", "diagnostic"
     execution_mode: str = "production"
     diagnostic_mode: bool = False
+    # Opt-in pixel ownership and supported neckline repair. No generation changes.
+    v13_3_14_ownership: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.model_path, str):
@@ -301,6 +303,7 @@ class UniformSwapConfig:
             badge_policy=badge_pol,
             execution_mode=exec_mode,
             raw_diffusion_cache_policy=cache_policy,
+            v13_3_14_ownership=metadata.get("v13_3_14_ownership") is True,
         )
         cfg_inst.validate()
         return cfg_inst

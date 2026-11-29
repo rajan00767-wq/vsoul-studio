@@ -604,7 +604,12 @@ class UniformSwapOrchestrator:
         if progress_callback:
             progress_callback(85, "Executing adaptive compositing...")
 
+        unresolved_source_garment = 0
         if config.rgb_identity_restoration != "off":
+            if config.v13_3_14_ownership:
+                id_layer["v13_3_14_source_labels"] = (
+                    parse_data["schp_labels"], parse_data["bisenet_parsing"]
+                )
             comp_res = uniform_compositor.composite(
                 raw_vae_img=raw_vae_img,
                 normalized_source_img=normalized_pil,
@@ -616,6 +621,8 @@ class UniformSwapOrchestrator:
             )
             repaired_img = comp_res["composite_img"]
             repair_actions = comp_res.get("actions", [])
+            if config.v13_3_14_ownership:
+                unresolved_source_garment = comp_res.get("unresolved_source_garment_px", 0)
 
             # V12.6 Task 2: Incompatible Collar Registration Handling
             # If generated candidate collar registration is incompatible (faces != 1 or rmse > 0.040),
@@ -757,6 +764,13 @@ class UniformSwapOrchestrator:
                 pre_crop_quality = rec_res["validation_report"]
                 logger.info("[ORCHESTRATOR] RecoveryController improved candidate: defects %d -> %d (%s)", rec_res["defects_before"], rec_res["defects_after"], rec_res["actions_taken"])
                 repair_actions.extend(rec_res["actions_taken"])
+
+        if unresolved_source_garment:
+            pre_crop_quality["passed"] = False
+            pre_crop_quality["needs_review"] = True
+            pre_crop_quality["defects"].append(
+                f"unresolved_source_garment_ownership ({unresolved_source_garment} px without supported target coverage)"
+            )
 
         quality_validator.save_validation_json(pre_crop_quality, deb_path_dir / f"{job_id}_16_pre_crop_quality_validation.json")
         quality_validator.save_validation_json(pre_crop_quality, deb_path_dir / "16_pre_crop_quality_validation.json")

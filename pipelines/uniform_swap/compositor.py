@@ -420,6 +420,58 @@ class UniformCompositor:
 
         # Valid domain mask enforcement (V13.3.10)
         valid_domain = identity_layer.get("valid_domain")
+        unresolved_garment_pixels = 0
+        if config.v13_3_14_ownership:
+            from pipelines.uniform_swap.ownership_stabilization import (
+                classified_source_garment, supported_garment_transfer, supported_neckline,
+            )
+
+            source_labels = identity_layer.get("v13_3_14_source_labels")
+            replaceable = identity_layer.get("original_garment_mask")
+            if source_labels is not None and replaceable is not None:
+                protected_accessories = acc_m | identity_layer.get("earring_mask", False)
+                cloth = classified_source_garment(
+                    *source_labels, replaceable, authentic_head_neck_mask, protected_accessories
+                )
+                if valid_domain is not None:
+                    cloth &= valid_domain
+                removed, unresolved = supported_garment_transfer(
+                    cloth, joint_alpha, warped_garment_alpha
+                )
+                joint_alpha[removed] = 0
+                unresolved_garment_pixels = int(unresolved.sum())
+                if removed.any():
+                    repair_actions.append(f"withheld_consensus_source_garment({int(removed.sum())}px)")
+                if unresolved.any():
+                    repair_actions.append(f"unresolved_source_garment_ownership({int(unresolved.sum())}px)")
+                if config.debug_mode:
+                    Image.fromarray(removed.astype(np.uint8)*255).save(
+                        debug_dir / f"{job_id}_source_garment_transfer.png"
+                    )
+                    Image.fromarray(unresolved.astype(np.uint8)*255).save(
+                        debug_dir / f"{job_id}_uncertain_garment_ownership.png"
+                    )
+
+            # Preserve only registered neck pixels with independent support.
+            # Face pixels above the source jaw and target fabric stay excluded.
+            raw_neck = (
+                ((cand_bisenet == 14) | ((cand_schp == 13) & (cand_bisenet == 1)))
+                & ~cand_is_cloth & (np.arange(h)[:, None] >= raw_chin_y)
+            )
+            target_neck = cv2.warpAffine(
+                raw_neck.astype(np.uint8), M, (w, h), flags=cv2.INTER_NEAREST
+            ) > 0
+            neck_rgb, neck_alpha = supported_neckline(
+                src_rgb_to_use, warped_cand_rgb, visible_skin, src_chin_y,
+                target_neck, warped_garment_fabric_mask, warped_cand_matte,
+                hair_m | acc_m,
+                valid_domain if valid_domain is not None else np.ones((h, w), dtype=bool),
+            )
+            if neck_alpha.any():
+                repair_actions.append(f"registered_neckline_underlay({np.count_nonzero(neck_alpha)}px)")
+                if config.debug_mode:
+                    Image.fromarray(neck_alpha).save(debug_dir / f"{job_id}_neckline_underlay.png")
+
         if valid_domain is not None:
             warped_cand_rgb_bled = np.where(valid_domain[:, :, None], warped_cand_rgb_bled, 0)
             warped_garment_alpha = np.where(valid_domain, warped_garment_alpha, 0).astype(np.uint8)
@@ -446,10 +498,16 @@ class UniformCompositor:
         if _seam_px:
             repair_actions.append(f"complementary_coverage_at_layer_seams({_seam_px}px)")
 
+        lower_rgb, lower_alpha = warped_cand_rgb_bled, warped_garment_alpha
+        if config.v13_3_14_ownership and neck_alpha.any():
+            # Neck and fabric are disjoint source samples on the same plate.
+            lower_rgb = np.where(neck_alpha[:, :, None] > 0, neck_rgb, lower_rgb)
+            lower_alpha = np.maximum(neck_alpha, lower_alpha)
+
         # Layer 1: Target Garment
         fg_rgb, fg_alpha = _blend_straight_rgba(
             bg_canvas, np.full((h, w), 255, dtype=np.uint8),
-            warped_cand_rgb_bled, warped_garment_alpha
+            lower_rgb, lower_alpha
         )
         repair_actions.append("layered_registered_target_garment")
 
@@ -469,7 +527,15 @@ class UniformCompositor:
             repair_actions.append("layered_joint_hair_and_accessories")
 
         # Build final assembled RGBA foreground
-        subject_alpha = np.maximum.reduce([warped_garment_alpha, visible_skin_alpha, joint_alpha])
+        if config.v13_3_14_ownership:
+            transmittance = (
+                (255 - lower_alpha.astype(np.uint32))
+                * (255 - visible_skin_alpha.astype(np.uint32))
+                * (255 - joint_alpha.astype(np.uint32))
+            )
+            subject_alpha = (255 - (transmittance + 32512) // 65025).astype(np.uint8)
+        else:
+            subject_alpha = np.maximum.reduce([warped_garment_alpha, visible_skin_alpha, joint_alpha])
         if valid_domain is not None:
             subject_alpha = np.where(valid_domain, subject_alpha, 0).astype(np.uint8)
 
@@ -503,6 +569,7 @@ class UniformCompositor:
             "registration_scale": scale,
             "registration_dx": dx,
             "registration_dy": dy,
+            "unresolved_source_garment_px": unresolved_garment_pixels,
         }
 
     def _composite_v13_3_9(
