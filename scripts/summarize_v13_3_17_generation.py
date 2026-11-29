@@ -77,13 +77,27 @@ def main():
         samples = folder / "gpu_samples.csv"
         samples_mib = [int(row.split(",")[1]) for row in samples.read_text().splitlines()
                        if len(row.split(",")) == 3 and row.split(",")[1].strip().isdigit()] if samples.exists() else []
+        work = {}
+        for phase in ("block_upload", "block_forward_submit", "block_forward_wait", "block_download", "protection_submit"):
+            times = [event["seconds"] for event in stages if event["phase"].startswith(phase + "_")]
+            work[phase] = {"samples": len(times), "seconds": sum(times)}
         (folder / "performance.json").write_text(json.dumps({
-            "completion": completion, "stages": stages, "device_sample_peak_mib": max(samples_mib, default=None)
+            "completion": completion, "stages": stages, "stage_totals": work,
+            "device_sample_peak_mib": max(samples_mib, default=None),
+            "process_peak_samples_mib": {
+                key: max((event.get(key, 0) for event in stages), default=None)
+                for key in ("peak_allocated_mib", "peak_reserved_mib", "process_rss_mib")
+            },
         }, indent=2))
         raw_path = folder / "08_raw_qwen_output.png"
         if raw_path.exists():
-            audit(folder, Image.open(raw_path).convert("RGB"),
-                  [("Source", source), ("Archived raw", raw), (f"Trial {case} raw", Image.open(raw_path).convert("RGB"))])
+            candidate = Image.open(raw_path).convert("RGB")
+            compared = [("Source", source), ("Archived raw A", raw)]
+            hard = args.output / "B_retry/08_raw_qwen_output.png"
+            if case == "C" and hard.exists():
+                compared.append(("Hard raw B", Image.open(hard).convert("RGB")))
+            compared.append((f"Trial {case} raw", candidate))
+            audit(folder, candidate, compared)
 
 
 if __name__ == "__main__":
