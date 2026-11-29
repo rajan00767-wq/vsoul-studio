@@ -93,7 +93,7 @@ def main():
     if args.conservative:
         from pipelines.uniform_swap.hybrid_protection import conservative_regions, expand
         opaque = np.asarray(Image.open(old / "source_matte.png")) >= 230
-        valid = ~mask("invalid_registration")
+        valid = np.ones_like(face)
         cloth = cloth_a | cloth_b
         hard, transition, edit, weights = conservative_regions(
             face & opaque, hair & opaque, ears & opaque, neck, cloth, uncertain, editable, valid

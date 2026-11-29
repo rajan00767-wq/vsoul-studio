@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 from time import perf_counter
 
@@ -47,15 +48,18 @@ def main():
 
     with np.load(archive / "source_parsing.npz") as parsed:
         source_s, source_b, source_matte = parsed["schp"], parsed["bisenet"], parsed["matte"]
-    neck = (source_b == 14) | (target_b == 14) | (plane(foreground / "source_neck_semantic.png") > 0)
-    cloth = (source_b == 16) | (target_b == 16)
-    cloth |= np.isin(source_s, tuple(SCHP_CLOTHING_CLASSES)) | np.isin(target_s, tuple(SCHP_CLOTHING_CLASSES))
+    source_neck = (source_b == 14) | (plane(foreground / "source_neck_semantic.png") > 0)
+    target_neck = target_b == 14
+    neck = source_neck | target_neck
+    source_cloth = (source_b == 16) | np.isin(source_s, tuple(SCHP_CLOTHING_CLASSES))
+    target_cloth = (target_b == 16) | np.isin(target_s, tuple(SCHP_CLOTHING_CLASSES))
+    cloth = source_cloth | target_cloth
     source_face = plane(foreground / "source_face.png") > 0
     source_hair = (plane(foreground / "source_hair.png") > 0) & ((source_s == 2) | (source_b == 17))
     source_head = source_face | source_hair | np.isin(source_b, (7, 8))
     held = plane(d / "08a_native_protected_footprint.png") > 0
     uncertain = plane(archive / "source_accessory_candidates.png") > 0
-    blocked = neck | cloth | uncertain | (plane(foreground / "invalid_registration.png") > 0)
+    blocked = neck | cloth | uncertain
 
     candidates = source[source_matte < 8].astype(np.float32)
     background = np.median(candidates, axis=0) if len(candidates) else None
@@ -74,6 +78,9 @@ def main():
     Image.fromarray(opacity).save(args.output / "09_source_boundary_opacity.png")
     Image.fromarray(np.dstack((source_rgb, opacity))).save(args.output / "09_source_boundary_straight_rgba.png")
     Image.fromarray((blocked * 255).astype(np.uint8)).save(args.output / "09_blocked_neck_garment_uncertainty.png")
+    Image.fromarray(((target_neck & ~source_neck) * 255).astype(np.uint8)).save(
+        args.output / "09_target_only_neck_evidence.png"
+    )
 
     with np.load(foreground / "registration_and_parsing.npz") as geometry:
         x, y, width, height = geometry["source_geometry"]
@@ -102,13 +109,16 @@ def main():
                 for name, mask in (("face", source_face), ("hair", source_hair), ("source_neck", comparable_neck))}
 
     (args.output / "metrics.json").write_text(json.dumps({
-        "revision": __import__("subprocess").check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "input_sha256": hashlib.sha256(raw_path.read_bytes()).hexdigest(),
         "D_rgb_error": rgb_error(raw), "E_rgb_error": rgb_error(restored),
         "support_pixels": int((opacity > 0).sum()), "changed_pixels": int(changed.sum()),
         "changed_cloth_pixels": int((cloth & changed).sum()), "changed_neck_pixels": int((neck & changed).sum()),
         "changed_uncertain_accessory_pixels": int((uncertain & changed).sum()),
-        "d_target_neck_pixels": int((target_b == 14).sum()),
+        "d_target_neck_pixels": int(target_neck.sum()),
+        "target_neck_on_source_cloth_pixels": int((target_neck & source_cloth).sum()),
+        "source_neck_covered_by_target_cloth_pixels": int((source_neck & target_cloth).sum()),
+        "overlapping_neck_semantic_pixels": int((source_neck & target_neck).sum()),
         "parse_seconds": parse_seconds, "restoration_seconds": restore_time,
     }, indent=2), encoding="utf-8")
 
