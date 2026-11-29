@@ -1214,12 +1214,23 @@ def _chunked_transformer_forward(
     )
     chunk_count = 3 if gpu_memory_gib and gpu_memory_gib <= 10.0 else 2
     chunk_size = max(1, (total_blocks + chunk_count - 1) // chunk_count)
+    experimental_blocks = getattr(self, "_qwen_experimental_blocks", None)
+    if experimental_blocks is not None:
+        chunk_size = min(chunk_size, experimental_blocks)
+    profile = getattr(self, "_qwen_generation_profile", None)
+    if profile is not None:
+        from pipelines.uniform_swap.generation_protection import event
 
     for start in range(0, total_blocks, chunk_size):
+        check_stream_deadline()
+        stamp = time.perf_counter()
         blocks = self.transformer_blocks[start:min(total_blocks, start + chunk_size)]
         for block in blocks:
             block.to(dev)
 
+        if profile is not None:
+            event(profile, f"block_upload_{start}", stamp)
+        stamp = time.perf_counter()
         for block in blocks:
             check_stream_deadline()
             encoder_hidden_states, hidden_states = block(
@@ -1232,8 +1243,13 @@ def _chunked_transformer_forward(
                 modulate_index=modulate_index,
             )
 
+        if profile is not None:
+            event(profile, f"block_forward_submit_{start}", stamp)
+        stamp = time.perf_counter()
         for block in blocks:
             block.to("cpu")
+        if profile is not None:
+            event(profile, f"block_download_{start}", stamp)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
@@ -9404,6 +9420,8 @@ class QwenEditPipeline:
         latent_keep_mask_tensor: Optional[torch.Tensor] = None,
         latent_identity_mode: str = "off",
         source_portrait_image: Optional[Union[Image.Image, np.ndarray, Path, str]] = None,
+        experimental_stream_blocks: Optional[int] = None,
+        generation_profile: Optional[Path] = None,
     ) -> Path:
         """
         Genuine Qwen-Image-Edit-2511 Decoupled Studio Portrait Enhancer:
@@ -9602,6 +9620,10 @@ class QwenEditPipeline:
         )
         transformer.forward = types.MethodType(_chunked_transformer_forward, transformer)
         transformer._qwen_deadline = deadline
+        transformer._qwen_experimental_blocks = experimental_stream_blocks
+        transformer._qwen_generation_profile = generation_profile
+        from pipelines.uniform_swap.generation_protection import FlowProtection, event
+        initialization_start = time.perf_counter()
 
         pipe = QwenImageEditPlusPipeline(
             tokenizer=tokenizer,
@@ -9617,7 +9639,9 @@ class QwenEditPipeline:
         orig_prepare_latents = pipe.prepare_latents
 
         def _cuda_prepare_latents(pipe_self, *args, **kwargs):
+            start = time.perf_counter()
             prepared = orig_prepare_latents(*args, **kwargs)
+            event(generation_profile, "conditioning_vae_and_latent_initialization", start)
             dev = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
             dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
             if not isinstance(prepared, tuple):
@@ -9635,6 +9659,8 @@ class QwenEditPipeline:
         clean_source_latents = None
         keep = None
         mask_noise = None
+        protection = None
+        run_seed = int(seed) if seed is not None else (zlib.crc32(job_id.encode("utf-8")) & 0x7FFFFFFF)
 
         if latent_identity_mode != "off" and latent_keep_mask_tensor is not None:
             source_img_for_latent = source_portrait_image if source_portrait_image is not None else input_pil
@@ -9646,8 +9672,11 @@ class QwenEditPipeline:
                 src_tensor = src_tensor.unsqueeze(2)
             src_tensor = src_tensor.to(device="cpu", dtype=torch.float32)
             
+            source_encode_start = time.perf_counter()
             with torch.no_grad():
                 src_latents_5d = pipe._encode_vae_image(src_tensor, generator=None)
+            event(generation_profile, "source_vae_encode", source_encode_start)
+            stamp = time.perf_counter()
                 
             latent_h = h // pipe.vae_scale_factor
             latent_w = w // pipe.vae_scale_factor
@@ -9674,6 +9703,9 @@ class QwenEditPipeline:
                 raise RuntimeError(
                     f"[QWEN_EDIT_ENHANCER] Latent keep mask token count mismatch: mask={keep.shape} vs expected tokens={expected_patches}"
                 )
+            if latent_identity_mode == "semantic":
+                protection = FlowProtection(clean_source_latents, keep, run_seed)
+            event(generation_profile, "source_pack_mask_noise", stamp)
             logger.info(
                 "[QWEN_EDIT_ENHANCER] Authoritative source latents prepared: shape=%s, mask=%s, protected=%.1f%% (mode=%s)",
                 tuple(clean_source_latents.shape), tuple(keep.shape), 100.0 * float((keep > 0.5).float().mean()), latent_identity_mode,
@@ -9705,6 +9737,13 @@ class QwenEditPipeline:
                 raise RuntimeError(
                     f"[QWEN_EDIT_ENHANCER] Incompatible latent layouts: latents={tuple(latents.shape)} vs clean_source={tuple(clean_source_latents.shape)}"
                 )
+
+            if protection is not None:
+                stamp = time.perf_counter()
+                callback_kwargs["latents"] = protection.apply(pipe.scheduler, step_index, latents)
+                # No per-step CUDA synchronization. A later transfer/decode accounts for execution.
+                event(generation_profile, f"protection_submit_{step_index}", stamp)
+                return callback_kwargs
 
             timesteps = pipe.scheduler.timesteps
             if step_index + 1 < len(timesteps):
@@ -9752,7 +9791,10 @@ class QwenEditPipeline:
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+        event(generation_profile, "pipeline_setup_after_transformer_load", initialization_start)
+        stamp = time.perf_counter()
         res = pipe(**diffusion_kwargs)
+        event(generation_profile, "diffusion_total", stamp)
         output_latents = res.images
         check_deadline("diffusion")
 
@@ -9766,9 +9808,11 @@ class QwenEditPipeline:
         # ── Step 4: Decode Latents on CPU ──
         if progress_callback:
             progress_callback(88, "Rendering high-detail portrait...")
+        stamp = time.perf_counter()
         raw_diffused = _decode_cpu_latents(
             vae, output_latents, height=h, width=w,
         )
+        event(generation_profile, "cpu_vae_decode", stamp)
         # Enhancement may normalize a decoded backdrop. Uniform Swap disables
         # this: its selected colour is already present in image 1 and protected
         # by the latent hold, so the raw artifact must remain the literal Qwen
