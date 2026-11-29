@@ -606,7 +606,7 @@ class UniformSwapOrchestrator:
 
         unresolved_source_garment = 0
         if config.rgb_identity_restoration != "off":
-            if config.v13_3_14_ownership:
+            if config.v13_3_14_ownership or config.v13_3_15_foreground:
                 id_layer["v13_3_14_source_labels"] = (
                     parse_data["schp_labels"], parse_data["bisenet_parsing"]
                 )
@@ -621,7 +621,7 @@ class UniformSwapOrchestrator:
             )
             repaired_img = comp_res["composite_img"]
             repair_actions = comp_res.get("actions", [])
-            if config.v13_3_14_ownership:
+            if config.v13_3_14_ownership or config.v13_3_15_foreground:
                 unresolved_source_garment = comp_res.get("unresolved_source_garment_px", 0)
 
             # V12.6 Task 2: Incompatible Collar Registration Handling
