@@ -73,3 +73,7 @@ From the repository root, replay into a fresh output directory:
     .venv/Scripts/python.exe -B scripts/run_v13_3_18_locked.py E outputs/production_acceptance/v13_3_18_new
 
 The launcher uses the shared GPU lock in the read-only performance checkout. E runs existing parsers only and uses no diffusion. For future research, preserve the complete source silhouette and verify target neck and collar ownership in pixel space with independent annotations before another generation comparison.
+
+## V13.3.19 pixel-space feasibility closeout
+
+The standalone pixel garment replay uses the archived V13.3.18 D decode and source parser evidence with a hard source-coordinate write boundary. It preserves the protected head exactly but retains substantial old clothing around the broken collar. Its images are rejected diagnostic previews. No production setting enables the path. FLUX.1 Fill dev and IDM-VTON were screened out for the commercial local route. Keep the latent approaches closed and require a qualified mask-conditioned garment generator and independent collar references before another photographic benchmark.

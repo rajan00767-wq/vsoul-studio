@@ -1,0 +1,7 @@
+# V13.3.19 garment geometry
+
+BiSeNet neck labels intersect archived source neck evidence. Cloth requires both parsers to agree. Conflicting cloth labels and uncertain accessories are reserved. The source face and hair define the protected region. The preview only admits generated neck into original cloth if the same target skin component touches existing visible neck and target fabric. This proposal had no qualifying new skin, and target fabric conflicted with 10,281 reserved pixels. The contact test establishes semantic connectivity, not anatomical validity.
+
+Exact source chin and shoulder contours and independent target collar contours were unavailable. The experiment therefore retained the source coordinate frame without fitting or certifying a target neckline. It left 49,702 of 254,314 dual-parser source cloth pixels unchanged. That is a retained-pixel count, not an independently measured garment leakage rate.
+
+Four approved cached portraits were audited from their source pixels only. Reviewed garment eligibility was 298,460/300,810, 124,341/161,424, 236,581/293,334 and 0/24,980. The source editable mask intersected 40 reviewed braid tie pixels on the double-bow portrait. Its accessory policy therefore cannot be assumed to protect genuine ties. Annotation masks were used for scoring only. These cases did not have verified target collar plates or matching-pattern reference contours.
