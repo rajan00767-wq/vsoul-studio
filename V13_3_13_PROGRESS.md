@@ -180,3 +180,28 @@ remains the offline reference. Production acceptance stays rejected.
 The ten photographs, aligned parser comparisons, tests and validator
 evidence are in V13_3_13_TRANSFORMATION_ROBUSTNESS_EVIDENCE.zip. No
 production defaults changed and the six frozen cases remain unrun.
+
+## Final transformation mask stabilization
+
+The two bounded local segmentation rounds restored the mirror alternative
+to 95.92% IoU and reduced the dress claim on its vest from 2,992 to 44
+pixels. Translation remains at 75.84% in the reviewed output. Almost all
+of its reference loss occurs before ownership, and tested prompt changes
+are unstable. A universal 90% IoU is still unresolved. The local
+alternatives remain evidence for review and the complete delivery keeps
+the ten reproduced control photographs. The original and sampled quality
+verdicts remain 1/10.
+
+The independent accessory check distinguishes missing fabric from wrong
+legacy object expectations, and its zero-garment trial is too strict for
+the frozen baseline. Halo attribution identifies a low-source-matte cohort
+with high delivered coverage and no extra safely unmixed bright pixels.
+The baseline photo and positive-only raw SAM mask are unchanged. The
+expanded regression run recorded 126 passes and four inherited failures.
+
+- [Mirror attribution](V13_3_13_FINAL_TRANSFORM_MIRROR_ROOT_CAUSE.md)
+- [Translation attribution](V13_3_13_FINAL_TRANSFORM_TRANSLATION_ROOT_CAUSE.md)
+- [Local segmentation ablation](V13_3_13_FINAL_TRANSFORM_LOCAL_ABLATION.md)
+- [Independent object verification](V13_3_13_FINAL_TRANSFORM_LEGACY_VALIDATOR.md)
+- [Halo attribution](V13_3_13_FINAL_TRANSFORM_HALO_ATTRIBUTION.md)
+- [Regressions](V13_3_13_FINAL_TRANSFORM_REGRESSION.md)
