@@ -8,7 +8,7 @@ from .ownership_stabilization import supported_neckline
 
 def fit_collar(target, fabric, neck, matte, valid, source_neck, chin, face_height):
     """Fit neckline centre and width locally, using whichever paired rows exist."""
-    height, width = neck.shape
+    height = neck.shape[0]
     samples = []
     for row in range(max(0, chin), min(height, chin + round(face_height * .35))):
         source_x = np.flatnonzero(source_neck[row])
@@ -99,4 +99,3 @@ def transfer(source, target, source_matte, face, neck, hair, accessory, fabric,
                 fabric=fabric_alpha, registered=target, geometry=geometry, transition=transition,
                 collar=target_neck & (cv2.dilate((fabric_alpha > 0).astype(np.uint8),
                                                  np.ones((3, 3), np.uint8)) > 0))
-
