@@ -67,7 +67,7 @@ def main():
         metrics_path.write_text(json.dumps(output, indent=2))
 
     audit(a, raw, [("Source", source), ("Archived raw", raw), ("Archived composite", final)])
-    for case in ("B", "B_retry", "C"):
+    for case in ("B", "B_retry", "C", "D"):
         folder = args.output / case
         if not (folder / "completion.json").exists():
             continue
