@@ -32,6 +32,17 @@ def align_skin_overlap(source, target, fallback, underlay, source_alpha, face, n
     return adjusted, source_alpha - transition, overlap, transition, correction
 
 
+def match_opaque_source_contact(skin_alpha, hair_alpha, matte, skin, hair):
+    """Close attenuation only where both feathered layers share opaque source RGB."""
+    overlap = (skin_alpha > 0) & (skin_alpha < 255) & (hair_alpha > 0)
+    contact = overlap & (matte == 255) & (skin | hair)
+    result = hair_alpha.copy()
+    # With identical source RGB in both layers, full upper alpha restores
+    # original source RGB at the semantically supported internal contact.
+    result[contact] = 255
+    return result, contact
+
+
 def compose_foreground(layers, background):
     """Composite bottom to top and flatten exactly once."""
     shape = layers[0][1].shape

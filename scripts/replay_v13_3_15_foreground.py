@@ -94,12 +94,16 @@ def main():
     if args.foreground:
         delta = np.abs(composite["foreground"].astype(np.int16)-composite["after"].astype(np.int16))
         changed = delta.max(axis=2)>0
+        import cv2
+        face_interior = cv2.erode(layer["original_face_mask"].astype(np.uint8),
+                                  np.ones((5, 5), np.uint8)) > 0
         output["foreground"].update(rgb_changed_vs_v13_3_14_px=int(changed.sum()),
-            face_changed_vs_v13_3_14_px=int((changed & layer["original_face_mask"]).sum()))
+            face_changed_vs_v13_3_14_px=int((changed & layer["original_face_mask"]).sum()),
+            face_interior_changed_vs_v13_3_14_px=int((changed & face_interior).sum()))
         Image.fromarray(np.clip(delta*4,0,255).astype(np.uint8)).save(args.output/"rgb_difference_x4.png")
         output["revision"] = subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip()
         tracked_diff = subprocess.check_output(["git","diff","HEAD","--","pipelines/uniform_swap",
-                                                "scripts/replay_v13_3_14_ownership.py"])
+                                                "scripts/replay_v13_3_15_foreground.py"])
         output["tracked_replay_files_clean"] = not tracked_diff
         def sha256(path):
             return hashlib.sha256(path.read_bytes()).hexdigest()

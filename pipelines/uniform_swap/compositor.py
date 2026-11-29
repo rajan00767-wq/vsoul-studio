@@ -509,10 +509,19 @@ class UniformCompositor:
 
         lower_rgb, lower_alpha = warped_cand_rgb_bled, warped_garment_alpha
         if config.v13_3_15_foreground:
-            from .foreground_stabilization import align_skin_overlap, compose_foreground
+            from .foreground_stabilization import (
+                align_skin_overlap, compose_foreground, match_opaque_source_contact,
+            )
 
             face_mask = identity_layer.get("original_face_mask", authentic_head_neck_mask)
             source_neck = identity_layer.get("original_neck_mask", authentic_head_neck_mask & ~face_mask)
+            joint_alpha, source_contact = match_opaque_source_contact(
+                visible_skin_alpha, joint_alpha, biref_src_u8,
+                visible_skin & (np.arange(h)[:, None] <= src_chin_y),
+                joint_hair_acc_mask & (np.arange(h)[:, None] <= src_chin_y),
+            )
+            if valid_domain is not None:
+                joint_alpha[~valid_domain] = 0
             neck_rgb, visible_skin_alpha, overlap, transition, correction = align_skin_overlap(
                 src_rgb_bled, warped_cand_rgb, neck_rgb, neck_alpha, visible_skin_alpha,
                 face_mask, source_neck, src_fh,
@@ -582,6 +591,7 @@ class UniformCompositor:
                     "source_hair": np.where(hair_m & ~acc_m, joint_alpha, 0),
                     "source_accessory": np.where(acc_m, joint_alpha, 0),
                     "skin_overlap": overlap,
+                    "source_internal_contact": source_contact,
                     "neck_transition": transition,
                     "skin_correction_magnitude": np.rint(np.max(np.abs(correction), axis=2) * (255 / 32)),
                     "source_matte": biref_src_u8,

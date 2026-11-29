@@ -30,3 +30,14 @@ def test_skin_alignment_protects_face_and_unbacked_alpha():
     np.testing.assert_array_equal(alpha[face], source_alpha[face])
     np.testing.assert_array_equal(alpha[:, :8], source_alpha[:, :8])
     assert transition[26, 24] > 0
+
+def test_opaque_contact_leaves_partially_transparent_hair_unchanged():
+    from pipelines.uniform_swap.foreground_stabilization import match_opaque_source_contact
+
+    skin_alpha = np.array([[130, 130, 0, 130]], np.uint8)
+    hair_alpha = np.array([[125, 125, 125, 125]], np.uint8)
+    matte = np.array([[255, 230, 255, 255]], np.uint8)
+    support = np.array([[True, True, True, False]])
+    result, contact = match_opaque_source_contact(skin_alpha, hair_alpha, matte, support, support)
+    np.testing.assert_array_equal(result, [[255, 125, 125, 125]])
+    np.testing.assert_array_equal(contact, [[True, False, False, False]])
