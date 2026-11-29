@@ -34,3 +34,21 @@ def test_collar_fit_requires_paired_supported_neck_rows():
     assert result[2].dtype == bool
     _, insufficient = fit_collar(rgb, matte, neck, matte, matte == 0, source, 20, 40)
     assert not insufficient["applied"]
+
+
+def test_collar_transition_does_not_require_exact_target_alpha_255():
+    source = np.full((80, 80, 3), 150, np.uint8)
+    target = np.full_like(source, 145)
+    matte = np.full(source.shape[:2], 254, np.uint8)
+    neck = np.zeros_like(matte, dtype=bool)
+    neck[20:51, 28:52] = True
+    target_neck = np.zeros_like(neck)
+    target_neck[20:59, 28:52] = True
+    fabric = np.zeros_like(matte)
+    fabric[59:, 26:54] = 255
+    empty = np.zeros_like(neck)
+    result = transfer(source, target, matte, empty, neck, empty, empty, fabric, target_neck,
+                      matte, matte > 0, 21, 45, np.zeros_like(source), adaptive=True)
+    assert np.count_nonzero(result["transition"]) > 0
+    np.testing.assert_array_equal(result["alpha"][neck], matte[neck])
+    assert result["target_skin_alpha"][54, 40] == 254
