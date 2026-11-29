@@ -92,6 +92,7 @@ class UniformSwapConfig:
     # Opt-in pixel ownership and supported neckline repair. No generation changes.
     v13_3_14_ownership: bool = False
     v13_3_15_foreground: bool = False
+    v13_3_16_source_first: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.model_path, str):
@@ -306,6 +307,7 @@ class UniformSwapConfig:
             raw_diffusion_cache_policy=cache_policy,
             v13_3_14_ownership=metadata.get("v13_3_14_ownership") is True,
             v13_3_15_foreground=metadata.get("v13_3_15_foreground") is True,
+            v13_3_16_source_first=metadata.get("v13_3_16_source_first") is True,
         )
         cfg_inst.validate()
         return cfg_inst

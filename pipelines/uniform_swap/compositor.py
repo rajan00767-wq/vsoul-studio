@@ -610,6 +610,26 @@ class UniformCompositor:
                     target_geometry=np.array([raw_fcx, raw_chin_y, raw_fh]),
                     target_schp=cand_schp, target_bisenet=cand_bisenet, target_matte=cand_matte,
                 )
+        if config.v13_3_16_source_first:
+            from .source_first_transfer import transfer
+
+            domain = cv2.warpAffine(np.ones((h, w), np.uint8), M, (w, h),
+                                    flags=cv2.INTER_NEAREST) > 0
+            source_domain = np.ones((h, w), dtype=bool) if valid_domain is None else valid_domain
+            candidate_neck = cv2.warpAffine(
+                ((cand_bisenet == 14) & ~cand_is_cloth).astype(np.uint8), M, (w, h),
+                flags=cv2.INTER_NEAREST,
+            ) > 0
+            source_face = identity_layer.get("original_face_mask", authentic_head_neck_mask)
+            source_neck = identity_layer.get("original_neck_mask", authentic_head_neck_mask & ~source_face)
+            trial = transfer(
+                src_rgb, warped_cand_rgb, np.where(source_domain, biref_src_u8, 0), source_face,
+                source_neck, hair_m, acc_m, warped_garment_alpha, candidate_neck,
+                warped_cand_matte, domain & source_domain, src_chin_y, src_fh, bg_canvas,
+                adaptive=True,
+            )
+            fg_rgb, foreground_rgb, subject_alpha = trial["flat"], trial["rgb"], trial["alpha"]
+            repair_actions.append("experimental_source_first_transfer")
         assembled_rgba = np.dstack([foreground_rgb, subject_alpha])
 
         # Flat composite on background

@@ -765,6 +765,11 @@ class UniformSwapOrchestrator:
                 logger.info("[ORCHESTRATOR] RecoveryController improved candidate: defects %d -> %d (%s)", rec_res["defects_before"], rec_res["defects_after"], rec_res["actions_taken"])
                 repair_actions.extend(rec_res["actions_taken"])
 
+        if config.v13_3_16_source_first:
+            pre_crop_quality["passed"] = False
+            pre_crop_quality["needs_review"] = True
+            pre_crop_quality.setdefault("defects", []).append("experimental_source_first_requires_review")
+
         if unresolved_source_garment:
             pre_crop_quality["passed"] = False
             pre_crop_quality["needs_review"] = True
