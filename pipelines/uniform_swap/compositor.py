@@ -301,6 +301,7 @@ class UniformCompositor:
             biref_src_u8 = np.full((h, w), 255, dtype=np.uint8)
 
         # Pre-compositing edge decontamination
+        src_bg_col, bg_conf = None, 0.0
         try:
             from pipelines.uniform_swap.edge_decontamination import estimate_source_background_color, decontaminate_edges
             src_bg_col, bg_conf = estimate_source_background_color(src_rgb)
@@ -621,12 +622,14 @@ class UniformCompositor:
                 flags=cv2.INTER_NEAREST,
             ) > 0
             source_face = identity_layer.get("original_face_mask", authentic_head_neck_mask)
+            source_ears = identity_layer.get("original_ears_mask", np.zeros_like(source_face))
             source_neck = identity_layer.get("original_neck_mask", authentic_head_neck_mask & ~source_face)
             trial = transfer(
-                src_rgb, warped_cand_rgb, np.where(source_domain, biref_src_u8, 0), source_face,
+                src_rgb, warped_cand_rgb, np.where(source_domain, biref_src_u8, 0), source_face | source_ears,
                 source_neck, hair_m, acc_m, warped_garment_alpha, candidate_neck,
                 warped_cand_matte, domain & source_domain, src_chin_y, src_fh, bg_canvas,
                 adaptive=True,
+                source_background=np.asarray(src_bg_col) if src_bg_col is not None and bg_conf >= .40 else None,
             )
             fg_rgb, foreground_rgb, subject_alpha = trial["flat"], trial["rgb"], trial["alpha"]
             repair_actions.append("experimental_source_first_transfer")
