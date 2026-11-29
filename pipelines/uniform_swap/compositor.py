@@ -53,7 +53,7 @@ def _blend_straight_rgba(
 
 
 ENABLE_COMPLEMENTARY_COVERAGE = False
-"""V13.3.13 §2 — production isolation for the neck-seam correction.
+"""V13.3.13 Â§2 â€” production isolation for the neck-seam correction.
 
 Default OFF so production behaviour is byte-identical to the pre-V13.3.13
 compositor. Configuration H enables it explicitly. Not promoted pending
@@ -67,7 +67,7 @@ def _apply_complementary_coverage(
     joint_alpha: np.ndarray,
     enabled: Optional[bool] = None,
 ) -> tuple:
-    """V13.3.13 §8 — close interior layer seams so background cannot show through.
+    """V13.3.13 Â§8 â€” close interior layer seams so background cannot show through.
 
     Measured cause of the pale neck/shoulder outline: every alpha in this
     compositor is Gaussian blurred at its own edge, so where garment meets skin
@@ -81,8 +81,8 @@ def _apply_complementary_coverage(
 
     Where the layers JOINTLY cover a pixel, their alphas are renormalised so
     the subject is opaque there. This adds no geometry, invents no anatomy,
-    applies no global feathering, and leaves genuine silhouette edges — where
-    the sum is legitimately low — untouched.
+    applies no global feathering, and leaves genuine silhouette edges â€” where
+    the sum is legitimately low â€” untouched.
 
     Returns (garment_alpha, skin_alpha, joint_alpha, seam_px).
     """
@@ -421,7 +421,7 @@ class UniformCompositor:
         # Valid domain mask enforcement (V13.3.10)
         valid_domain = identity_layer.get("valid_domain")
         unresolved_garment_pixels = 0
-        if config.v13_3_14_ownership:
+        if config.v13_3_14_ownership or config.v13_3_15_foreground:
             from pipelines.uniform_swap.ownership_stabilization import (
                 classified_source_garment, supported_garment_transfer, supported_neckline,
             )
@@ -484,8 +484,8 @@ class UniformCompositor:
         bg_canvas = np.zeros_like(src_rgb)
         bg_canvas[:, :] = target_bg_color
 
-        # V13.3.13 §8: close interior layer seams before blending.
-        # Opt-in (§2): default OFF, so production output is unchanged. The
+        # V13.3.13 Â§8: close interior layer seams before blending.
+        # Opt-in (Â§2): default OFF, so production output is unchanged. The
         # identity layer may request it per call, which is how Configuration H
         # enables it without mutating global state.
         _cc_enabled = identity_layer.get(
@@ -499,7 +499,16 @@ class UniformCompositor:
             repair_actions.append(f"complementary_coverage_at_layer_seams({_seam_px}px)")
 
         lower_rgb, lower_alpha = warped_cand_rgb_bled, warped_garment_alpha
-        if config.v13_3_14_ownership and neck_alpha.any():
+        if config.v13_3_15_foreground:
+            from .foreground_stabilization import align_skin_overlap, compose_foreground
+
+            face_mask = identity_layer["original_face_mask"]
+            source_neck = identity_layer["original_neck_mask"]
+            neck_rgb, visible_skin_alpha, overlap, transition, correction = align_skin_overlap(
+                src_rgb_bled, warped_cand_rgb, neck_rgb, neck_alpha, visible_skin_alpha,
+                face_mask, source_neck, src_fh,
+            )
+        if (config.v13_3_14_ownership or config.v13_3_15_foreground) and neck_alpha.any():
             # Neck and fabric are disjoint source samples on the same plate.
             lower_rgb = np.where(neck_alpha[:, :, None] > 0, neck_rgb, lower_rgb)
             lower_alpha = np.maximum(neck_alpha, lower_alpha)
@@ -527,7 +536,7 @@ class UniformCompositor:
             repair_actions.append("layered_joint_hair_and_accessories")
 
         # Build final assembled RGBA foreground
-        if config.v13_3_14_ownership:
+        if config.v13_3_14_ownership or config.v13_3_15_foreground:
             transmittance = (
                 (255 - lower_alpha.astype(np.uint32))
                 * (255 - visible_skin_alpha.astype(np.uint32))
@@ -539,7 +548,48 @@ class UniformCompositor:
         if valid_domain is not None:
             subject_alpha = np.where(valid_domain, subject_alpha, 0).astype(np.uint8)
 
-        assembled_rgba = np.dstack([fg_rgb, subject_alpha])
+        foreground_rgb = fg_rgb
+        if config.v13_3_15_foreground:
+            fg_rgb, foreground_rgb, subject_alpha = compose_foreground(
+                ((lower_rgb, lower_alpha), (src_rgb_bled, visible_skin_alpha),
+                 (src_rgb_bled, joint_alpha)), bg_canvas,
+            )
+            if config.debug_mode:
+                warp_valid = cv2.warpAffine(
+                    np.ones((h, w), np.uint8), M, (w, h), flags=cv2.INTER_NEAREST
+                ) > 0
+                collar = target_neck & (cv2.dilate(
+                    warped_garment_fabric_mask.astype(np.uint8), np.ones((3, 3), np.uint8)
+                ) > 0)
+                masks = {
+                    "target_fabric": warped_garment_alpha,
+                    "target_neck_semantic": target_neck,
+                    "target_neck": neck_alpha,
+                    "source_face": np.where(face_mask, visible_skin_alpha, 0),
+                    "source_neck_semantic": source_neck,
+                    "source_neck": np.where(source_neck, visible_skin_alpha, 0),
+                    "source_hair": np.where(hair_m & ~acc_m, joint_alpha, 0),
+                    "source_accessory": np.where(acc_m, joint_alpha, 0),
+                    "skin_overlap": overlap,
+                    "neck_transition": transition,
+                    "skin_correction_magnitude": np.rint(np.max(np.abs(correction), axis=2) * (255 / 32)),
+                    "source_matte": biref_src_u8,
+                    "registered_target_matte": warped_cand_matte,
+                    "target_collar_contact": collar,
+                    "invalid_registration": ~warp_valid,
+                    "subject_alpha": subject_alpha,
+                    "background_visibility": 255 - subject_alpha,
+                }
+                for name, mask in masks.items():
+                    pixels = mask.astype(np.uint8) * (255 if mask.dtype == bool else 1)
+                    Image.fromarray(pixels).save(debug_dir / f"{name}.png")
+                np.savez_compressed(
+                    debug_dir / "registration_and_parsing.npz", matrix=M,
+                    source_geometry=np.array([src_fcx, src_chin_y, src_fw, src_fh]),
+                    target_geometry=np.array([raw_fcx, raw_chin_y, raw_fh]),
+                    target_schp=cand_schp, target_bisenet=cand_bisenet, target_matte=cand_matte,
+                )
+        assembled_rgba = np.dstack([foreground_rgb, subject_alpha])
 
         # Flat composite on background
         final_composite_img = Image.fromarray(fg_rgb, "RGB")
@@ -561,7 +611,7 @@ class UniformCompositor:
         return {
             "composite_img": final_composite_img,
             "composite_rgba": composite_rgba_pil,
-            "assembled_fg_rgb": fg_rgb,
+            "assembled_fg_rgb": foreground_rgb,
             "assembled_fg_alpha": subject_alpha,
             "localized_repair_mask": np.zeros((h, w), dtype=np.uint8),
             "repair_mask_path": debug_dir / f"{job_id}_17_localized_repair_mask.png",
@@ -745,8 +795,8 @@ class UniformCompositor:
         bg_canvas = np.zeros_like(src_rgb)
         bg_canvas[:, :] = target_bg_color
 
-        # V13.3.13 §8: close interior layer seams before blending.
-        # Opt-in (§2): default OFF, so production output is unchanged. The
+        # V13.3.13 Â§8: close interior layer seams before blending.
+        # Opt-in (Â§2): default OFF, so production output is unchanged. The
         # identity layer may request it per call, which is how Configuration H
         # enables it without mutating global state.
         _cc_enabled = identity_layer.get(
@@ -1368,7 +1418,7 @@ class UniformCompositor:
         mode = config.rgb_identity_restoration
         exec_mode = config.execution_mode
 
-        # ── Diagnostic / Raw-Only Mode ──
+        # â”€â”€ Diagnostic / Raw-Only Mode â”€â”€
         if exec_mode == "raw_only" or mode == "off":
             logger.info("[COMPOSITOR] Mode is '%s'/'%s': bypassing compositing", exec_mode, mode)
             repair_mask = np.zeros((h, w), dtype=np.uint8)
@@ -1384,14 +1434,14 @@ class UniformCompositor:
 
         repair_actions = []
 
-        # ── Illumination Correction Check (T031) ──
+        # â”€â”€ Illumination Correction Check (T031) â”€â”€
         src_rgb_to_use = identity_layer.get("illumination_corrected_rgb")
         if src_rgb_to_use is None or src_rgb_to_use.shape != src_rgb.shape:
             src_rgb_to_use = src_rgb
         else:
             repair_actions.append("applied_illumination_corrected_source_rgb")
 
-        # ── Geometry and Masks from Identity Layer ──
+        # â”€â”€ Geometry and Masks from Identity Layer â”€â”€
         face_m = identity_layer.get("original_face_mask", np.zeros((h, w), dtype=bool))
         ears_m = identity_layer.get("original_ears_mask", np.zeros((h, w), dtype=bool))
         earring_m = identity_layer.get("original_earring_mask", np.zeros((h, w), dtype=bool))
@@ -1429,7 +1479,7 @@ class UniformCompositor:
         braids_m = (hair_m | acc_m) & (np.arange(h)[:, None] >= chin_y) & (src_person_matte > 0.15)
         head_core_m = face_core | (hair_m & ~braids_m) | (acc_m & ~braids_m)
 
-        # ── Step 1: Candidate Garment-Only RGBA Extraction (Section 3) ──
+        # â”€â”€ Step 1: Candidate Garment-Only RGBA Extraction (Section 3) â”€â”€
         logger.info("[COMPOSITOR] Extracting garment-only RGBA from candidate...")
         from pipelines.schp_service import parse as parse_schp
         from pipelines.birefnet_service import extract_matte
@@ -1579,7 +1629,7 @@ class UniformCompositor:
         Image.fromarray(garment_rgba).save(debug_dir / f"{job_id}_04_registered_garment_rgba.png")
         Image.fromarray(garment_rgba).save(debug_dir / "04_registered_garment_rgba.png")
 
-        # ── Step 2: 5-Layer Compositing in Straight RGBA (Section 4) ──
+        # â”€â”€ Step 2: 5-Layer Compositing in Straight RGBA (Section 4) â”€â”€
         logger.info("[COMPOSITOR] Assembling 5-layer straight RGBA subject...")
 
         # Initialize transparent RGBA canvas
@@ -1659,7 +1709,7 @@ class UniformCompositor:
                                 fg_rgb = cv2.inpaint(fg_rgb, hole_fa_m, inpaintRadius=11, flags=cv2.INPAINT_TELEA)
                                 repair_actions.append(f"filled_assembled_torso_alpha_hole ({int(area_fa)} px)")
 
-        # ── Step 3: Save Assembled Foreground RGBA (Section 15) ──
+        # â”€â”€ Step 3: Save Assembled Foreground RGBA (Section 15) â”€â”€
         assembled_rgba = np.dstack([fg_rgb, fg_alpha])
         composite_rgba_pil = Image.fromarray(assembled_rgba, "RGBA")
 
