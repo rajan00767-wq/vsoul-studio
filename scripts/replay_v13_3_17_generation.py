@@ -1,6 +1,5 @@
 """Run a bounded V13.3.17 archived-portrait generation trial."""
 import argparse
-import functools
 import json
 from pathlib import Path
 import subprocess
@@ -21,14 +20,17 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False if not args.worker else True)
     if not args.worker:
-        command = [sys.executable, __file__, str(args.output), "--worker"]
+        command = [sys.executable, "-X", "faulthandler", __file__, str(args.output), "--worker"]
         if args.weighted:
             command.append("--weighted")
         start = time.monotonic()
+        reason = None
+        pressure_samples = 0
         with (args.output / "run.log").open("w", encoding="utf-8") as log:
             with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as worker:
                 while worker.poll() is None:
-                    if time.monotonic() - start > 680:
+                    if time.monotonic() - start > 680 or pressure_samples >= 2:
+                        reason = "device_memory_guard" if pressure_samples >= 2 else "wall_deadline"
                         worker.kill()
                         worker.wait()
                         break
@@ -38,11 +40,16 @@ def main():
                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=8
                         )
                         output.write(f"{time.monotonic()-start:.2f},{sample.stdout.strip()}\n")
+                        usage = sample.stdout.partition(",")[0].strip()
+                        pressure_samples = pressure_samples + 1 if usage.isdigit() and int(usage) >= 7300 else 0
                     time.sleep(5)
         (args.output / "completion.json").write_text(json.dumps({
             "elapsed_wall_seconds": time.monotonic() - start,
             "worker_exit": worker.returncode, "decoded": (args.output / "08_raw_qwen_output.png").exists(),
+            "stop_reason": reason,
         }, indent=2))
+        if worker.returncode:
+            raise SystemExit(1)
         return
 
     from pipelines.uniform_swap.config import UniformSwapConfig
