@@ -44,3 +44,20 @@ For the single source-latent generation and RGB comparison:
     .venv/Scripts/python.exe scripts/compare_v13_3_16_source_latent.py outputs/production_acceptance/v13_3_16/bf40d8e outputs/production_acceptance/v13_3_16/source_latent
 
 The first source-latent attempt was interrupted without a decoded candidate. Its log records one completed denoising step. The generation and comparison commands above are separate from the successful cached compositor replay.
+
+## V13.3.17 generation-stage source protection
+
+The semantic restoration path is available only through explicit experimental Qwen wrapper arguments and the archived runner. Defaults and quality gates are unchanged. The committed implementation is rooted in 0681bc0, adds exact-compatible source encoding reuse in 71d8de1, and adds synchronized five-block profiling and a native-fault/device-memory guard in 124b8ea. The old compositor trials and frozen fixtures remain available.
+
+The hard B run initially crashed at the first transformer group without reaching restoration. A guarded retry decoded all four steps. It preserved far more face and hair appearance than archived A, but created a hard grid-shaped jaw and hair boundary. The weighted C run probes the boundary. The pilot mask audit at ec28a8f uses independent labels only for scoring. It flags missed garment ownership and incomplete genuine accessory coverage.
+
+From the repository root, use an idle GPU and a new output directory:
+
+    $env:PYTHONPATH='.'
+    .venv/Scripts/python.exe scripts/replay_v13_3_17_generation.py outputs/production_acceptance/v13_3_17/new_B
+    .venv/Scripts/python.exe scripts/replay_v13_3_17_generation.py outputs/production_acceptance/v13_3_17/new_C --weighted
+    .venv/Scripts/python.exe scripts/summarize_v13_3_17_generation.py outputs/production_acceptance/v13_3_17
+
+The runner watchdog is independent of the Qwen wrapper deadline. The profiler includes raw native decodes when available and keeps images and mask artifacts out of Git. Before another GPU experiment, review the B/C crops and launcher logs. Avoid further compositor reconstruction experiments without a new failure mechanism. Do not promote until the raw anatomy, garment replacement, and verified accessory outcomes are acceptable independently.
+
+Weighted C completed in 406 seconds and preserved the visible face better than B by the recorded source-coordinate RGB measure, but its raw decode had a translucent V-shaped neck and collar artifact. Both decoded trials are rejected. The archived A raw shows why neither RGB error nor neck continuity alone is enough. The trial design is exhausted for this round. Any follow-up should first address transition ownership and the 16-pixel grid using independent garment and accessory references. Keep the opt-in path blocked from delivery.

@@ -1,0 +1,9 @@
+# V13.3.17 latent protection
+
+The opt-in Qwen wrapper builds hard, transition and editable regions from cached source anatomy and garment evidence. Hard protection is limited to supported head, hair and ears. Neck is transition only. Any packed 16×16 token intersecting confirmed garment or the editable region has zero restoration weight. Mixed anatomical tokens remain unprotected in B and may receive fractional weight in C. The archived earlobe and garment candidates are not accepted as identity anchors.
+
+The source is encoded once for restoration. Source and deterministic noise stay on the target device in the latent dtype. The stored source tensor is read only. The callback caches the FlowMatch Euler sigma sequence at the first step, verifies the scheduler advanced to the expected index, and interpolates against the corresponding next-noise source trajectory. It uses the terminal scheduler sigma instead of assuming clean source at every step. The test compares all four callbacks against the installed scheduler implementation.
+
+On the failed portrait, B fully protected 1,222 of 3,200 tokens (38.2%). C keeps those full weights and adds 266 fractional tokens. The per-pixel hard mask has 339,666 pixels, the transition mask 36,117, and the editable map 258,794. No consensus cloth pixel entered a protected token. The VAE receptive field still crosses token borders, and a consensus veto cannot catch garment pixels missed by the parsers.
+
+The compatible source-encoding reuse checks shape, CPU device, dtype and exact normalized tensor equality before returning the existing deterministic encoding. The retry ran this guarded code, but the cache-hit count was not instrumented. Conditioning initialization remains a combined measured stage, so a speedup from this reuse has not been established.

@@ -1,0 +1,11 @@
+# V13.3.17 visual regression
+
+The archived raw Qwen photograph has a continuous neck and navy collar, and differs from the original face, hair and skin. The archived final image restores more source appearance but shows an artificial boundary and mismatch near the collar. Archived raw and final images are kept as separate evidence. The RGB comparison measures unregistered channel drift by original face, hair and visible-neck masks. It is sensitive to geometric displacement and is not an identity score.
+
+No additional portraits are submitted until the first protected result is decoded and visually reviewed. The V13.3.16 guarded garment-fragment rule remains available; the earring and silhouette cases still require verified independent accessory evidence. Existing delivery thresholds and gate logic are preserved.
+
+Four separately approved pilot portraits were evaluated with cached masks and no diffusion. Reviewed labels were used only for scoring. No consensus clothing pixel had positive weight. The independently annotated garment nevertheless overlapped positively weighted tokens by 22, 5,375, 3,289 and 289 pixels across the four portraits. Coverage of the six reviewed bow or tie masks with any positive weight ranged from 13% to 79%. Neither a clean garment swap nor full accessory retention follows from the mask audit. The archived lobe and fringe classifier issues remain open. There was no verified earring positive in these cached references.
+
+The focused compatibility run passed 12 tests and the expanded suite passed 86 with the inherited strict flat-background matte case failing. A subsequent three-test semantic suite passed after adding the verified-accessory veto test. PA_04 photograph and raw P2 mask hashes matched their frozen references.
+
+C reduces the blocky hair contour of B, but shows light hair fringe and an artificial translucent neck/collar patch crossing the plaid shirt. The forehead mark, source expression and recognizable hairstyle look closer to the source in B and C than in A. Both protected raw decodes are rejected. No minimal-restoration or final-delivery image was created for either rejected variant because a new overlay would obscure the generation-stage failure. The archived final control, actual raw images, region masks and side-by-side crops are included.
