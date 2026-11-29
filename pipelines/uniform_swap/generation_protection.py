@@ -8,10 +8,13 @@ import numpy as np
 import torch
 
 
-def semantic_regions(face, hair, ear, neck, cloth, uncertain_accessory, editable, weighted):
+def semantic_regions(face, hair, ear, neck, cloth, uncertain_accessory, editable, weighted, *, verified_accessory=None):
     """Give garment evidence veto power over hard protection."""
     kernel = np.ones((3, 3), np.uint8)
-    verified_head = (face | hair | ear) & ~cloth & ~uncertain_accessory
+    verified_head = (face | hair | ear) & ~uncertain_accessory
+    if verified_accessory is not None:
+        verified_head |= verified_accessory
+    verified_head &= ~cloth
     interior = cv2.erode(verified_head.astype(np.uint8), kernel) > 0
     transition = (verified_head | neck) & ~cloth & ~interior
     changeable = (editable | cloth) & ~interior & ~transition

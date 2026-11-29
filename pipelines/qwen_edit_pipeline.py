@@ -9705,6 +9705,16 @@ class QwenEditPipeline:
                 )
             if latent_identity_mode == "semantic":
                 protection = FlowProtection(clean_source_latents, keep, run_seed)
+
+                def reuse_identical_source_encoding(pipe_self, image, generator):
+                    # The CPU encoder uses argmax. Reuse only if the first
+                    # conditioning tensor is exactly the exported source tensor.
+                    if (image.device.type == "cpu" and image.dtype == src_tensor.dtype
+                            and image.shape == src_tensor.shape and torch.equal(image, src_tensor)):
+                        return src_latents_5d
+                    return _cpu_encode_vae_image(pipe_self, image, generator)
+
+                pipe._encode_vae_image = types.MethodType(reuse_identical_source_encoding, pipe)
             event(generation_profile, "source_pack_mask_noise", stamp)
             logger.info(
                 "[QWEN_EDIT_ENHANCER] Authoritative source latents prepared: shape=%s, mask=%s, protected=%.1f%% (mode=%s)",
@@ -9767,7 +9777,6 @@ class QwenEditPipeline:
             )
             return callback_kwargs
 
-        run_seed = int(seed) if seed is not None else (zlib.crc32(job_id.encode("utf-8")) & 0x7FFFFFFF)
         logger.info(
             "[QWEN_EDIT_ENHANCER] Running %d-step diffusion (seed=%d, true_cfg=%.2f, lightning=%s)...",
             num_steps, run_seed, effective_true_cfg_scale,
