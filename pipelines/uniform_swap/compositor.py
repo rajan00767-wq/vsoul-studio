@@ -630,6 +630,7 @@ class UniformCompositor:
                 warped_cand_matte, domain & source_domain, src_chin_y, src_fh, bg_canvas,
                 adaptive=True,
                 source_background=np.asarray(src_bg_col) if src_bg_col is not None and bg_conf >= .40 else None,
+                source_labels=identity_layer.get("v13_3_14_source_labels"),
             )
             fg_rgb, foreground_rgb, subject_alpha = trial["flat"], trial["rgb"], trial["alpha"]
             repair_actions.append("experimental_source_first_transfer")

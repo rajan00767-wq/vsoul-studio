@@ -78,7 +78,7 @@ def main():
         start = time.perf_counter()
         trial = transfer(source, target, matte, face, neck, hair, accessory, fabric, target_neck,
                          target_matte, valid, int(chin), fh, background, adaptive=adaptive,
-                         source_background=source_background)
+                         source_background=source_background, source_labels=(schp, bisenet))
         trials.append(trial)
         output[name] = {
             "elapsed_ms": (time.perf_counter() - start) * 1000, "geometry": trial["geometry"],
@@ -86,6 +86,7 @@ def main():
             "neck_corridor_low_alpha_px": int((roi & (trial["alpha"] < 35)).sum()),
             "newly_exposed_proposed_px": int(trial["exposed"].sum()),
             "target_skin_added_px": int(np.count_nonzero(trial["target_skin_alpha"])),
+            "garment_fragments_excluded_px": int(trial["garment_fragments"].sum()),
             "transition_px": int(np.count_nonzero(trial["transition"])),
             "requires_review": True,
         }

@@ -5,6 +5,26 @@ import numpy as np
 
 from .foreground_stabilization import compose_foreground
 from .ownership_stabilization import supported_neckline
+from .ontology_registry import BISENET_CLOTH, BISENET_HAIR, SCHP_CLOTHING_CLASSES, SCHP_HAIR
+
+
+def separated_garment_fragments(accessory, hair, schp, bisenet, face_height):
+    """Require an entire candidate to continue into cloth without hair attachment."""
+    cloth = np.isin(schp, tuple(SCHP_CLOTHING_CLASSES)) & np.isin(bisenet, tuple(BISENET_CLOTH))
+    hair_evidence = hair | np.isin(schp, tuple(SCHP_HAIR)) | np.isin(bisenet, tuple(BISENET_HAIR))
+    radius = max(1, round(face_height * .006))
+    footprint = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
+    count, labels = cv2.connectedComponents(accessory.astype(np.uint8), connectivity=8)
+    fragments = np.zeros_like(accessory)
+    for label in range(1, count):
+        component = labels == label
+        if np.any(component & ~cloth):
+            continue
+        neighbourhood = cv2.dilate(component.astype(np.uint8), footprint) > 0
+        if np.any(neighbourhood & hair_evidence) or not np.any(neighbourhood & cloth & ~accessory):
+            continue
+        fragments[component] = True
+    return fragments
 
 def fit_collar(target, fabric, neck, matte, valid, source_neck, chin, face_height):
     """Fit neckline centre and width locally, using whichever paired rows exist."""
@@ -45,13 +65,17 @@ def fit_collar(target, fabric, neck, matte, valid, source_neck, chin, face_heigh
 
 def transfer(source, target, source_matte, face, neck, hair, accessory, fabric,
              target_neck, target_matte, valid, chin, face_height, background,
-             *, adaptive=False, source_background=None):
+             *, adaptive=False, source_background=None, source_labels=None):
     geometry = {"applied": False}
     if adaptive:
         (target, fabric, target_neck, target_matte, valid), geometry = fit_collar(
             target, fabric, target_neck, target_matte, valid, neck, chin, face_height,
         )
     fabric_alpha = np.where(valid, fabric, 0).astype(np.uint8)
+    fragments = np.zeros_like(accessory)
+    if adaptive and source_labels is not None:
+        fragments = separated_garment_fragments(accessory, hair, *source_labels, face_height)
+    accessory = accessory & ~fragments
     fixed = face | hair | accessory
     visible_neck = neck & ((fabric_alpha < 225) | face)
     owned = fixed | visible_neck
@@ -97,5 +121,6 @@ def transfer(source, target, source_matte, face, neck, hair, accessory, fabric,
     return dict(flat=flat, rgb=rgb, alpha=alpha, protected=owned, visible_neck=visible_neck,
                 exposed=exposed, overlap=overlap, target_skin_alpha=target_skin_alpha,
                 fabric=fabric_alpha, registered=target, geometry=geometry, transition=transition,
+                garment_fragments=fragments,
                 collar=target_neck & (cv2.dilate((fabric_alpha > 0).astype(np.uint8),
                                                  np.ones((3, 3), np.uint8)) > 0))

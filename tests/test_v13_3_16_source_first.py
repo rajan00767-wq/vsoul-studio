@@ -52,3 +52,20 @@ def test_collar_transition_does_not_require_exact_target_alpha_255():
     assert np.count_nonzero(result["transition"]) > 0
     np.testing.assert_array_equal(result["alpha"][neck], matte[neck])
     assert result["target_skin_alpha"][54, 40] == 254
+
+
+def test_garment_fragment_rule_preserves_hair_attached_and_contested_components():
+    from pipelines.uniform_swap.source_first_transfer import separated_garment_fragments
+
+    accessory = np.zeros((20, 20), bool)
+    accessory[2:4, 3:6] = True
+    accessory[9:11, 3:6] = True
+    accessory[15:17, 3:6] = True
+    hair = np.zeros_like(accessory)
+    hair[8, 3] = True
+    schp = np.full(accessory.shape, 5, np.uint8)
+    bisenet = np.full(accessory.shape, 16, np.uint8)
+    bisenet[15, 3] = 0
+    rejected = separated_garment_fragments(accessory, hair, schp, bisenet, 40)
+    assert rejected.sum() == 6
+    assert np.all(rejected[2:4, 3:6])

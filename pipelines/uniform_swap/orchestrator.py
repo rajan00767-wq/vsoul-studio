@@ -606,7 +606,7 @@ class UniformSwapOrchestrator:
 
         unresolved_source_garment = 0
         if config.rgb_identity_restoration != "off":
-            if config.v13_3_14_ownership or config.v13_3_15_foreground:
+            if config.v13_3_14_ownership or config.v13_3_15_foreground or config.v13_3_16_source_first:
                 id_layer["v13_3_14_source_labels"] = (
                     parse_data["schp_labels"], parse_data["bisenet_parsing"]
                 )
