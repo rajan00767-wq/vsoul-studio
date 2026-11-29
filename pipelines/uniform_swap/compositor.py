@@ -458,13 +458,22 @@ class UniformCompositor:
                 ((cand_bisenet == 14) | ((cand_schp == 13) & (cand_bisenet == 1)))
                 & ~cand_is_cloth & (np.arange(h)[:, None] >= raw_chin_y)
             )
+            if config.v13_3_15_foreground:
+                # The affine face-box bottom is not the anatomical jaw contour.
+                # Above it admit only explicit neck semantics, never generic skin.
+                raw_neck |= (cand_bisenet == 14) & ~cand_is_cloth
             target_neck = cv2.warpAffine(
                 raw_neck.astype(np.uint8), M, (w, h), flags=cv2.INTER_NEAREST
             ) > 0
+            anchor_floor = src_chin_y
+            neck_exclusions = hair_m | acc_m
+            if config.v13_3_15_foreground:
+                anchor_floor -= round(0.15 * src_fh)
+                neck_exclusions |= identity_layer.get("original_face_mask", False)
             neck_rgb, neck_alpha = supported_neckline(
-                src_rgb_to_use, warped_cand_rgb, visible_skin, src_chin_y,
+                src_rgb_to_use, warped_cand_rgb, visible_skin, anchor_floor,
                 target_neck, warped_garment_fabric_mask, warped_cand_matte,
-                hair_m | acc_m,
+                neck_exclusions,
                 valid_domain if valid_domain is not None else np.ones((h, w), dtype=bool),
             )
             if neck_alpha.any():
@@ -502,8 +511,8 @@ class UniformCompositor:
         if config.v13_3_15_foreground:
             from .foreground_stabilization import align_skin_overlap, compose_foreground
 
-            face_mask = identity_layer["original_face_mask"]
-            source_neck = identity_layer["original_neck_mask"]
+            face_mask = identity_layer.get("original_face_mask", authentic_head_neck_mask)
+            source_neck = identity_layer.get("original_neck_mask", authentic_head_neck_mask & ~face_mask)
             neck_rgb, visible_skin_alpha, overlap, transition, correction = align_skin_overlap(
                 src_rgb_bled, warped_cand_rgb, neck_rgb, neck_alpha, visible_skin_alpha,
                 face_mask, source_neck, src_fh,
@@ -550,7 +559,9 @@ class UniformCompositor:
 
         foreground_rgb = fg_rgb
         if config.v13_3_15_foreground:
-            fg_rgb, foreground_rgb, subject_alpha = compose_foreground(
+            # Retain the legacy flat RGB quantization. Reusable foreground must
+            # be independently assembled with no background contribution.
+            _, foreground_rgb, subject_alpha = compose_foreground(
                 ((lower_rgb, lower_alpha), (src_rgb_bled, visible_skin_alpha),
                  (src_rgb_bled, joint_alpha)), bg_canvas,
             )

@@ -24,7 +24,7 @@ def align_skin_overlap(source, target, fallback, underlay, source_alpha, face, n
     ).clip(0, 255).astype(np.uint8)
 
     # Fade source only into opaque target with locally observed correspondence.
-    width = max(2.0, scale * 0.035)
+    width = max(2.0, scale * 0.075)
     source_depth = cv2.distanceTransform((source_alpha > 0).astype(np.uint8), cv2.DIST_L2, 5)
     support_depth = cv2.distanceTransform((observed & (underlay == 255)).astype(np.uint8), cv2.DIST_L2, 5)
     amount = (1 - np.clip(source_depth / width, 0, 1)) * np.clip(support_depth / width, 0, 1)
