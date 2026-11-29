@@ -37,3 +37,8 @@ The independent v13_3_16_source_first switch defaults false and routes the resul
     .venv/Scripts/python.exe scripts/replay_v13_3_16_source_first.py outputs/production_acceptance/v13_3_15/3ae415e outputs/production_acceptance/v13_3_16/replay
 
 The subsequent bounded generation script uses one previously authorized archived job with original prompt and references and hard latent restoration. Keep all photographs, diagnostic arrays and run logs local. Do not promote either experimental output based on the neck alpha count. Check the enlarged source comparison and retain the existing quality gates.
+
+For the single source-latent generation and RGB comparison:
+
+    .venv/Scripts/python.exe scripts/replay_v13_3_16_source_latent.py --saved outputs/debug_phases --job qwen_uniform_65f1b367 --output outputs/production_acceptance/v13_3_16/source_latent
+    .venv/Scripts/python.exe scripts/compare_v13_3_16_source_latent.py outputs/production_acceptance/v13_3_16/bf40d8e outputs/production_acceptance/v13_3_16/source_latent
