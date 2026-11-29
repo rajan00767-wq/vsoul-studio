@@ -28,3 +28,12 @@ Replay from a clean committed pipeline checkout using the existing authorized sa
     .venv/Scripts/python.exe scripts/analyze_v13_3_15_foreground.py outputs/production_acceptance/v13_3_15/3ae415e
 
 The replay rejects changes to HEAD or its tracked pipeline files while it runs. Keep the RGB and parsing artifacts in the local workspace. The garment remains face-registered and the current target neck is used only with semantic and matte support. Do not promote until the enlarged crops and independent authorized regressions pass with the existing quality gates.
+
+## V13.3.16 source-first comparison
+
+The independent v13_3_16_source_first switch defaults false and routes the result to review. The original production and V13.3.15 paths remain available. The deterministic comparison uses the registered archived target plate and segmentation cache, validates input hashes and saves all full-frame and enlarged outputs.
+
+    $env:PYTHONPATH='.'
+    .venv/Scripts/python.exe scripts/replay_v13_3_16_source_first.py outputs/production_acceptance/v13_3_15/3ae415e outputs/production_acceptance/v13_3_16/replay
+
+The subsequent bounded generation script uses one previously authorized archived job with original prompt and references and hard latent restoration. Keep all photographs, diagnostic arrays and run logs local. Do not promote either experimental output based on the neck alpha count. Check the enlarged source comparison and retain the existing quality gates.
