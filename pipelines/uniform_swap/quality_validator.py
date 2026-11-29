@@ -49,6 +49,63 @@ def _candidate_foreground_mask(
     return None, "unavailable"
 
 
+
+def measure_bottom_geometry(cand_rgb, target_bg_arr, bg_tolerance, p_alpha=None, *, valid_domain=None):
+    """Measure the existing torso and gap gates within the sampled canvas."""
+    h, w = cand_rgb.shape[:2]
+    if valid_domain is None:
+        valid_domain = np.ones((h, w), dtype=bool)
+    else:
+        valid_domain = np.asarray(valid_domain, dtype=bool)
+        if valid_domain.shape != (h, w) or not valid_domain.any():
+            raise ValueError("valid_domain must match the image and include sampled pixels")
+        rows, cols = np.where(valid_domain)
+        extent = np.s_[rows.min():rows.max()+1, cols.min():cols.max()+1]
+        cand_rgb = cand_rgb[extent]
+        valid_domain = valid_domain[extent]
+        if p_alpha is not None:
+            p_alpha = p_alpha[extent]
+        h, w = valid_domain.shape
+    cand_dist_bg = np.max(np.abs(cand_rgb.astype(np.float32) - target_bg_arr), axis=2)
+    bottom = np.s_[int(h * .98):, int(w * .30):int(w * .70)]
+    sampled = valid_domain[bottom]
+    if not sampled.any():
+        raise ValueError("valid_domain must sample the bottom torso assessment strip")
+    cand_fg_rows = np.where(np.sum((cand_dist_bg > bg_tolerance) & valid_domain, axis=1) > 50)[0]
+    cand_bottom_y = int(cand_fg_rows[-1]) if len(cand_fg_rows) > 0 else 0
+
+    bottom_strip = cand_rgb[int(h * 0.98):, int(w * 0.30):int(w * 0.70)]
+    bottom_dist = np.max(np.abs(bottom_strip.astype(np.float32) - target_bg_arr), axis=2)
+    bottom_is_bg_frac = float(np.mean(bottom_dist[sampled] < bg_tolerance))
+
+    # When subject wears clothing matching background color (e.g. white checked fabric on white backdrop),
+    # verify against true person alpha mask to avoid false positive floating torso.
+    if p_alpha is not None:
+        p_strip = p_alpha[int(h * 0.98):, int(w * 0.30):int(w * 0.70)]
+        if np.mean(p_strip[sampled] > 30) > 0.70:
+            bottom_is_bg_frac = 0.0
+            cand_bottom_y = h
+        elif np.mean(p_strip[sampled] < 30) > 0.30:
+            bottom_is_bg_frac = float(np.mean(p_strip[sampled] < 30))
+            p_rows = np.where(np.sum((p_alpha > 30) & valid_domain, axis=1) > 50)[0]
+            cand_bottom_y = int(p_rows[-1]) if len(p_rows) > 0 else int(h * 0.90)
+
+    return cand_bottom_y, bottom_is_bg_frac, h
+
+
+def validate_sampled_bottom(candidate_rgb, background_rgb, person_alpha, valid_domain, *, bg_tolerance=30.0):
+    bottom, background, height = measure_bottom_geometry(
+        candidate_rgb, np.asarray(background_rgb, dtype=np.float32), bg_tolerance,
+        person_alpha, valid_domain=valid_domain)
+    gap = max(0, height - bottom)
+    return {
+        "floating_torso": {"status": "FAIL" if background > .30 or bottom < int(height * .95) else "PASS",
+                           "score": round(background, 2), "threshold": .30},
+        "bottom_foreground_gap": {"status": "FAIL" if gap > 30 else "PASS",
+                                  "score": gap, "threshold": 30},
+    }
+
+
 def _measure_button_fidelity(
     cand_rgb: np.ndarray,
     ref_cues: Dict[str, Any],

@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from benchmark_v13_3_13_accessory_presence import (
-    evidence, judgment, prior_inputs, region_features, scope, OUT as PRESENCE,
+    corroborated_judgment, evidence, footprint_on_samples, judgment, prior_inputs, region_features, scope, OUT as PRESENCE,
 )
 import benchmark_v13_3_13_localized_accessory as sam
 from finalize_v13_3_13_pa04 import OUT
@@ -40,9 +40,9 @@ def attachment_path(cache, plan, footprint, cue):
     return float(recovered.sum()/max(1,rim.sum()))
 
 
-def grouping(cache, plan, features):
+def grouping(cache, plan, features, *, valid=None):
     rgb=cache["source"][scope(plan)]
-    original=sam.classical(rgb,plan)
+    original=footprint_on_samples(rgb,plan,valid)
     count,labels,stats,_=cv2.connectedComponentsWithStats(original.astype(np.uint8),connectivity=8)
     pieces=np.zeros_like(original)
     supported=[]
@@ -69,7 +69,7 @@ def textile_continuity(cache, plan):
 
 def case_run(cache, prior, torch, predictor, path):
     raw_or={}
-    selections={name:np.zeros_like(prior) for name in ("P2","A","B","C")}
+    selections={name:np.zeros_like(prior) for name in ("P2","A","B","C","BC","BC_independent","BC_corroborated")}
     overhead={key:0. for key in ("localization_ms","presence_ms","attachment_ms","grouping_ms","textile_ms",
                                  "accepted_inference_ms")}
     t=time.perf_counter()
@@ -95,15 +95,27 @@ def case_run(cache, prior, torch, predictor, path):
         repeat=textile_continuity(cache,plan)
         c=judgment({**features,"garment_pattern_repeated":features["garment_pattern_repeated"] or repeat})
         overhead["textile_ms"]+=(time.perf_counter()-t)*1000
-        choices=dict(P2=initial,A=a,B=b,C=c)
+        combined = c if c[0] == "reject" and repeat else b
+        joint_features = {**features,
+            "seed_continuity": continuity if initial[0] != "accept" else features["seed_continuity"],
+            "garment_pattern_repeated": features["garment_pattern_repeated"] or repeat}
+        independent = judgment(joint_features, independent_garment=True)
+        corroborated = corroborated_judgment(joint_features)
+        choices=dict(P2=initial,A=a,B=b,C=c,BC=combined,
+                     BC_independent=independent,BC_corroborated=corroborated)
         if initial[0]=="accept":
             # Positive-only mechanisms A/B may add a proposal. Keep an already
             # admitted P2 prompt and mask selection exactly as before.
             choices.update(A=initial,B=initial)
+            if not repeat:
+                choices["BC"] = initial
         positions={}
         for mode,(verdict,reason) in choices.items():
             if verdict!="accept": continue
-            shape = pieces if mode=="B" and initial[0]!="accept" and pieces is not None else footprint
+            use_group = mode in ("B", "BC", "BC_independent", "BC_corroborated") and initial[0] != "accept" and pieces is not None
+            if mode in ("BC_independent", "BC_corroborated"):
+                use_group &= features["seed_continuity"] < .55 <= continuity
+            shape = pieces if use_group else footprint
             positive=sam.points(plan["core"]&shape&~sam.dilate(cue["skin"],2),5,max(2,min(shape.shape)//14))
             if not positive:
                 choices[mode]=("abstain","no anatomically safe positive")
@@ -138,9 +150,8 @@ def case_run(cache, prior, torch, predictor, path):
         masks_px={name:int(mask.sum()) for name,mask in selections.items()})
 
 
-def main():
-    target=OUT/"generalization"
-    target.mkdir(exist_ok=True)
+def main(target=OUT/"generalization"):
+    target.mkdir(parents=True,exist_ok=True)
     cases,_=prior_inputs()
     torch,predictor,model=sam.load_model("cuda")
     report={"model":model,"fixtures":{},"real_smoke":{}}

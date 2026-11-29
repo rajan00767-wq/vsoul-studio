@@ -46,21 +46,45 @@ def largest_component(mask):
     return labels == (1 + int(np.argmax(stats[1:, 4]))) if count > 1 else mask
 
 
-def region_features(cache, plan, cues):
+def footprint_on_samples(rgb, plan, valid=None):
+    """Fit GrabCut without synthetic rows or columns from a transformed ROI."""
+    if valid is None or valid.all():
+        return previous.classical(rgb, plan)
+    result = np.zeros_like(valid)
+    rows, cols = np.nonzero(valid)
+    if len(rows) == 0:
+        return result
+    sampled = np.s_[rows.min():rows.max()+1, cols.min():cols.max()+1]
+    local_valid = valid[sampled]
+    local = dict(plan)
+    for key in ("core", "support", "negatives", "forbid"):
+        local[key] = plan[key][sampled] & local_valid
+    local["forbid"] |= ~local_valid
+    result[sampled] = previous.classical(rgb[sampled], local) & local_valid
+    return result
+
+
+def region_features(cache, plan, cues, *, valid_domain=None):
     crop, seed = scope(plan), plan["core"]
     rgb = cache["source"][crop]
-    footprint = largest_component(previous.classical(rgb, plan) & ~cues["background"])
+    valid = np.ones_like(seed) if valid_domain is None else valid_domain[crop]
+    seed = seed & valid
+    seed_area = max(1, int(seed.sum()))
+    cues = {name: mask & valid for name, mask in cues.items()}
+    footprint = largest_component(footprint_on_samples(rgb, plan, valid) & ~cues["background"] & valid)
     area = max(1, np.count_nonzero(footprint))
     rim = footprint & ~(cv2.erode(footprint.astype(np.uint8), previous.KERNEL,
                                  borderType=cv2.BORDER_CONSTANT, borderValue=0) > 0)
-    ring = previous.dilate(footprint, 3) & ~footprint
+    ring = previous.dilate(footprint, 3) & ~footprint & valid
     local_lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
     cross, inside = [], []
-    for a, b, ma, mb in ((local_lab[1:], local_lab[:-1], footprint[1:], footprint[:-1]),
-                         (local_lab[:, 1:], local_lab[:, :-1], footprint[:, 1:], footprint[:, :-1])):
+    for a, b, ma, mb, sampled in (
+        (local_lab[1:], local_lab[:-1], footprint[1:], footprint[:-1], valid[1:] & valid[:-1]),
+        (local_lab[:, 1:], local_lab[:, :-1], footprint[:, 1:], footprint[:, :-1], valid[:, 1:] & valid[:, :-1]),
+    ):
         edge = np.linalg.norm(a-b, axis=2)
-        cross.extend(edge[ma ^ mb])
-        inside.extend(edge[ma & mb])
+        cross.extend(edge[(ma ^ mb) & sampled])
+        inside.extend(edge[ma & mb & sampled])
     typical = float(np.percentile(inside, 75)) if len(inside) else 0.
     # Relative to this object, a strong boundary is more than local texture.
     separation = float(np.mean(np.asarray(cross) > max(4., 1.5*typical))) if len(cross) else 0.
@@ -73,28 +97,30 @@ def region_features(cache, plan, cues):
                 and _repeats_on_garment(rgb, footprint, (0, 0), cloth_outside))
     vals = {
         "footprint_pixels": int(footprint.sum()),
-        "seed_continuity": float((footprint & seed).sum() / seed.sum()),
+        "seed_continuity": float((footprint & seed).sum() / seed_area),
         "hair_attachment_rim": float((rim & previous.dilate(cues["hair"], 3)).sum()/max(1,rim.sum())),
-        "skin_near_seed_fraction": float((seed & previous.dilate(cues["skin"], 4)).sum()/seed.sum()),
+        "skin_near_seed_fraction": float((seed & previous.dilate(cues["skin"], 4)).sum()/seed_area),
         "boundary_strength_fraction": separation,
         "shape_compactness": min(1., float(4*np.pi*area/max(1., perimeter)**2)),
         "silhouette_ring_fraction": float(silhouette.sum()/max(1,ring.sum())),
         "garment_ring_fraction": float((ring & cues["garment"]).sum()/max(1,ring.sum())),
         "garment_pattern_repeated": bool(repeated),
         "semantic_overlap": {name: float((mask & footprint).sum()/area) for name, mask in cues.items()},
-        "legacy_seed_overlap": float((seed & cache["legacy_accessory"][crop]).sum()/seed.sum()),
-        "H_seed_overlap": float((seed & cache["accessory"][crop]).sum()/seed.sum()),
+        "legacy_seed_overlap": float((seed & cache["legacy_accessory"][crop]).sum()/seed_area),
+        "H_seed_overlap": float((seed & cache["accessory"][crop]).sum()/seed_area),
     }
     return footprint, vals
 
 
-def judgment(f):
+def judgment(f, *, independent_garment=False):
     overlap = f["semantic_overlap"]
     if f["skin_near_seed_fraction"] >= .35 or overlap["skin"] >= .2:
         return "reject", "seed or footprint intersects independently identified facial/skin anatomy"
     if f["garment_pattern_repeated"]:
         return "reject", "footprint repeats a spatial pattern on adjacent garment"
-    if overlap["garment"] >= .65 and f["garment_ring_fraction"] >= .25 and f["silhouette_ring_fraction"] < .1:
+    semantic_continuation = (overlap["garment"] >= .65 and f["garment_ring_fraction"] >= .25
+                             and f["silhouette_ring_fraction"] < .1)
+    if semantic_continuation and not independent_garment:
         return "reject", "garment consensus crosses the footprint boundary with no exposed silhouette"
     if f["garment_ring_fraction"] >= .5 and f["boundary_strength_fraction"] < .45:
         return "reject", "continuous garment around footprint and weak independent boundary"
@@ -102,9 +128,15 @@ def judgment(f):
         return "abstain", "weak hair attachment or fragmented seed support"
     if f["boundary_strength_fraction"] < .32 or f["shape_compactness"] < .09:
         return "abstain", "no sufficiently independent closed object boundary"
-    if overlap["garment"] >= .65 and f["silhouette_ring_fraction"] < .1 and f["boundary_strength_fraction"] < .5:
+    if (not independent_garment and overlap["garment"] >= .65
+            and f["silhouette_ring_fraction"] < .1 and f["boundary_strength_fraction"] < .5):
         return "abstain", "garment overlap with insufficient independent separation"
     return "accept", "attached coherent seed with separate image boundary"
+
+
+def corroborated_judgment(features):
+    """Use RGB separation when the independently extracted source seed agrees."""
+    return judgment(features, independent_garment=features["legacy_seed_overlap"] > .5)
 
 
 def prior_inputs():
