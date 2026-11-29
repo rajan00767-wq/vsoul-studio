@@ -16,10 +16,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--weighted", action="store_true")
+    parser.add_argument("--preflight", action="store_true", help="Export regions without loading Qwen")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False if not args.worker else True)
-    if not args.worker:
+    if not args.worker and not args.preflight:
         command = [sys.executable, "-X", "faulthandler", __file__, str(args.output), "--worker"]
         if args.weighted:
             command.append("--weighted")
@@ -112,6 +113,9 @@ def main():
         "fully_protected_tokens": int((weights == 1).sum()), "weighted_tokens": int(((weights > 0) & (weights < 1)).sum()),
         "garment_conflicting_protected_pixels": int((hard & cloth).sum()),
     }, indent=2))
+
+    if args.preflight:
+        return
 
     from pipelines.qwen_edit_pipeline import qwen_service
     import torch
