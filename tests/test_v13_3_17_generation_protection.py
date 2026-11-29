@@ -41,3 +41,21 @@ def test_flow_trajectory_matches_scheduler_and_does_not_mutate_source():
             held = scheduler.scale_noise(source, scheduler.timesteps[step+1:step+2], protect.noise)
         torch.testing.assert_close(mixed, current * (1 - keep) + held * keep)
     torch.testing.assert_close(source, original)
+
+
+def test_verified_accessory_can_be_protected_but_does_not_override_cloth():
+    shape = (64, 64)
+    accessory = np.zeros(shape, bool)
+    accessory[8:52, 8:52] = True
+    uncertain = accessory.copy()
+    empty = np.zeros(shape, bool)
+    cloth = empty.copy()
+    cloth[24, 24] = True
+    hard, _, _, weights = semantic_regions(
+        empty, empty, empty, empty, cloth, uncertain, empty, False,
+        verified_accessory=accessory,
+    )
+    assert hard[40, 40]
+    assert weights[2, 2] == 1
+    assert not hard[24, 24]
+    assert weights[1, 1] == 0
