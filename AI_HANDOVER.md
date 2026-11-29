@@ -42,3 +42,5 @@ For the single source-latent generation and RGB comparison:
 
     .venv/Scripts/python.exe scripts/replay_v13_3_16_source_latent.py --saved outputs/debug_phases --job qwen_uniform_65f1b367 --output outputs/production_acceptance/v13_3_16/source_latent
     .venv/Scripts/python.exe scripts/compare_v13_3_16_source_latent.py outputs/production_acceptance/v13_3_16/bf40d8e outputs/production_acceptance/v13_3_16/source_latent
+
+The first source-latent attempt was interrupted without a decoded candidate. Its log records one completed denoising step. The generation and comparison commands above are separate from the successful cached compositor replay.
