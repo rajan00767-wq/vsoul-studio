@@ -1,0 +1,5 @@
+# V13.3.17 production readiness
+
+Production promotion remains blocked. The new path is accessible only through explicit experimental wrapper arguments and the dedicated archived replay. Existing production configuration and validators retain their defaults. The separate performance worktree was inspected read-only. No protected case was executed and no model downloads, training or extra production diffusion passes were introduced.
+
+B and C decoded all four steps on the bounded five-block path. Neither meets visual acceptance. B has jaw and hair stair-stepping. C reduces facial, hair and neck drift, but its raw output contains a translucent neck and collar artifact. The original earring and silhouette expectations still lack independent positive validation and were left active. The pilot audit exposed garment and accessory coverage misses, so this work establishes neither production readiness nor generalization. No additional Qwen candidate or corrective compositor pass was run beyond the reported experiments.
