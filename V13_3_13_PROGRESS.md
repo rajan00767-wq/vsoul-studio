@@ -154,3 +154,29 @@ bottom gates still fail on padding. All 58 focused tests passed.
 The evidence archive is V13_3_13_FINAL_QUALITY_EVIDENCE.zip. Configuration H
 remains experimental. Production flags, the raw PA_04 SAM mask, the
 Porter-Duff solver and the six frozen cases were preserved.
+
+## Transformation robustness and quality freeze
+
+The two failed end-to-end presence cases were isolated to parser garment
+consensus at the bow footprint and its outer ring. The selected experimental
+presence check restores mirror and translation detection while preserving the
+raw baseline SAM mask, both PA_13 bow regions, and zero PA_16 accessories.
+The combined B+C experiment recovers the split fixture and eliminates the
+checked-garment false positive. A broader garment-veto change admitted a
+PA_16 false positive and was rejected.
+
+The sampled-domain geometry check clears the two crop-shift padding defects
+and still rejects internal foreground gaps. Each of the ten photos was
+saved with historical and corrected gate results. The end-to-end runs
+still fail legacy object expectations. The strict halo gate and reduced
+translated bow area remain review failures. The final baseline photograph
+remains the offline reference. Production acceptance stays rejected.
+
+- [Presence root cause](V13_3_13_TRANSFORM_PRESENCE_ROOT_CAUSE_REPORT.md)
+- [Transformation results and RGB evidence](V13_3_13_TRANSFORM_ROBUSTNESS_REPORT.md)
+- [Sampled geometry checks](V13_3_13_VALID_DOMAIN_VALIDATOR_REPORT.md)
+- [Combined generalization](V13_3_13_COMBINED_GENERALIZATION_REPORT.md)
+
+The ten photographs, aligned parser comparisons, tests and validator
+evidence are in V13_3_13_TRANSFORMATION_ROBUSTNESS_EVIDENCE.zip. No
+production defaults changed and the six frozen cases remain unrun.

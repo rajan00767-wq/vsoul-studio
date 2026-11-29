@@ -1,4 +1,5 @@
 """Run the ten historical transform cases on the final offline H path."""
+import argparse
 import json
 from pathlib import Path
 import time
@@ -13,12 +14,14 @@ import run_v13_3_13_transformation_suite as suite
 import pipelines.uniform_swap.compositor as compositor
 from pipelines.uniform_swap.garment_registrar import garment_registrar
 from pipelines.uniform_swap.ontology_registry import SCHP_CLOTHING_CLASSES
-from benchmark_v13_3_13_accessory_presence import evidence, judgment, region_features, scope
+from benchmark_v13_3_13_accessory_presence import corroborated_judgment, evidence, judgment, region_features, scope
 from benchmark_v13_3_13_localized_accessory import load_model, proposals, points, dilate
 from finalize_v13_3_13_pa04 import OUT, finalize
 from stabilize_v13_3_13_p2 import PRESENCE, prior_inputs
 from diagnose_v13_3_13_quality_ceiling import read, save
 from pipelines.uniform_swap.experimental_hair_ownership import resolve_hair_ownership
+from pipelines.uniform_swap.quality_validator import validate_sampled_bottom
+from benchmark_v13_3_13_final_presence import grouping, textile_continuity
 
 CASES = [
     ("test_01_baseline", "baseline", {}),
@@ -37,7 +40,24 @@ def transform(value, kind, parameters, *, rgb=False):
     return suite.apply_transform(source,kind,parameters,zero)[0].astype(value.dtype)
 
 
-def p2_infer(cache, prior, torch, predictor):
+def reference_frame(array, kind, parameters, shape):
+    if kind == "baseline":
+        return array
+    if kind == "mirror":
+        return array[:, ::-1]
+    if kind == "scale_600x768":
+        return cv2.resize(array, shape[::-1], interpolation=cv2.INTER_NEAREST)
+    result = np.zeros(shape, dtype=array.dtype)
+    if kind == "trans_25x_20y":
+        dx, dy = parameters["dx"], parameters["dy"]
+        result[:-dy, :-dx] = array[dy:, dx:]
+    else:
+        shift = parameters["shift_up"]
+        result[shift:] = array[:-shift]
+    return result
+
+
+def p2_infer(cache, prior, torch, predictor, *, audit=None, valid=None):
     t=time.perf_counter()
     cv2.setRNGSeed(2026)
     plans=proposals(cache,prior)
@@ -45,12 +65,41 @@ def p2_infer(cache, prior, torch, predictor):
     presence=0.
     t=time.perf_counter()
     decided=[]
+    historical_regions = []
     for plan in plans:
-        cues=evidence(cache,plan)
-        footprint, diagnostics=region_features(cache,plan,cues)
-        status, reason=judgment(diagnostics)
-        pos=points(plan["core"]&footprint&~dilate(cues["skin"],2),5,max(2,min(footprint.shape)//14))
-        if status=="accept" and not pos:
+        cues = evidence(cache, plan)
+        footprint, diagnostics = region_features(cache, plan, cues)
+        historical_regions.append((cues, footprint, diagnostics))
+    for index, (plan, (cues, footprint, diagnostics)) in enumerate(zip(plans, historical_regions)):
+        historical = judgment(diagnostics)
+        shape = footprint
+        status, reason = historical
+        if audit is not None:
+            roi = scope(plan)
+            for key, mask in dict(seed=plan["core"], footprint=footprint, **cues).items():
+                full = np.zeros_like(prior)
+                full[roi] = mask & valid[roi]
+                audit[f"region_{index}_{key}"] = full
+            features = diagnostics.copy()
+            if not valid[roi].all():
+                cv2.setRNGSeed(2026)
+                shape, features = region_features(cache, plan, cues, valid_domain=valid)
+            continuity, pieces, components = grouping(cache, plan, features, valid=valid[roi])
+            repeat = textile_continuity(cache, plan)
+            features["garment_pattern_repeated"] |= repeat
+            if historical[0] != "accept":
+                features["seed_continuity"] = continuity
+                if (pieces is not None and diagnostics["seed_continuity"] < .55
+                        and continuity >= .55):
+                    shape = pieces
+            status, reason = corroborated_judgment(features)
+            audit[f"region_{index}_features"] = dict(historical=diagnostics, corrected=features,
+                historical_decision=historical, textile_repeat=repeat, grouped_support=components)
+            shape = shape & valid[roi]
+        pos=points(plan["core"]&shape&~dilate(cues["skin"],2),5,max(2,min(shape.shape)//14))
+        if status != "accept":
+            pos = []
+        elif not pos:
             status,reason="abstain","no anatomically safe positive"
         decided.append((plan,status,reason,pos))
     presence=(time.perf_counter()-t)*1000
@@ -60,7 +109,10 @@ def p2_infer(cache, prior, torch, predictor):
     with torch.inference_mode(),torch.autocast("cuda",dtype=torch.bfloat16):
         for plan,status,reason,pos in decided:
             region=scope(plan)
-            regions.append({"crop":plan["box"],"decision":status,"reason":reason,"positives":pos})
+            entry = {"crop":plan["box"],"decision":status,"reason":reason,"positives":pos}
+            if audit is not None:
+                entry.update(audit.pop(f"region_{len(regions)}_features"))
+            regions.append(entry)
             if status!="accept": continue
             predictor.set_image(np.ascontiguousarray(cache["source"][region]))
             masks,_,_=predictor.predict(point_coords=np.asarray(pos,np.float32),
@@ -115,6 +167,9 @@ def registered_cache(src, raw, valid, job, target):
        "head_neck":layer["authentic_head_neck_mask"]&valid,"face":layer["original_face_mask"]&valid,
        "schp":np.where(valid,schp,0),"bisenet":np.where(valid,bis,0),
        "matte":np.where(valid,parse["birefnet_alpha"],0).astype(np.uint8)}
+    for key in ("schp_hair_prob", "schp_clothing_prob"):
+        if parse.get(key) is not None:
+            inputs[key] = np.where(valid, parse[key], 0).astype(np.float32)
     return inputs,layer,{k:result.get(k) for k in ("registration_scale","registration_dx","registration_dy")}
 
 
@@ -124,8 +179,8 @@ def recovery(cache):
                                   mode="D",recover_accessory=True)
 
 
-def main():
-    target=OUT/"transformations"
+def main(*, robust=False, rerun_padded=False):
+    target=OUT/("transformation_robustness" if robust else "transformations")
     target.mkdir(parents=True,exist_ok=True)
     base=prior_inputs()[0]["PA_04"][0]
     source=base["source"]
@@ -137,18 +192,28 @@ def main():
     torch,predictor, model=load_model("cuda")
     report={"model":model,"unchanged_quality_validator":True,
             "baseline_accepted_accessory":int(base_owner.accessory.sum()),"cases":{}}
+    if rerun_padded:
+        report = json.loads((target/"metrics.json").read_text(encoding="utf-8"))
+        assert sum(len(rows) for rows in report["cases"].values()) == 10
     for suite_name,reextract in (("suite_a_geometry",False),("suite_b_end_to_end",True)):
-        report["cases"][suite_name]={}
+        if rerun_padded and not reextract:
+            continue
+        report["cases"].setdefault(suite_name, {})
         for case,kind,params in CASES:
+            if rerun_padded and kind not in ("trans_25x_20y", "crop_shift"):
+                continue
             path=target/suite_name/case
             path.mkdir(parents=True,exist_ok=True)
             transformed,valid=suite.apply_transform(source,kind,params,suite.BG_COLOR)
             expected,_=suite.apply_transform(baseline[0],kind,params,suite.BG_COLOR)
+            case_started = time.perf_counter()
+            audit = {} if robust else None
             if reextract:
                 cached,semantic,registration=registered_cache(transformed,transform(raw,kind,params,rgb=True),
                                                               valid,f"final_{case}",path)
+                register_ms = (time.perf_counter()-case_started)*1000
                 prior=recovery(cached)
-                proposal,latency=p2_infer(cached,prior.accessory,torch,predictor)
+                proposal,latency=p2_infer(cached,prior.accessory,torch,predictor,audit=audit,valid=valid)
                 proposal &= valid
             else:
                 image_keys={"source","source_rgb","garment_rgb"}
@@ -168,6 +233,8 @@ def main():
             # All transported/re-extracted source layers are empty on fill.
             assert np.all(img[~valid]==211)
             assert all(not alpha[~valid].any() for alpha in final[1:])
+            if robust and reextract and kind == "baseline":
+                assert np.array_equal(img, baseline[0]), "Suite B baseline photo diverged"
             a=(final[1]>0)|(final[2]>0)|(final[3]>0)
             expected_area=int(base_owner.accessory.sum())
             if reextract and kind=="scale_600x768": expected_area=int(expected_area*.75**2)
@@ -178,9 +245,31 @@ def main():
                  original_face_mask=cached["face"],authentic_head_neck_mask=cached["head_neck"],
                  valid_domain=valid,full_person_alpha=np.maximum.reduce(final[1:]),
                  expected_accessory_pixels=expected_area,cues={"ref_type":"vest","has_vest":True})
+            validation_started = time.perf_counter()
             result=validator.validate_candidate(candidate_image=img,source_image=transformed,
                          identity_layer=semantic,job_id=f"final_gate_{suite_name}_{case}",
                          background_rgb=suite.BG_COLOR,uniform_path=suite.UNIFORM_REF_PATH)
+            validation_ms = (time.perf_counter()-validation_started)*1000
+            if robust:
+                corrected = validate_sampled_bottom(img, suite.BG_COLOR, semantic["full_person_alpha"], valid)
+                corrected_defects = [key for key in result["defects"] if key not in corrected]
+                corrected_defects.extend(key for key, gate in corrected.items() if gate["status"] == "FAIL")
+                for key in ("schp", "bisenet", "hair", "schp_hair_prob", "schp_clothing_prob"):
+                    if key in cached:
+                        audit[key] = cached[key]
+                audit.update(valid=valid, recovered_prior=prior.accessory, sam=proposal, accessory=owner.accessory,
+                             forward_reference=transform(base_owner.accessory,kind,params))
+                np.savez_compressed(path/"reference_presence.npz", **{
+                    key:reference_frame(value.astype(np.uint8) if value.dtype == bool else value,
+                                        kind,params,source.shape[:2]) for key,value in audit.items()})
+                save("skin_alpha", final[2], directory=path)
+                save("effective_alpha", semantic["full_person_alpha"], directory=path)
+                save("raw_sam", proposal, directory=path)
+                overlay = img.copy()
+                reference = audit["forward_reference"]
+                overlay[reference & ~owner.accessory] = (244, 65, 65)
+                overlay[owner.accessory & ~reference] = (48, 205, 240)
+                save("accessory_comparison", overlay, directory=path)
             diff,stats=suite.compute_difference_map(img,expected,valid)
             for key,arr in {"source":transformed,"expected":expected,"composite":img,"valid":valid,
                             "accessory":owner.accessory,"hair":owner.hair,"face":cached["face"],
@@ -203,6 +292,43 @@ def main():
                 "biometric_similarity":result.get("similarity"),
                 "unmixed_edge_px":int(edge.sum()),
             }
+            entry = report["cases"][suite_name][case]
+            if robust:
+                valid_end = np.flatnonzero(valid.any(axis=1))[-1]
+                n, labels, counts, _ = cv2.connectedComponentsWithStats(owner.hair.astype(np.uint8), connectivity=8)
+                entry.update(corrected_bottom_checks=corrected, corrected_defects=corrected_defects,
+                             corrected_pass=not corrected_defects, last_valid_row=int(valid_end),
+                             last_valid_row_foreground_px=int(a[valid_end].sum()),
+                             hair_components=n-1, largest_hair_component_px=int(max(counts[1:,4], default=0)),
+                             legacy_accessory_px=int(cached["legacy_accessory"].sum()))
+                save("legacy_accessory", cached["legacy_accessory"], directory=path)
+                alpha = semantic["full_person_alpha"]
+                halo_fg = (alpha > 30).astype(np.uint8)
+                kernel = np.ones((5,5),np.uint8)
+                ring = cv2.dilate(halo_fg,kernel).astype(bool) & ~cv2.erode(halo_fg,kernel).astype(bool)
+                bright = ring & (img > 230).all(axis=2)
+                save("white_transition_rgb_mask", bright, directory=path)
+                entry.update(parsing_through_registration_ms=register_ms if reextract else None,
+                             historical_validation_ms=validation_ms,
+                             white_transition_pixels=int(bright.sum()),
+                             white_transition_alpha_le30=int((bright & (alpha<=30)).sum()),
+                             white_transition_invalid_px=int((bright & ~valid).sum()))
+                if reextract:
+                    objects = {}
+                    masks = {}
+                    rgb_match = np.abs(img.astype(np.int16)-transformed.astype(np.int16)).mean(axis=2) < 40
+                    for obj in semantic.get("individual_bows", []):
+                        obj_mask = obj["mask"].astype(bool)
+                        sampled = obj_mask & valid
+                        masks[obj["name"]] = obj_mask
+                        objects[obj["name"]] = dict(area=int(obj["area"]), mask_px=int(obj_mask.sum()),
+                            invalid_px=int((obj_mask & ~valid).sum()), accepted_overlap_px=int((obj_mask & owner.accessory).sum()),
+                            reference_overlap_px=int((obj_mask & audit["forward_reference"]).sum()),
+                            color_matched_px=int((obj_mask & rgb_match).sum()),
+                            valid_color_matched_px=int((sampled & rgb_match).sum()),
+                            median_alpha=float(np.median(semantic["full_person_alpha"][sampled])) if sampled.any() else None)
+                    np.savez_compressed(path/"legacy_objects.npz", **masks)
+                    entry["legacy_objects"] = objects
             print(suite_name,case,result["passed"],result["defects"],flush=True)
             # Persist each completed case even if a later test errors.
             (target/"metrics.json").write_text(json.dumps(report,indent=2,default=suite.json_default),encoding="utf-8")
@@ -210,4 +336,11 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--robust", action="store_true")
+    parser.add_argument("--rerun-padded", action="store_true",
+                        help="refresh only the two padded end-to-end cases in a complete robust run")
+    args = parser.parse_args()
+    if args.rerun_padded and not args.robust:
+        parser.error("--rerun-padded requires --robust")
+    main(robust=args.robust, rerun_padded=args.rerun_padded)
