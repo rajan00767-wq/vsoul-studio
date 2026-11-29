@@ -61,3 +61,15 @@ From the repository root, use an idle GPU and a new output directory:
 The runner watchdog is independent of the Qwen wrapper deadline. The profiler includes raw native decodes when available and keeps images and mask artifacts out of Git. Before another GPU experiment, review the B/C crops and launcher logs. Avoid further compositor reconstruction experiments without a new failure mechanism. Do not promote until the raw anatomy, garment replacement, and verified accessory outcomes are acceptable independently.
 
 Weighted C completed in 406 seconds and preserved the visible face better than B by the recorded source-coordinate RGB measure, but its raw decode had a translucent V-shaped neck and collar artifact. Both decoded trials are rejected. The archived A raw shows why neither RGB error nor neck continuity alone is enough. The trial design is exhausted for this round. Any follow-up should first address transition ownership and the 16-pixel grid using independent garment and accessory references. Keep the opt-in path blocked from delivery.
+
+## V13.3.18 conservative hybrid closeout
+
+D uses the opt-in conservative mask in the existing experimental generator. The archived D decode was made at 08d0688. E uses the same raw decode and native head restoration, with measured evidence at d28fd29. No production behavior is enabled by either entry point. Keep D and E rejected. Removing fractional neck protection avoided C's translucent neck, but a hard jaw step remained. The single source matte layer did not reconcile both hair silhouettes. No further latent-mask variant was submitted.
+
+From the repository root, replay into a fresh output directory:
+
+    $env:PYTHONPATH='.'
+    .venv/Scripts/python.exe -B scripts/run_v13_3_18_locked.py D outputs/production_acceptance/v13_3_18_new
+    .venv/Scripts/python.exe -B scripts/run_v13_3_18_locked.py E outputs/production_acceptance/v13_3_18_new
+
+The launcher uses the shared GPU lock in the read-only performance checkout. E runs existing parsers only and uses no diffusion. For future research, preserve the complete source silhouette and verify target neck and collar ownership in pixel space with independent annotations before another generation comparison.
