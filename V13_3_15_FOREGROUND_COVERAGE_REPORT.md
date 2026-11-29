@@ -1,0 +1,11 @@
+# V13.3.15 foreground coverage
+
+Layer ownership and physical opacity have separate outputs. The new foreground export performs Porter-Duff over with premultiplied accumulators and recovers straight RGB for reusable RGBA. It excludes the output background. The flattened photographer-facing result preserves the existing RGB quantization path outside targeted edits. A numerical test verifies translucent two-layer coverage and an opaque protected pixel.
+
+The source face and hair share RGB but their independent feathered semantic masks lose coverage at the join. The opt-in correction restores opacity only at overlap with an opaque source matte and supporting source semantics above the chin. It does not grow the hair silhouette. The exterior light hair fringe is a separate unresolved effect.
+
+In the first isolated replay, the enclosed low-alpha neck ROI had 226 left and 281 right pixels. Those pixels were all backed by opaque source matte, most by registered target matte, none by the selected neck, garment or hair masks, and none by invalid affine area. The causal intervention was to remove rectangular clipping of explicit target-neck support. Unclassified residuals are retained as unresolved. Image-border-connected gaps are measured separately from enclosed low-alpha pixels and are not filled using a global subject mask.
+
+All 574 held-for-review source cloth pixels retain opaque source support. Only 35 overlap any target fabric alpha and 41 overlap opaque registered target matte. These counts indicate missing replacement coverage. Source cloth here denotes dual-parser evidence, with no independent manual garment boundary. Until that boundary and the exact cloth blocks are verified, garment leakage remains unmeasured.
+
+The verified replay found 19 left and 3 right enclosed low-alpha pixels in the neck ROI after relaxing the face-box clipping, down from 226 and 281 in the first isolated trial. This only counts enclosed pixels with alpha below 35. It does not represent all blue RGB or judge openings connected to background. The trial selected 1,093 opaque internal source contact pixels. Relative to the V13.3.14 output, 560 pixels in the full face mask changed, all within two pixels of the boundary under the 5x5 interior definition. The protected face interior stayed pixel-identical.

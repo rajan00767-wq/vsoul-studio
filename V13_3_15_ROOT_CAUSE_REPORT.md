@@ -1,0 +1,7 @@
+# V13.3.15 root cause
+
+The production replay is the archived source and generated candidate. The V13.3.14 early metrics in the parent replay folder report 877 source cloth pixels withheld and 13,257 changed RGB pixels. That implementation withheld all corroborated cloth present in the source joint layer. The later supported run at checkpoint 322c880 requires target alpha of at least 225 before removal. It withheld 303, retained 574 for review, and changed 12,683 RGB pixels. The original early replay did not record a Git hash and a commit cannot be assigned to its exact working copy. The new replay checks its Git revision before and after, includes flags per arm, and hashes the archived inputs, intermediates, segmentation arrays, composites and quality reports.
+
+Two independent defects were demonstrated. Target-neck support was clipped at face-box rows, cutting off usable lateral neck pixels even though the affine region was valid. The foreground export also carried the background flattened into its RGB channels despite carrying partial subject alpha, allowing double background blending if reused. Neither correction establishes natural neck integration or validates the collar.
+
+The revision-verified run is 3ae415e985f57de1f17b87be5a8f0d9d997f399a. Its V13.3.14 control reproduced the guarded 12,683-pixel difference. Its unmodified production arm differed from the archived composite by zero pixels.

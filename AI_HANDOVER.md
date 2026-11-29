@@ -16,3 +16,15 @@ The replay reuses the existing generated candidate and runs local source/target 
 The saved replay clears the central gap but fails overall. Before rerunning anything, review the visible join, lateral holes, collar registration and source earring evidence. Thin tails, matching pattern generalization and negative safety remain open and must not be hid by aggregate results. Keep the custom-model work suspended. Release remains blocked pending independent evidence.
 
 The pending UI cleanup and Redis reporting fix are separate existing changes. Do not include them in the V13.3.14 image-quality checkpoint.
+
+## V13.3.15 foreground and neck replay
+
+The programmatic switch is v13_3_15_foreground=True and defaults to false. Trusted metadata accepts only literal true. This experiment builds on the V13.3.14 ownership checks and leaves the separate V13.3.14 flag and its output available for a control. Roll back by disabling the new switch. No production defaults, protected cases or performance worktree files were changed.
+
+Replay from a clean committed pipeline checkout using the existing authorized saved job:
+
+    $env:PYTHONPATH='.'
+    .venv/Scripts/python.exe scripts/replay_v13_3_15_foreground.py --saved outputs/debug_phases --job qwen_uniform_65f1b367 --output outputs/production_acceptance/v13_3_15/3ae415e
+    .venv/Scripts/python.exe scripts/analyze_v13_3_15_foreground.py outputs/production_acceptance/v13_3_15/3ae415e
+
+The replay rejects changes to HEAD or its tracked pipeline files while it runs. Keep the RGB and parsing artifacts in the local workspace. The garment remains face-registered and the current target neck is used only with semantic and matte support. Do not promote until the enlarged crops and independent authorized regressions pass with the existing quality gates.
