@@ -1211,6 +1211,8 @@ class QualityValidator:
             )
             unwanted_acc_cand &= ~src_blue_or_vibrant
 
+        if identity_layer is not None and "accessory_validation_debug" in identity_layer:
+            identity_layer["accessory_validation_debug"]["unwanted_accessory_candidates"] = unwanted_acc_cand
         unwanted_acc_px = int(np.sum(unwanted_acc_cand))
 
         if unwanted_acc_px > 2000:

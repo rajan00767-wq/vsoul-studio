@@ -79,6 +79,9 @@ def analyze(root):
         overlay = source.copy()
         outline(overlay, read(file, root) > 0, (255, 0, 225))
         Image.fromarray(overlay).save(root / f"{name}_overlay.png")
+    bow_overlay = read("final_composite").copy()
+    outline(bow_overlay, read("unwanted_accessory_candidates") > 0, (255, 0, 225))
+    Image.fromarray(bow_overlay).save(root / "validator_bow_candidate_overlay.png")
     images = [Image.fromarray(source), Image.fromarray(read("generated_candidate", root)),
               Image.open(root/"before/final_composite.png"), Image.open(root/"after/final_composite.png"),
               Image.open(trial/"final_composite.png")]
