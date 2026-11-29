@@ -1,0 +1,7 @@
+# V13.3.18 production readiness
+
+Production defaults, quality gates and frozen fixtures remain unchanged. The performance worktree was read-only. Its handover reports a 209-second GPU-VAE-enabled run and a cross-process reservation lock. The conservative experiment used the shared lock and existing bounded streaming and CPU VAE. That performance comparison is contextual and does not establish a speedup in this checkout. No model download, training, merge or production diffusion change was made.
+
+Close this particular hybrid mask approach. The single D generation and one deterministic E restoration failed. A tighter binary mask can avoid fractional neck ghosting but cannot enforce a continuous jaw across the VAE and target collar. Post-hoc native restoration can improve source hair colour without reconciling the two silhouettes.
+
+For a separate evaluation, use garment-only editing with an explicit pixel-space ownership constraint around the original head and independently reviewed collar contours that specify where generated skin may appear. Compare the untouched source boundary and the edited garment directly across authorized positive and negative cases before any production integration. The VAE probe and the rejected E outline provide reasons to avoid another change to latent weights on this portrait. The next evaluation needs verified accessory coverage and independent garment references.
