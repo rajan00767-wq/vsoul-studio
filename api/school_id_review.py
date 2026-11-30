@@ -29,6 +29,8 @@ def approve_reviewed_job(store, job_id, *, checklist, reviewed_sha256, operator_
     job = store.get_job(job_id)
     if not job or job.get("status") != "needs_review":
         raise ValueError("Expected a review-required job")
+    if str(job.get("school_id_delivery_eligible", "")).lower() in {"false", "0"}:
+        raise ValueError("This diagnostic is blocked from school-ID delivery")
     path = Path(job["diagnostic_path"])
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != reviewed_sha256:
         raise ValueError("The candidate differs from the reviewed photograph")

@@ -110,11 +110,16 @@ def review_live_fashn(person, garment, background, job_id, *, destination, schoo
     candidate = evidence / ("school_id.png" if school_id_profile is not None else "passport.png")
     if not candidate.is_file():
         candidate = evidence / "master.png"
+    if not candidate.is_file() and result.get("delivery_eligible") is False:
+        candidate = evidence / "raw.png"
     destination.mkdir(parents=True, exist_ok=True)
     diagnostic = destination / f"{job_id}_fashn_live_review.png"
     with diagnostic.open("xb") as stream:
         stream.write(candidate.read_bytes())
-    return diagnostic, result["framing"]
+    framing = result["framing"]
+    if "delivery_eligible" in result:
+        framing["delivery_eligible"] = result["delivery_eligible"]
+    return diagnostic, framing
 
 
 async def complete_live_job(job_id, job, store, *, destination):
@@ -132,4 +137,5 @@ async def complete_live_job(job_id, job, store, *, destination):
         diagnostic_path=diagnostic.as_posix(), output_path="", result_url="",
         original_filename=job.get("original_filename") or metadata.get("download_name") or "person.png",
         defects=framing.get("reasons", []) or ["photographic_quality_unqualified"],
+        **({"school_id_delivery_eligible": framing["delivery_eligible"]} if "delivery_eligible" in framing else {}),
     )
