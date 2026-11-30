@@ -1,6 +1,7 @@
 """Uniform upload contract shared by the API and isolated integration check."""
 
 import json
+import os
 import time
 import uuid
 from dataclasses import asdict
@@ -29,6 +30,8 @@ async def uniform_swap(
     school_id_profile: Optional[str] = Form(None),
     request: Request = None,
 ):
+    if os.getenv("VSOUL_LIVE_ONLY") == "1" and engine != "fashn_live_review":
+        raise HTTPException(403, "This server only accepts live FASHN review")
     school = None
     if school_id_profile is not None:
         if engine != "fashn_live_review":
@@ -86,3 +89,25 @@ async def uniform_swap(
         "message": "Images uploaded, processing queued",
         "poll_url": f"{base}/api/job/{job_id}",
     }
+
+
+async def uniform_batch(
+    request: Request,
+    person_files: list[UploadFile] = File(...),
+    uniform_file: UploadFile = File(...),
+    bg_color: str = Form("white"),
+    school_id_profile: Optional[str] = Form(None),
+):
+    if not 1 <= len(person_files) <= 20:
+        raise HTTPException(400, "Supply 1 to 20 student photos")
+    if any(not (f.content_type or "").startswith("image/") for f in [*person_files, uniform_file]):
+        raise HTTPException(400, "All batch files must be images")
+    jobs = []
+    for person in person_files:
+        await uniform_file.seek(0)
+        jobs.append(await uniform_swap(
+            person, uniform_file, bg_color, "fashn_live_review", "quality",
+            width=None, height=None, strategy=None, latent_lock=None, rgb_restoration=None,
+            school_id_profile=school_id_profile, request=request,
+        ))
+    return {"jobs": jobs, "batch_size": len(jobs)}

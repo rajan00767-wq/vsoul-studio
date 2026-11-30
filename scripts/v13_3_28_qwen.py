@@ -16,7 +16,7 @@ from v13_3_25_batch import face_provider
 from v13_3_28_scope import DEST, enter, require_gpu_available
 
 SOURCE = base.ACCEPT / "v13_3_27/authorized_pose_input.png"
-MODEL = DEST / "qwen_package"
+MODEL = base.ACCEPT / "v13_3_28/qwen_package"
 CONFIG = base.ROOT / "config/qwen_image_edit_2511_transformer.json"
 LORA = MODEL / "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"
 LORA_EIGHT = MODEL / "loras/Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors"
@@ -33,6 +33,20 @@ IDENTITY_PROMPT = (
     "facial proportions, natural skin texture, expression, age, hairstyle, clothing and accessories. Do not "
     "beautify, smooth, reshape or symmetrize the face. Maintain natural neck and shoulder anatomy. "
     "Preserve the original background and lighting as closely as possible."
+)
+SUNLIGHT_PROMPT = (
+    "Correct only the harsh sunlight and uneven facial illumination to produce natural, soft studio lighting "
+    "suitable for a school ID card photograph. Preserve the original facial features, skin tone, expression, "
+    "hairstyle, eyes, clothing and accessories. Do not beautify, whiten, smooth or reshape the face. "
+    "Preserve natural facial texture, the exact camera pose, framing, and the original background."
+)
+BLUE_PROMPT = (
+    "Edit Picture 1 only. Correct the garment in Picture 1 using Picture 3 as the exact school-uniform "
+    "reference: replace the remaining old checked shoulder fabric, match the navy collar and button placket, "
+    "and continue the light blue plaid naturally across the shoulders. Use Picture 2 as the reference for "
+    "the same student, both original blue hair bows, both braid ties, braids, expression, and neck. "
+    "Preserve those details, the original pose, natural skin texture, and crop. Do not beautify the face or "
+    "change the background. Return one photograph, with no panels or borders."
 )
 LOADER_CONFIGS = {
     "processor": {"added_tokens.json", "merges.txt", "preprocessor_config.json", "special_tokens_map.json",
@@ -95,15 +109,35 @@ def run(only_smoke=False, experiment="A"):
 
     start = perf_counter()
     prefix = "qwen_pose" if experiment == "A" else f"qwen_pose_{experiment.lower()}"
-    if not only_smoke and (DEST / f"{prefix}_claim.json").exists():
-        raise RuntimeError(f"Pose experiment {experiment} already entered generation")
+    source_path = SOURCE
+    comparison_path = SOURCE
+    extra_images = ()
+    source_hash = "4768b9be49f4d97cf96813cdb938946c93296a19f26dd67e5a46a4e12c6193ec"
     prompt = PROMPT if experiment == "A" else IDENTITY_PROMPT
+    if experiment == "lighting":
+        prefix = "qwen_lighting"
+        prompt = SUNLIGHT_PROMPT
+        source_path = DEST / "authorized_sunlight.png"
+        comparison_path = source_path
+        source_hash = "8e073cda2a4693b64cea57786f57e91b439b772ac1632622052ce22ac7f78be6"
+    elif experiment == "blue_uniform":
+        prefix = "qwen_blue_uniform"
+        prompt = BLUE_PROMPT
+        cohort = "v13_3_25/pilot-e9c53862cae6c1bb"
+        source_path = base.ACCEPT / cohort / "raw.png"
+        source_hash = "9563f8eaac07c8e46f312ad1dc39f36b8b18e59ef1acfcdf12ebb39c843f8d3e"
+        comparison_path = checked_file(base.ACCEPT, f"{cohort}/original.png",
+                                       "baf06873ab16e7ff681391f0a48c22e9640e9089909a35f9ab719020bae15ddd")
+        garment = checked_file(base.ACCEPT, f"{cohort}/uniform_reference.png",
+                               "f15d4a4b48da2b67c14c9e54bfe7098601e2e244bdd0d9cad39901cbced783e9")
+        extra_images = (comparison_path, garment)
+    if not only_smoke and (DEST / f"{prefix}_claim.json").exists():
+        raise RuntimeError(f"Experiment {experiment} already entered generation")
     lora, steps = (LORA_EIGHT, 8) if experiment == "C" else (LORA, 4)
     model_count, config_count = validate_artifacts()
     if experiment == "C":
         checked_file(MODEL, lora.relative_to(MODEL).as_posix(), LORA_EIGHT_SHA256)
-    checked_file(base.ACCEPT, "v13_3_27/authorized_pose_input.png",
-                 "4768b9be49f4d97cf96813cdb938946c93296a19f26dd67e5a46a4e12c6193ec")
+    checked_file(base.ACCEPT, source_path.relative_to(base.ACCEPT).as_posix(), source_hash)
     torch, _, dlls = base.gpu_runtime()
     import transformers.utils.import_utils as transformer_imports
     transformer_imports.is_kernels_available = lambda *args, **kwargs: False
@@ -176,11 +210,16 @@ def run(only_smoke=False, experiment="A"):
             return
         gc.collect()
         torch.cuda.empty_cache()
-        with Image.open(SOURCE) as im:
+        with Image.open(source_path) as im:
             image = im.convert("RGB")
         image.save(DEST / f"{prefix}_original.png")
         size = tuple(max(64, 16 * round(v * 512 / max(image.size) / 16)) for v in image.size)
         reference = image.resize(size, Image.Resampling.LANCZOS)
+        conditioning = [reference]
+        for path in extra_images:
+            with Image.open(path) as extra:
+                size_extra = tuple(max(64, 16 * round(v * 384 / max(extra.size) / 16)) for v in extra.size)
+                conditioning.append(extra.convert("RGB").resize(size_extra, Image.Resampling.LANCZOS))
 
         def encode():
             model = timed("encoder_load", Qwen2_5_VLForConditionalGeneration.from_pretrained,
@@ -192,7 +231,7 @@ def run(only_smoke=False, experiment="A"):
             encoder = QwenImageEditPlusPipeline(tokenizer=tokenizer, text_encoder=model, transformer=None,
                                                vae=None, scheduler=None, processor=processor)
             with torch.inference_mode():
-                emb, mask = encoder.encode_prompt(image=[reference], prompt=prompt,
+                emb, mask = encoder.encode_prompt(image=conditioning, prompt=prompt,
                                                   device=next(model.parameters()).device,
                                                   max_sequence_length=256)
             return emb.cpu(), mask.cpu() if mask is not None else None
@@ -220,13 +259,16 @@ def run(only_smoke=False, experiment="A"):
         timed("adapter_load", pipe.load_lora_weights, str(lora.parent), weight_name=lora.name,
               adapter_name="lightning", **local)
         with (DEST / f"{prefix}_claim.json").open("x", encoding="utf-8") as claim:
-            json.dump({"pid": os.getpid(), "seed": 42, "steps": steps, "operation": "pose_only",
+            operation = {"lighting": "lighting_only", "blue_uniform": "garment_only"}.get(experiment, "pose_only")
+            json.dump({"pid": os.getpid(), "seed": 42, "steps": steps, "operation": operation,
                        "experiment": experiment, "prompt": prompt, "adapter": lora.name,
-                       "true_cfg_scale": 1.0, "size": size, "source_size": image.size}, claim, indent=2)
+                       "true_cfg_scale": 1.0, "size": size, "source_size": image.size,
+                       "reference_count": len(conditioning)}, claim, indent=2)
         if mask is None:
             mask = torch.ones(embeddings.shape[:2], dtype=torch.bool)
         with torch.inference_mode():
-            latents = timed("denoise", pipe, image=reference, prompt_embeds=embeddings.to("cuda"),
+            latents = timed("denoise", pipe, image=conditioning if extra_images else reference,
+                            prompt_embeds=embeddings.to("cuda"),
                             prompt_embeds_mask=mask.to("cuda"), num_inference_steps=steps, true_cfg_scale=1.0,
                             width=size[0], height=size[1], generator=torch.Generator("cpu").manual_seed(42),
                             output_type="latent").images
@@ -238,7 +280,7 @@ def run(only_smoke=False, experiment="A"):
         corrected.save(out)
         provider = face_provider()
         from v13_3_23_minimal import describe
-        original, result = map(read_bgr, (SOURCE, out))
+        original, result = map(read_bgr, (comparison_path, out))
         source_face, output_face = provider.inspect(original), provider.inspect(result)
         base.write_json(DEST / f"{prefix}_result.json", {
             "pid": os.getpid(), "status": "review_required", "seconds": timings,
@@ -260,7 +302,7 @@ def run(only_smoke=False, experiment="A"):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("mode", choices=("preflight", "smoke", "pose"))
-    cli.add_argument("--experiment", choices=("A", "B", "C"), default="A")
+    cli.add_argument("--experiment", choices=("A", "B", "C", "lighting", "blue_uniform"), default="A")
     args = cli.parse_args()
     if args.mode == "preflight":
         print(validate_artifacts())

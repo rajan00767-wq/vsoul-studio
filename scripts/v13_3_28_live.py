@@ -15,7 +15,7 @@ from v13_3_25_batch import face_provider
 from v13_3_28_scope import enter, DEST, require_gpu_available
 
 
-def live(person, garment, output, background, school=None):
+def live(person, garment, output, background, school=None, resident=None):
     from PIL import Image
     import numpy as np
     from v13_3_24_matte import LocalMatte
@@ -33,14 +33,21 @@ def live(person, garment, output, background, school=None):
         if min(src.size + ref.size) < 64:
             raise ValueError("Inputs must be at least 64 pixels on each side")
         source, reference = src.convert("RGB"), ref.convert("RGB")
-    torch, _, dlls = base.gpu_runtime()
-    sys.path.insert(0, str(base.FORK / "src"))
+    if resident is None or "runtime" not in resident:
+        runtime = base.gpu_runtime()
+        sys.path.insert(0, str(base.FORK / "src"))
+        if resident is not None:
+            resident["runtime"] = runtime
+    else:
+        runtime = resident["runtime"]
+    torch, _, dlls = runtime
     from fashn_vton import TryOnPipeline
     import pynvml
 
     pynvml.nvmlInit()
     gpu = pynvml.nvmlDeviceGetHandleByIndex(0)
-    require_gpu_available(pynvml, gpu)
+    if resident is None or "pipeline" not in resident:
+        require_gpu_available(pynvml, gpu)
     peak, stop = [0], Event()
 
     def monitor():
@@ -61,7 +68,13 @@ def live(person, garment, output, background, school=None):
     watcher = Thread(target=monitor, daemon=True)
     watcher.start()
     try:
-        pipeline = timed("load", TryOnPipeline, weights_dir=str(base.WEIGHT_ROOT), device="cuda", reviewed=reviewed)
+        if resident is not None and "pipeline" in resident:
+            pipeline = resident["pipeline"]
+            timed("tryon_to_cuda", pipeline.tryon_model.to, "cuda")
+        else:
+            pipeline = timed("load", TryOnPipeline, weights_dir=str(base.WEIGHT_ROOT), device="cuda", reviewed=reviewed)
+            if resident is not None:
+                resident["pipeline"] = pipeline
         detector, denoiser = pipeline.pose_model, pipeline._sample
         sessions = detector.pose_estimation
         if any(s.get_providers()[0] != "CUDAExecutionProvider" for s in (sessions.session_det, sessions.session_pose)):
@@ -70,19 +83,33 @@ def live(person, garment, output, background, school=None):
         pipeline._sample = lambda *a, **k: timed("denoise", denoiser, *a, **k)
         with (output / "generation_claim.json").open("x", encoding="utf-8") as receipt:
             json.dump({"pid": os.getpid(), "seed": 42, "steps": 30, "cached": False}, receipt)
-        raw = timed("tryon", pipeline, source, reference, category="tops", garment_photo_type="flat-lay",
-                    segmentation_free=True, seed=42, num_timesteps=30, guidance_scale=1.5).images[0]
+        try:
+            raw = timed("tryon", pipeline, source, reference, category="tops", garment_photo_type="flat-lay",
+                        segmentation_free=True, seed=42, num_timesteps=30, guidance_scale=1.5).images[0]
+        finally:
+            pipeline.pose_model, pipeline._sample = detector, denoiser
         raw.save(output / "raw.png")
         source.save(output / "source.png")
         reference.save(output / "reference.png")
+        if resident is not None:
+            timed("tryon_to_cpu", pipeline.tryon_model.to, "cpu")
         del pipeline, detector, denoiser, sessions
         gc.collect()
         torch.cuda.empty_cache()
         manifest = json.loads((base.EVIDENCE / "birefnet_admission.json").read_bytes())["artifacts"]
-        matte_model = timed("matte_load", LocalMatte, base.EVIDENCE / "birefnet_package",
-                            {n: Artifact(**v) for n, v in manifest.items()}, "cuda")
+        if resident is not None and "matte" in resident:
+            matte_model = resident["matte"]
+            timed("matte_to_cuda", matte_model.model.to, "cuda")
+        else:
+            matte_model = timed("matte_load", LocalMatte, base.EVIDENCE / "birefnet_package",
+                                {n: Artifact(**v) for n, v in manifest.items()}, "cuda")
+            if resident is not None:
+                resident["matte"] = matte_model
         rgb = np.asarray(raw)
         alpha = timed("matte", matte_model, rgb)
+        if resident is not None:
+            timed("matte_to_cpu", matte_model.model.to, "cpu")
+            torch.cuda.empty_cache()
         alpha16 = np.rint(alpha * 65535).astype(np.uint16)
         Image.fromarray(alpha16).save(output / "foreground_alpha.png")
         foreground, _ = decontaminate(rgb, alpha16)
@@ -122,12 +149,36 @@ def live(person, garment, output, background, school=None):
         stop.set()
         watcher.join()
         pynvml.nvmlShutdown()
-        dlls.close()
+        if resident is None:
+            dlls.close()
+
+
+def serve_resident():
+    from school_id_profile import SchoolIDProfile
+
+    resident = {}
+    try:
+        for line in sys.stdin:
+            request = json.loads(line)
+            output = Path(request["output"]).resolve()
+            if output.parent != DEST / "jobs":
+                raise ValueError("Invalid resident output directory")
+            try:
+                school = SchoolIDProfile(**request["school"]) if request["school"] is not None else None
+                live(Path(request["person"]), Path(request["garment"]), output, request["background"],
+                     school, resident)
+            except Exception as exc:
+                # Retire a possibly damaged CUDA context without resubmitting a generated job.
+                base.write_json(output.parent / f"{output.name}.failure.json", {"error": str(exc)})
+                raise
+    finally:
+        if "runtime" in resident:
+            resident["runtime"][2].close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("probe", "live"))
+    parser.add_argument("mode", choices=("probe", "live", "resident"))
     parser.add_argument("--person", type=Path)
     parser.add_argument("--garment", type=Path)
     parser.add_argument("--output", type=Path)
@@ -136,6 +187,10 @@ def main():
     args = parser.parse_args()
     if args.mode == "probe":
         enter(probe_only=True)
+        return
+    if args.mode == "resident":
+        enter()
+        serve_resident()
         return
     if not all(p is not None and p.is_file() for p in (args.person, args.garment)) or args.output is None:
         parser.error("Two existing image files and an output directory are required")

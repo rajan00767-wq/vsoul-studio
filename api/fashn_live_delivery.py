@@ -7,9 +7,59 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
+from threading import RLock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCOPE = ROOT / "outputs/production_acceptance/v13_3_28"
+_resident = None
+_resident_lock = RLock()
+
+
+def close_resident():
+    global _resident
+    with _resident_lock:
+        process, _resident = _resident, None
+        if process is not None:
+            try:
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def _dispatch_resident(host, scope, evidence, payload):
+    global _resident
+    with _resident_lock:
+        if _resident is None or _resident.poll() is not None:
+            close_resident()
+            with (scope / "resident_worker.log").open("ab") as log:
+                _resident = subprocess.Popen(
+                    [str(host), "-B", str(ROOT / "scripts/v13_3_28_live.py"), "resident"],
+                    cwd=ROOT, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+        try:
+            _resident.stdin.write(json.dumps(payload).encode("utf-8") + b"\n")
+            _resident.stdin.flush()
+            deadline = time.monotonic() + 900
+            while time.monotonic() < deadline:
+                try:
+                    return json.loads((evidence / "live_result.json").read_bytes())
+                except (FileNotFoundError, json.JSONDecodeError):
+                    if _resident.poll() is not None:
+                        error = evidence.with_suffix(".failure.json")
+                        detail = json.loads(error.read_bytes())["error"] if error.exists() else "host exited"
+                        raise RuntimeError(f"Resident FASHN failed: {detail}")
+                time.sleep(.2)
+            raise TimeoutError("Resident FASHN job timed out")
+        except Exception:
+            close_resident()
+            raise
 
 
 def review_live_fashn(person, garment, background, job_id, *, destination, school_id_profile=None):
@@ -29,26 +79,30 @@ def review_live_fashn(person, garment, background, job_id, *, destination, schoo
         background = "#" + "".join(f"{v:02x}" for v in channels)
     elif not re.fullmatch(r"(?i:white|blue|green|grey|transparent|#[0-9a-f]{6})", background):
         raise ValueError("Invalid background")
-    school_runtime = os.getenv("VSOUL_SCHOOL_ID_RUNTIME") == "1"
-    scope = SCOPE.with_name("v13_3_29") if school_runtime else SCOPE
-    host = scope / ("host/vsoul_v1329_python.exe" if school_runtime else "host/vsoul_v1328_python.exe")
+    version = {"1": "29", "30": "30"}.get(os.getenv("VSOUL_SCHOOL_ID_RUNTIME"), "28")
+    scope = SCOPE.with_name(f"v13_3_{version}")
+    host = scope / f"host/vsoul_v13{version}_python.exe"
     evidence = scope / "jobs" / job_id
     if not host.is_file() or not (scope / "wfp_probe_events.json").is_file() or not (
         scope / "wfp_temporary_state.json").is_file():
         raise RuntimeError("Live FASHN requires an active isolated WFP scope")
     if evidence.exists():
         raise RuntimeError("Live job directory already exists")
-    console = scope / f"{job_id}_worker.log"
-    with console.open("xb") as log:
-        command = [str(host), "-B", str(ROOT / "scripts/v13_3_28_live.py"), "live", "--person", str(person),
-                   "--garment", str(garment), "--output", str(evidence), "--background", background]
-        if school_id_profile is not None:
-            command.extend(("--school-id-profile", json.dumps(school_id_profile)))
-        process = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=900,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if process.returncode:
-        raise RuntimeError(f"Live FASHN exited with code {process.returncode}. See {console.name}.")
-    result = json.loads((evidence / "live_result.json").read_bytes())
+    if os.getenv("VSOUL_FASHN_RESIDENT") == "1":
+        result = _dispatch_resident(host, scope, evidence, {"person": str(person), "garment": str(garment),
+                                    "output": str(evidence), "background": background, "school": school_id_profile})
+    else:
+        console = scope / f"{job_id}_worker.log"
+        with console.open("xb") as log:
+            command = [str(host), "-B", str(ROOT / "scripts/v13_3_28_live.py"), "live", "--person", str(person),
+                       "--garment", str(garment), "--output", str(evidence), "--background", background]
+            if school_id_profile is not None:
+                command.extend(("--school-id-profile", json.dumps(school_id_profile)))
+            process = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=900,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if process.returncode:
+            raise RuntimeError(f"Live FASHN exited with code {process.returncode}. See {console.name}.")
+        result = json.loads((evidence / "live_result.json").read_bytes())
     claim = json.loads((evidence / "generation_claim.json").read_bytes())
     if (result["cached"] is not False or claim["cached"] is not False or result["pid"] != claim["pid"]
             or hashlib.sha256((evidence / "raw.png").read_bytes()).hexdigest() != result["raw"]["sha256"]):
