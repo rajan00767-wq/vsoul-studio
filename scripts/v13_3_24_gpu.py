@@ -393,9 +393,18 @@ def matte_exports():
     receipt = EVIDENCE / "fresh_fashn_metrics.json"
     if not fresh.is_file() or not receipt.is_file():
         raise RuntimeError("Matte export requires the fresh admitted FASHN photograph")
-    if not (EVIDENCE / "wfp_generation_events.json").is_file():
+    wfp_path = EVIDENCE / "wfp_generation_events.json"
+    if not wfp_path.is_file() or not (EVIDENCE / "wfp_temporary_state.json").is_file():
         raise RuntimeError("Collect the generation process's WFP evidence before matte export")
     metrics = json.loads(receipt.read_bytes())
+    events = json.loads(wfp_path.read_bytes())
+    if not isinstance(events, list):
+        events = [events]
+    if not any(e["event_id"] == 5157 and int(e["process_id"]) == metrics["process_id"]
+               and e["application"].lower().endswith("\\vsoul_v1324_python.exe")
+               and e["destination"] == PROBE_TARGET[0] and str(e["port"]) == str(PROBE_TARGET[1])
+               for e in events):
+        raise RuntimeError("Generation WFP record does not match the fresh photograph's process")
     checked_file(EVIDENCE, fresh.name, metrics["output_sha256"])
     from commercial_model_admission import admit
     from v13_3_24_matte import ARTIFACTS, LocalMatte, export_white
@@ -412,11 +421,17 @@ def matte_exports():
     os.environ.update(offline_environment())
     torch, _, dll_directory = gpu_runtime()
     try:
+        torch.cuda.reset_peak_memory_stats()
+        started = perf_counter()
         matting = LocalMatte(local, trials, torch.device("cuda"))
         cpu_face = ACCEPT / "v13_3_23"
         faces = json.loads((cpu_face / "face_admission_manifest.json").read_bytes())["artifacts"]
         provider = FaceProvider(cpu_face / "provisioned", {k: Artifact(**v) for k, v in faces.items()})
         output = export_white(SOURCE, fresh, EVIDENCE, provider, matting)
+        torch.cuda.synchronize()
+        output.update(elapsed_seconds=perf_counter() - started,
+                      cuda_peak_allocated_mib=torch.cuda.max_memory_allocated() / 2**20,
+                      cuda_peak_reserved_mib=torch.cuda.max_memory_reserved() / 2**20)
         write_json(EVIDENCE / "passport_metrics.json", output)
     finally:
         dll_directory.close()
@@ -439,7 +454,13 @@ def main():
     elif mode == "generate":
         generate()
     else:
-        sys.addaudithook(audit_guard)
+        from v13_3_24_matte import metadata_only_access
+
+        def matte_audit(event, args):
+            if not metadata_only_access(event, args, SITE):
+                audit_guard(event, args)
+
+        sys.addaudithook(matte_audit)
         matte_exports()
 
 

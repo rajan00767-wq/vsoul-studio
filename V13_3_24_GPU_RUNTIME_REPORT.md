@@ -8,7 +8,11 @@ The existing Windows ORT 1.28.0 provider failed with error 126 when limited to t
 
 This is local development on an installed Windows runtime. PyTorch and ONNX Runtime carry permissive project terms, NVIDIA libraries use proprietary terms that allow local development under their agreements, and the Microsoft runtime is consumed from the installed host. The evidence ZIP contains source, notices and fingerprints. Windows or NVIDIA binary redistribution has separate obligations and remains outside this experiment. [CUDA 12.8 terms](https://docs.nvidia.com/cuda/archive/12.8.1/eula/index.html) [cuDNN terms](https://docs.nvidia.com/cudnn/reference/eula/) [Microsoft Visual C++ runtime and redistribution](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
 
-## Exact Windows blocker and operator steps
+## Windows execution evidence and operator steps
+
+The operator completed elevated Setup and CollectProbe. Probe PID 25428 returned Winsock 10013 and WFP 5157 record 4604768. The effective outbound block applied only to the dedicated executable and was verified again before background removal. After exactly one fresh run, CollectRun returned 5157 record 4604871 for generation PID 9256. The matching records, prior audit state and inference receipts are in the evidence ZIP.
+
+The operator completed Cleanup. The restored-state receipt records both original audit flags as disabled. A subsequent Windows firewall query found no matching rule. The commands below document the procedure used for this completed run.
 
 The administrator role check returned false. `auditpol.exe /get '/subcategory:Filtering Platform Connection'` returned `0x00000005 Access is denied`. Running the WFP setup script with tool escalation still returned `Run this action in an elevated PowerShell window`. No firewall profile, rule or audit setting was changed on this attempt.
 
