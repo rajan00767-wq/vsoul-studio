@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from v13_3_25_pose import camera_facing_route, estimate_pose
+from v13_3_25_pose import PoseEstimate, apply_inplane_correction, camera_facing_route, correction_route, estimate_pose
 
 # Authored synthetic noncoplanar points. They do not represent calibrated human anatomy.
 XYZ = np.array([[-31, -23, -3], [31, -23, -3], [0, 0, -20], [-25, 20, -2],
@@ -41,3 +41,17 @@ def test_abstention_and_frontality_routing():
     assert camera_facing_route(result, independently_calibrated=True, **controls) == "skip"
     controls["angle_uncertainty_deg"] = [1, 6, 1]
     assert camera_facing_route(result, independently_calibrated=True, **controls) == "review_required"
+
+
+def test_correction_routes_and_expanded_rotation():
+    options = dict(calibrated=True, uncertainty=[.2, .2, .2], frontal_limits=[3, 3, 2],
+                   maximum_rmse=1, moderate_limits=[18, 18])
+    assert correction_route(PoseEstimate(0, 0, 0, .2, 8), **options) == "skip"
+    lean = PoseEstimate(0, 0, 4, .2, 8)
+    assert correction_route(lean, eye_roll=4, shoulder_tilt=3, **options) == "rotate_expanded"
+    assert correction_route(lean, eye_roll=4, shoulder_tilt=-3, **options) == "review_required"
+    assert correction_route(PoseEstimate(8, 0, 0, .2, 8), **options) == "pose_only_candidate"
+    assert correction_route(PoseEstimate(25, 0, 0, .2, 8), **options) == "review_required"
+    rgb = np.zeros((100, 100, 3), dtype=np.uint8)
+    assert apply_inplane_correction(rgb, "pose_only_candidate") is rgb
+    assert apply_inplane_correction(rgb, "rotate_expanded", eye_roll=4, shoulder_tilt=3).shape[0] > 100
