@@ -1,0 +1,5 @@
+# V13.3.23 Minimal pipeline
+
+The isolated CLI executes the admitted CPU face provider and calibration harness. A separate portrait postprocessing contract composes admitted try-on and matte adapters with source geometry, small corroborated roll correction, face-detection abstention, normalized matte checks, solid background compositing and physical-size export. The default 35 × 45 mm export is 413 × 531 pixels with 300 DPI metadata. The contract checks foreground coverage at detected landmarks and foreground connectivity to the face. It fails for invalid or out-of-frame crops. It preserves source tone and does not add a lighting or synthesis pass.
+
+The geometry/export and admission checks passed on fixtures. The FASHN adapter is held at the isolated GPU/network gate. BiRefNet HR Matting's existing registry eligibility applies to its weight. The local custom model/config code, timm/Transformers load path and exact runtime need independent admission before wiring the matte adapter. The photographic end-to-end route has therefore not run. Quality and crop results remain review-required until measured on photographs.

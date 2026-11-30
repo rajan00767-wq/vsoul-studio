@@ -1,0 +1,7 @@
+# V13.3.23 YuNet and SFace implementation
+
+Provisioned the official OpenCV YuNet March 2023 and SFace December 2021 ONNX artifacts. Both file digests matched OpenCV Zoo's published SHA-256 values. The diagnostic admission manifest also pins their MIT and Apache-2.0 notice files. SFace was downloaded from OpenCV's official mirror after the original transfer timed out. [YuNet artifact](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) [SFace artifact](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) [OpenCV's SFace mirror](https://huggingface.co/opencv/face_recognition_sface)
+
+The CPU provider returns count, detection confidence, bounding box, and five source-resolution landmarks. It rejects multiple detections before alignment and abstains for missing, small, poorly supported or off-image observations. SFace aligns the face and computes a cosine diagnostic with explicit missing scores. The isolated CLI imports no VSoul pipeline package and emits no embeddings.
+
+The authorized portrait produced a detection confidence of 0.9248. Archived F0 produced 0.9466. The blank frame yielded zero detections and a side-by-side duplicate control yielded two and abstained. The original-to-archived edit SFace cosine was 0.958875. Two local enlarged crops show the five detected landmarks. This single authorized genuine pair cannot qualify identity acceptance.

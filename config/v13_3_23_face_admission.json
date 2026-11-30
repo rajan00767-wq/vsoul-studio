@@ -1,0 +1,23 @@
+{
+  "scope": "isolated CPU diagnostics",
+  "artifacts": {
+    "yunet": {
+      "path": "face_detection_yunet_2023mar.onnx",
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "status": "approved",
+      "license_id": "MIT",
+      "license_url": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet#license",
+      "notice_path": "face_detection_yunet.LICENSE.txt",
+      "notice_sha256": "c83b8120c50ccbd4c4f96edf53141bdd566ebb8f8e9227e415326aa1b1aba958"
+    },
+    "sface": {
+      "path": "face_recognition_sface_2021dec.onnx",
+      "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+      "status": "approved",
+      "license_id": "Apache-2.0",
+      "license_url": "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface#license",
+      "notice_path": "face_recognition_sface.LICENSE.txt",
+      "notice_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    }
+  }
+}
