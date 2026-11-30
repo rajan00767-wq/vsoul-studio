@@ -19,11 +19,20 @@ SOURCE = base.ACCEPT / "v13_3_27/authorized_pose_input.png"
 MODEL = DEST / "qwen_package"
 CONFIG = base.ROOT / "config/qwen_image_edit_2511_transformer.json"
 LORA = MODEL / "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"
+LORA_EIGHT = MODEL / "loras/Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors"
+LORA_EIGHT_SHA256 = "a9e81a58a78f260f67b337a6f615e8fa4cd3bc79847c77b7d61a581b789b1ba8"
 GGUF = MODEL / "qwen-image-edit-2511-Q4_K_M.gguf"
 PROMPT = (
     "Adjust only the head and natural neck orientation to face the camera. Keep the same person, neutral "
     "expression, mouth, natural skin tone and texture, hairstyle, clothes, shoulders, lighting and background. "
     "Preserve the original portrait composition and every visible accessory."
+)
+IDENTITY_PROMPT = (
+    "Correct only the head orientation toward a natural front-facing studio portrait. Preserve the original "
+    "person's recognizable facial geometry, eye shape, eye color, eyebrow shape, nose structure, lips, jawline, "
+    "facial proportions, natural skin texture, expression, age, hairstyle, clothing and accessories. Do not "
+    "beautify, smooth, reshape or symmetrize the face. Maintain natural neck and shoulder anatomy. "
+    "Preserve the original background and lighting as closely as possible."
 )
 LOADER_CONFIGS = {
     "processor": {"added_tokens.json", "merges.txt", "preprocessor_config.json", "special_tokens_map.json",
@@ -80,11 +89,19 @@ def validate_artifacts():
     return len(expected), len(files) + 1
 
 
-def run(only_smoke=False):
+def run(only_smoke=False, experiment="A"):
     from PIL import Image
     from v13_3_23_minimal import read_bgr
 
+    start = perf_counter()
+    prefix = "qwen_pose" if experiment == "A" else f"qwen_pose_{experiment.lower()}"
+    if not only_smoke and (DEST / f"{prefix}_claim.json").exists():
+        raise RuntimeError(f"Pose experiment {experiment} already entered generation")
+    prompt = PROMPT if experiment == "A" else IDENTITY_PROMPT
+    lora, steps = (LORA_EIGHT, 8) if experiment == "C" else (LORA, 4)
     model_count, config_count = validate_artifacts()
+    if experiment == "C":
+        checked_file(MODEL, lora.relative_to(MODEL).as_posix(), LORA_EIGHT_SHA256)
     checked_file(base.ACCEPT, "v13_3_27/authorized_pose_input.png",
                  "4768b9be49f4d97cf96813cdb938946c93296a19f26dd67e5a46a4e12c6193ec")
     torch, _, dlls = base.gpu_runtime()
@@ -149,7 +166,8 @@ def run(only_smoke=False):
             return list(output.shape)
 
         smoke_shape = timed("gguf_cuda_smoke", smoke)
-        base.write_json(DEST / "qwen_gpu_smoke.json", {
+        smoke_path = "qwen_gpu_smoke.json" if only_smoke else f"{prefix}_smoke.json"
+        base.write_json(DEST / smoke_path, {
             "pid": os.getpid(), "shape": smoke_shape, "model_files_verified": model_count,
             "config_files_verified": config_count, "elapsed_seconds": timings["gguf_cuda_smoke"],
             "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
@@ -160,12 +178,12 @@ def run(only_smoke=False):
         torch.cuda.empty_cache()
         with Image.open(SOURCE) as im:
             image = im.convert("RGB")
-        image.save(DEST / "qwen_pose_original.png")
+        image.save(DEST / f"{prefix}_original.png")
         size = tuple(max(64, 16 * round(v * 512 / max(image.size) / 16)) for v in image.size)
         reference = image.resize(size, Image.Resampling.LANCZOS)
 
         def encode():
-            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+            model = timed("encoder_load", Qwen2_5_VLForConditionalGeneration.from_pretrained,
                 str(MODEL / "text_encoder"), dtype=torch.bfloat16, device_map="auto",
                 max_memory={0: "5500MiB", "cpu": "14GiB"}, low_cpu_mem_usage=True,
                 attn_implementation="sdpa", **local)
@@ -174,7 +192,7 @@ def run(only_smoke=False):
             encoder = QwenImageEditPlusPipeline(tokenizer=tokenizer, text_encoder=model, transformer=None,
                                                vae=None, scheduler=None, processor=processor)
             with torch.inference_mode():
-                emb, mask = encoder.encode_prompt(image=[reference], prompt=PROMPT,
+                emb, mask = encoder.encode_prompt(image=[reference], prompt=prompt,
                                                   device=next(model.parameters()).device,
                                                   max_sequence_length=256)
             return emb.cpu(), mask.cpu() if mask is not None else None
@@ -185,7 +203,8 @@ def run(only_smoke=False):
         transformer = timed("transformer_load", load_transformer)
         transformer.forward = types.MethodType(_chunked_transformer_forward, transformer)
         transformer._qwen_experimental_blocks = 10
-        vae = AutoencoderKLQwenImage.from_pretrained(str(MODEL / "vae"), torch_dtype=torch.float32, **local).to("cpu")
+        vae = timed("vae_load", AutoencoderKLQwenImage.from_pretrained,
+                    str(MODEL / "vae"), torch_dtype=torch.float32, **local).to("cpu")
         scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(str(MODEL / "scheduler"), **local)
         pipe = QwenImageEditPlusPipeline(tokenizer=tokenizer, processor=processor, text_encoder=None,
                                          transformer=transformer, vae=vae, scheduler=scheduler)
@@ -198,33 +217,37 @@ def run(only_smoke=False):
                          for x in values)
 
         pipe.prepare_latents = types.MethodType(cuda_latents, pipe)
-        pipe.load_lora_weights(str(LORA.parent), weight_name=LORA.name, adapter_name="lightning", **local)
-        with (DEST / "qwen_pose_claim.json").open("x", encoding="utf-8") as claim:
-            json.dump({"pid": os.getpid(), "seed": 42, "steps": 4, "operation": "pose_only"}, claim)
+        timed("adapter_load", pipe.load_lora_weights, str(lora.parent), weight_name=lora.name,
+              adapter_name="lightning", **local)
+        with (DEST / f"{prefix}_claim.json").open("x", encoding="utf-8") as claim:
+            json.dump({"pid": os.getpid(), "seed": 42, "steps": steps, "operation": "pose_only",
+                       "experiment": experiment, "prompt": prompt, "adapter": lora.name,
+                       "true_cfg_scale": 1.0, "size": size, "source_size": image.size}, claim, indent=2)
         if mask is None:
             mask = torch.ones(embeddings.shape[:2], dtype=torch.bool)
         with torch.inference_mode():
-            latents = timed("four_step_denoise", pipe, image=reference, prompt_embeds=embeddings.to("cuda"),
-                            prompt_embeds_mask=mask.to("cuda"), num_inference_steps=4, true_cfg_scale=1.0,
+            latents = timed("denoise", pipe, image=reference, prompt_embeds=embeddings.to("cuda"),
+                            prompt_embeds_mask=mask.to("cuda"), num_inference_steps=steps, true_cfg_scale=1.0,
                             width=size[0], height=size[1], generator=torch.Generator("cpu").manual_seed(42),
                             output_type="latent").images
         del prepare, pipe, transformer
         gc.collect()
         torch.cuda.empty_cache()
         corrected = timed("decode", _decode_cpu_latents, vae, latents, size[1], size[0])
-        out = DEST / "qwen_pose_corrected.png"
+        out = DEST / f"{prefix}_corrected.png"
         corrected.save(out)
         provider = face_provider()
         from v13_3_23_minimal import describe
         original, result = map(read_bgr, (SOURCE, out))
         source_face, output_face = provider.inspect(original), provider.inspect(result)
-        base.write_json(DEST / "qwen_pose_result.json", {
+        base.write_json(DEST / f"{prefix}_result.json", {
             "pid": os.getpid(), "status": "review_required", "seconds": timings,
             "source": describe(source_face, original), "corrected": describe(output_face, result),
             "sface_diagnostic": provider.similarity(source_face, output_face),
             "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
             "torch_peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
             "sampled_device_peak_mib": peak[0] / 2**20,
+            "total_seconds": perf_counter() - start,
             "restricted_modules": sorted(set(sys.modules) & {"insightface", "fashn_human_parser", "pipelines"}),
         })
     finally:
@@ -237,9 +260,10 @@ def run(only_smoke=False):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("mode", choices=("preflight", "smoke", "pose"))
+    cli.add_argument("--experiment", choices=("A", "B", "C"), default="A")
     args = cli.parse_args()
     if args.mode == "preflight":
         print(validate_artifacts())
     else:
         enter()
-        run(only_smoke=args.mode == "smoke")
+        run(only_smoke=args.mode == "smoke", experiment=args.experiment)
