@@ -9,7 +9,7 @@ import sys
 import v13_3_24_gpu as base
 from v13_3_24_matte import metadata_only_access
 
-VERSION = {"1": "29", "30": "30", "32": "32", "33": "33", "34": "34"}.get(os.getenv("VSOUL_SCHOOL_ID_RUNTIME"), "28")
+VERSION = {"1": "29", "30": "30", "32": "32", "33": "33", "34": "34", "35": "35"}.get(os.getenv("VSOUL_SCHOOL_ID_RUNTIME"), "28")
 DEST = base.ACCEPT / f"v13_3_{VERSION}"
 HOST = DEST / f"host/vsoul_v13{VERSION}_python.exe"
 RULE = f"VSoul-V13-3-{VERSION}-Isolated-Host-Outbound"

@@ -9,6 +9,18 @@ PROTECTED_CHECKS = ("identity", "neck", "shoulders", "hair_accessories")
 GARMENT_CHECKS = ("collar", "placket", "fitting", "pattern", "badge_tie", "source_clothing")
 
 
+def badge_free_review(findings):
+    """Use explicit full-image findings. Matte or face measures cannot certify logos."""
+    if findings.get("visible_garment_markings") == "present":
+        return "GARMENT_FIT_FAILED"
+    if findings.get("badge_area_texture") == "distorted":
+        return "GARMENT_FIT_FAILED"
+    if (findings.get("visible_garment_markings") != "absent"
+            or findings.get("badge_area_texture") not in {"continuous", "outside_source_frame"}):
+        return "FINAL_REVIEW_REQUIRED"
+    return "BADGE_FREE_CHECK_PASSED"
+
+
 def source_decision(face_reason, reviewed_checks):
     if face_reason or any(reviewed_checks.get(name) == "fail" for name in SOURCE_CHECKS):
         return "SOURCE_REJECTED"
