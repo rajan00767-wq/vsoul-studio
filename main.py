@@ -229,6 +229,27 @@ async def _execute_queued_job(job_id: str, job: dict):
             bg_color = metadata.get("bg_color") or "4,126,246"
             generation_mode = str(metadata.get("generation_mode") or metadata.get("profile") or "quality")
 
+            if metadata.get("engine") == "fashn_cached_review":
+                from api.fashn_cached_delivery import review_cached_fashn
+
+                diagnostic, framing = await loop.run_in_executor(
+                    None, lambda: review_cached_fashn(
+                        person_path, uniform_path, str(bg_color), job_id,
+                        cache=Path("outputs/production_acceptance/v13_3_25"),
+                        destination=Path("outputs/debug_phases"),
+                    ),
+                )
+                if (_js.get_job(job_id) or {}).get("status") == "cancelled":
+                    return
+                _js.update_job(
+                    job_id, status="needs_review", stage="needs_review", progress=100,
+                    message="Cached FASHN candidate requires photographic review",
+                    diagnostic_path=f"outputs/debug_phases/{diagnostic.name}",
+                    output_path="", result_url="", original_filename=orig_name,
+                    defects=framing.get("reasons", []) or ["photographic_quality_unqualified"],
+                )
+                return
+
             # qwen_vl_image_edit_uniform_swap pipeline execution
             from pipelines.uniform_swap import UniformSwapConfig, uniform_swap_orchestrator
 
