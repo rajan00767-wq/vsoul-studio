@@ -1,0 +1,245 @@
+"""Local pose-only diagnostic using the shared Qwen inference implementation."""
+
+import argparse
+import gc
+import hashlib
+import json
+import os
+import sys
+from threading import Event, Thread
+from time import perf_counter
+import types
+
+import v13_3_24_gpu as base
+from commercial_model_admission import checked_file
+from v13_3_25_batch import face_provider
+from v13_3_28_scope import DEST, enter, require_gpu_available
+
+SOURCE = base.ACCEPT / "v13_3_27/authorized_pose_input.png"
+MODEL = DEST / "qwen_package"
+CONFIG = base.ROOT / "config/qwen_image_edit_2511_transformer.json"
+LORA = MODEL / "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"
+GGUF = MODEL / "qwen-image-edit-2511-Q4_K_M.gguf"
+PROMPT = (
+    "Adjust only the head and natural neck orientation to face the camera. Keep the same person, neutral "
+    "expression, mouth, natural skin tone and texture, hairstyle, clothes, shoulders, lighting and background. "
+    "Preserve the original portrait composition and every visible accessory."
+)
+LOADER_CONFIGS = {
+    "processor": {"added_tokens.json", "merges.txt", "preprocessor_config.json", "special_tokens_map.json",
+                  "tokenizer_config.json", "tokenizer.json", "video_preprocessor_config.json", "vocab.json"},
+    "scheduler": {"scheduler_config.json"},
+    "text_encoder": {"config.json", "generation_config.json", "model.safetensors.index.json"},
+    "tokenizer": {"added_tokens.json", "chat_template.jinja", "merges.txt", "special_tokens_map.json",
+                  "tokenizer_config.json", "vocab.json"},
+    "vae": {"config.json"},
+}
+
+
+def validate_artifacts():
+    prior = json.loads((base.ACCEPT / "v13_3_27/qwen_narrow_runtime_review.json").read_bytes())
+    expected = {}
+    for path, item in prior["artifacts"].items():
+        if path.startswith("models/qwen_image_edit/"):
+            relative = path.removeprefix("models/qwen_image_edit/")
+        elif path.startswith("models/loras/"):
+            relative = path.removeprefix("models/")
+        else:
+            raise ValueError("Unexpected Qwen artifact provenance")
+        expected[MODEL / relative] = item["sha256"]
+    loader_weights = {GGUF, LORA, MODEL / "vae/diffusion_pytorch_model.safetensors", *(
+        MODEL / f"text_encoder/model-{i:05d}-of-00004.safetensors" for i in range(1, 5)
+    )}
+    if set(expected) != loader_weights:
+        raise RuntimeError("Unexpected model artifact set")
+    for path, digest in expected.items():
+        checked_file(base.ROOT, path.relative_to(base.ROOT).as_posix(), digest)
+    metadata = json.loads((base.ACCEPT / "v13_3_25/qwen_publisher_tree.json").read_bytes())
+    published = {row["path"]: row for row in metadata if row["type"] == "file"}
+    files = {p for folder in LOADER_CONFIGS for p in (MODEL / folder).iterdir() if p not in expected}
+    required = {MODEL / folder / name for folder, names in LOADER_CONFIGS.items() for name in names}
+    if files != required:
+        raise ValueError(f"Qwen loader configuration mismatch: {sorted(str(p) for p in files ^ required)}")
+    for path in sorted(required | {CONFIG}):
+        relative = "transformer/config.json" if path == CONFIG else path.relative_to(MODEL).as_posix()
+        row = published.get(relative)
+        if row is None:
+            raise ValueError(f"Unreviewed Qwen loader file: {relative}")
+        data = path.read_bytes()
+        if path == CONFIG:
+            official = (base.ROOT / "models/models--Qwen--Qwen-Image-Edit-2511/snapshots"
+                        / "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9" / relative).read_bytes()
+            matches = (hashlib.sha1(f"blob {len(official)}\0".encode() + official).hexdigest() == row["oid"]
+                       and json.loads(data) == json.loads(official))
+        elif "lfs" in row:
+            matches = hashlib.sha256(data).hexdigest() == row["lfs"]["oid"]
+        else:
+            matches = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() == row["oid"]
+        if not matches:
+            raise ValueError(f"Qwen configuration failed publisher match: {relative}")
+    return len(expected), len(files) + 1
+
+
+def run(only_smoke=False):
+    from PIL import Image
+    from v13_3_23_minimal import read_bgr
+
+    model_count, config_count = validate_artifacts()
+    checked_file(base.ACCEPT, "v13_3_27/authorized_pose_input.png",
+                 "4768b9be49f4d97cf96813cdb938946c93296a19f26dd67e5a46a4e12c6193ec")
+    torch, _, dlls = base.gpu_runtime()
+    import transformers.utils.import_utils as transformer_imports
+    transformer_imports.is_kernels_available = lambda *args, **kwargs: False
+    from transformers import AutoTokenizer, AutoProcessor, Qwen2_5_VLForConditionalGeneration
+    import diffusers.utils.import_utils as diffusion_imports
+    diffusion_imports._bitsandbytes_available = False
+    transformer_imports._bitsandbytes_available = False
+    from diffusers import (
+        AutoencoderKLQwenImage, FlowMatchEulerDiscreteScheduler, GGUFQuantizationConfig,
+        QwenImageEditPlusPipeline, QwenImageTransformer2DModel,
+    )
+    from qwen_inference_core import _chunked_transformer_forward, _cpu_encode_vae_image, _decode_cpu_latents
+    import pynvml
+
+    pynvml.nvmlInit()
+    gpu = pynvml.nvmlDeviceGetHandleByIndex(0)
+    if only_smoke:
+        if pynvml.nvmlDeviceGetMemoryInfo(gpu).free < 1024 * 2**20:
+            raise RuntimeError("The single-layer Qwen smoke test requires 1024 MiB of free VRAM")
+    else:
+        require_gpu_available(pynvml, gpu)
+    peak, stop = [0], Event()
+
+    def sample():
+        while not stop.is_set():
+            peak[0] = max(peak[0], pynvml.nvmlDeviceGetMemoryInfo(gpu).used)
+            stop.wait(.15)
+
+    timings = {}
+
+    def timed(name, fn, *args, **kwargs):
+        start = perf_counter()
+        result = fn(*args, **kwargs)
+        torch.cuda.synchronize()
+        timings[name] = perf_counter() - start
+        print(f"{name}: {timings[name]:.2f} s", flush=True)
+        return result
+
+    def load_transformer():
+        return QwenImageTransformer2DModel.from_single_file(
+            str(GGUF), config=str(CONFIG), local_files_only=True,
+            quantization_config=GGUFQuantizationConfig(compute_dtype=torch.bfloat16), torch_dtype=torch.bfloat16)
+
+    torch.cuda.reset_peak_memory_stats()
+    watcher = Thread(target=sample, daemon=True)
+    watcher.start()
+    local = {"local_files_only": True}
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(str(MODEL / "tokenizer"), **local)
+        processor = AutoProcessor.from_pretrained(str(MODEL / "processor"), **local)
+
+        def smoke():
+            transformer = load_transformer()
+            projection = transformer.img_in.to("cuda")
+            with torch.inference_mode():
+                output = projection(torch.zeros((1, 1, 64), device="cuda", dtype=torch.bfloat16))
+            if output.shape[-1] != 3072 or not torch.isfinite(output).all():
+                raise RuntimeError("Unexpected Qwen GGUF projection output")
+            transformer.img_in.to("cpu")
+            return list(output.shape)
+
+        smoke_shape = timed("gguf_cuda_smoke", smoke)
+        base.write_json(DEST / "qwen_gpu_smoke.json", {
+            "pid": os.getpid(), "shape": smoke_shape, "model_files_verified": model_count,
+            "config_files_verified": config_count, "elapsed_seconds": timings["gguf_cuda_smoke"],
+            "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
+        })
+        if only_smoke:
+            return
+        gc.collect()
+        torch.cuda.empty_cache()
+        with Image.open(SOURCE) as im:
+            image = im.convert("RGB")
+        image.save(DEST / "qwen_pose_original.png")
+        size = tuple(max(64, 16 * round(v * 512 / max(image.size) / 16)) for v in image.size)
+        reference = image.resize(size, Image.Resampling.LANCZOS)
+
+        def encode():
+            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                str(MODEL / "text_encoder"), dtype=torch.bfloat16, device_map="auto",
+                max_memory={0: "5500MiB", "cpu": "14GiB"}, low_cpu_mem_usage=True,
+                attn_implementation="sdpa", **local)
+            if "disk" in getattr(model, "hf_device_map", {}).values():
+                raise RuntimeError("Unadmitted encoder disk offload")
+            encoder = QwenImageEditPlusPipeline(tokenizer=tokenizer, text_encoder=model, transformer=None,
+                                               vae=None, scheduler=None, processor=processor)
+            with torch.inference_mode():
+                emb, mask = encoder.encode_prompt(image=[reference], prompt=PROMPT,
+                                                  device=next(model.parameters()).device,
+                                                  max_sequence_length=256)
+            return emb.cpu(), mask.cpu() if mask is not None else None
+
+        embeddings, mask = timed("encode", encode)
+        gc.collect()
+        torch.cuda.empty_cache()
+        transformer = timed("transformer_load", load_transformer)
+        transformer.forward = types.MethodType(_chunked_transformer_forward, transformer)
+        transformer._qwen_experimental_blocks = 10
+        vae = AutoencoderKLQwenImage.from_pretrained(str(MODEL / "vae"), torch_dtype=torch.float32, **local).to("cpu")
+        scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(str(MODEL / "scheduler"), **local)
+        pipe = QwenImageEditPlusPipeline(tokenizer=tokenizer, processor=processor, text_encoder=None,
+                                         transformer=transformer, vae=vae, scheduler=scheduler)
+        pipe._encode_vae_image = types.MethodType(_cpu_encode_vae_image, pipe)
+        prepare = pipe.prepare_latents
+
+        def cuda_latents(_pipe, *args, **kwargs):
+            values = prepare(*args, **kwargs)
+            return tuple(x.to(device="cuda", dtype=torch.bfloat16) if isinstance(x, torch.Tensor) else x
+                         for x in values)
+
+        pipe.prepare_latents = types.MethodType(cuda_latents, pipe)
+        pipe.load_lora_weights(str(LORA.parent), weight_name=LORA.name, adapter_name="lightning", **local)
+        with (DEST / "qwen_pose_claim.json").open("x", encoding="utf-8") as claim:
+            json.dump({"pid": os.getpid(), "seed": 42, "steps": 4, "operation": "pose_only"}, claim)
+        if mask is None:
+            mask = torch.ones(embeddings.shape[:2], dtype=torch.bool)
+        with torch.inference_mode():
+            latents = timed("four_step_denoise", pipe, image=reference, prompt_embeds=embeddings.to("cuda"),
+                            prompt_embeds_mask=mask.to("cuda"), num_inference_steps=4, true_cfg_scale=1.0,
+                            width=size[0], height=size[1], generator=torch.Generator("cpu").manual_seed(42),
+                            output_type="latent").images
+        del prepare, pipe, transformer
+        gc.collect()
+        torch.cuda.empty_cache()
+        corrected = timed("decode", _decode_cpu_latents, vae, latents, size[1], size[0])
+        out = DEST / "qwen_pose_corrected.png"
+        corrected.save(out)
+        provider = face_provider()
+        from v13_3_23_minimal import describe
+        original, result = map(read_bgr, (SOURCE, out))
+        source_face, output_face = provider.inspect(original), provider.inspect(result)
+        base.write_json(DEST / "qwen_pose_result.json", {
+            "pid": os.getpid(), "status": "review_required", "seconds": timings,
+            "source": describe(source_face, original), "corrected": describe(output_face, result),
+            "sface_diagnostic": provider.similarity(source_face, output_face),
+            "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
+            "torch_peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
+            "sampled_device_peak_mib": peak[0] / 2**20,
+            "restricted_modules": sorted(set(sys.modules) & {"insightface", "fashn_human_parser", "pipelines"}),
+        })
+    finally:
+        stop.set()
+        watcher.join()
+        pynvml.nvmlShutdown()
+        dlls.close()
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("mode", choices=("preflight", "smoke", "pose"))
+    args = cli.parse_args()
+    if args.mode == "preflight":
+        print(validate_artifacts())
+    else:
+        enter()
+        run(only_smoke=args.mode == "smoke")

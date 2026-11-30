@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Optional, List
 
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request
+from api.uniform_submission import uniform_swap
 from utils.job_eta import estimate_job_time
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -631,66 +632,7 @@ async def get_styles():
 
 # ─── Uniform Swap ─────────────────────────────────────────────────────────────
 
-@router.post("/uniform")
-async def uniform_swap(
-    person_file: UploadFile = File(...),
-    uniform_file: UploadFile = File(...),
-    bg_color: str = Form("4,126,246"),
-    engine: str = Form("catvton"),
-    generation_mode: str = Form("quality"),
-    width: Optional[int] = Form(None),
-    height: Optional[int] = Form(None),
-    strategy: Optional[str] = Form(None),
-    latent_lock: Optional[str] = Form(None),
-    rgb_restoration: Optional[str] = Form(None),
-    request: Request = None,
-):
-    for uf in (person_file, uniform_file):
-        if not (uf.content_type or "").startswith("image/"):
-            raise HTTPException(400, f"Not an image: {uf.content_type}")
-
-    job_id = str(uuid.uuid4())
-    person_name = Path(person_file.filename or "person.png").name
-    uniform_name = Path(uniform_file.filename or "uniform.png").name
-    person_path = UPLOADS_DIR / f"{job_id}_{person_name}"
-    uniform_path = UPLOADS_DIR / f"{job_id}_{uniform_name}"
-
-    person_path.write_bytes(await person_file.read())
-    uniform_path.write_bytes(await uniform_file.read())
-
-    _js.create_job(job_id, {
-        "job_id": job_id,
-        "status": "queued",
-        "progress": 0,
-        "message": "Job queued",
-        "stage": "queued",
-        "input_path": str(person_path),
-        "output_path": None,
-        "original_filename": person_name,
-        "metadata": {
-            "type": "uniform_swap",
-            "uniform_path": str(uniform_path),
-            "bg_color": bg_color,
-            "engine": engine,
-            "generation_mode": generation_mode,
-            "width": width or 800,
-            "height": height or 1024,
-            "conditioning_strategy": strategy or "original_baseline",
-            "latent_identity_lock": latent_lock or "off",
-            "rgb_identity_restoration": rgb_restoration or "adaptive",
-            "download_name": person_name,
-        },
-        "_ts": time.time(),
-    })
-    queue_pos = _js.push_to_queue_priority(job_id, "high")
-    base = str(request.base_url).rstrip("/") if request else ""
-    return {
-        "job_id": job_id,
-        "status": "queued",
-        "queue_position": queue_pos,
-        "message": "Images uploaded, processing queued",
-        "poll_url": f"{base}/api/job/{job_id}",
-    }
+router.post("/uniform")(uniform_swap)
 
 
 async def run_uniform_pipeline(job_id: str, person_path: str, uniform_path: str,
