@@ -77,3 +77,9 @@ The launcher uses the shared GPU lock in the read-only performance checkout. E r
 ## V13.3.19 pixel-space feasibility closeout
 
 The standalone pixel garment replay uses the archived V13.3.18 D decode and source parser evidence with a hard source-coordinate write boundary. It preserves the protected head exactly but retains substantial old clothing around the broken collar. Its images are rejected diagnostic previews. No production setting enables the path. FLUX.1 Fill dev and IDM-VTON were screened out for the commercial local route. Keep the latent approaches closed and require a qualified mask-conditioned garment generator and independent collar references before another photographic benchmark.
+
+## V13.3.20 FASHN and camera-facing pose
+
+FASHN v1.5 was audited at upstream 7c0f10a. Run the isolated benchmark with scripts/benchmark_v13_3_20_fashn.py and the exact archived source and uniform paths documented in the runtime report. The masked alternative uses --masked. The research-only SegFormer parser remains a commercial blocker even in segmentation-free mode. Both raw decodes, the device samples, dependency inventory, pose metrics and enlarged crops are local artifacts.
+
+The opt-in pose router skips acceptable measured head angles and uses OpenCV only for simple roll. Qwen pose-only correction requires a validated callback and source-identity check. Post-try-on framing requires complete pose, identity and quality evidence. Source pitch was about −7.13°. Direct FASHN retained it at −7.35° with ArcFace 0.9935 and no pasted neck. A complete pose-corrected FASHN comparison was not produced. No independent diffusion batch, production promotion or performance-branch merge followed.

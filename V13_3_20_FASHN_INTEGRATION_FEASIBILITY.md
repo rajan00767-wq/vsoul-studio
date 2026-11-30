@@ -1,0 +1,9 @@
+# V13.3.20 FASHN integration feasibility
+
+The experimental router separates yaw, pitch and image roll. It skips head correction for small measured angles, corrects isolated simple tilt with an expanded OpenCV canvas and requests review for out-of-plane changes. A Qwen correction callback can be supplied only after a separately validated pose-only path exists. It must pass independent pose and source identity checks before try-on. The archive source has pitch outside this experimental frontal band. It was not automatically corrected.
+
+The existing VSoul gaze scalar compares nose position with the eye midpoint and does not measure iris gaze. Independent eye direction and frontal torso yaw remain unobserved. DWPose shoulders can give 2D tilt, which is not body yaw. The prototype blocks the final framing callback on incomplete or unstable pose, failed identity or failed image quality. It leaves the existing Qwen enhancement, framing, matting, API, Redis and original-filename route unchanged.
+
+The required comparison distinguishes FASHN on the source, FASHN after independently verified correction, and a Qwen combined control. Archived Qwen renders are included as controls but cannot stand in for a verified fresh combined pose-correction run. No per-image second generative pass was installed.
+
+Direct FASHN preserved the original pitch instead of correcting it. Comparison B remains unavailable because no independently validated pose-only correction was established for this portrait. The archived unprotected Qwen control preserved neither identity to the existing 0.90 standard nor pitch within the experimental frontal band. It was not a controlled run of comparison C. Gaze, body yaw and final passport pose acceptance remain open. No corrected or framed output was delivered. Six focused tests passed, including the isolated roll rotation and missing-gaze completion guard.
