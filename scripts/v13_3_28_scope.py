@@ -9,9 +9,10 @@ import sys
 import v13_3_24_gpu as base
 from v13_3_24_matte import metadata_only_access
 
-DEST = base.ACCEPT / "v13_3_28"
-HOST = DEST / "host/vsoul_v1328_python.exe"
-RULE = "VSoul-V13-3-28-Isolated-Host-Outbound"
+VERSION = "29" if os.getenv("VSOUL_SCHOOL_ID_RUNTIME") == "1" else "28"
+DEST = base.ACCEPT / f"v13_3_{VERSION}"
+HOST = DEST / f"host/vsoul_v13{VERSION}_python.exe"
+RULE = f"VSoul-V13-3-{VERSION}-Isolated-Host-Outbound"
 
 
 def require_gpu_available(nvml, device):
@@ -30,7 +31,7 @@ def enter(probe_only=False):
         events = json.loads((DEST / "wfp_probe_events.json").read_bytes())
         if control["winsock_code"] != 10013 or not any(
             e["event_id"] == 5157 and int(e["process_id"]) == control["pid"]
-            and e["application"].lower().endswith("\\vsoul_v1328_python.exe")
+            and e["application"].lower().endswith("\\" + HOST.name)
             and e["destination"] == base.PROBE_TARGET[0] and str(e["port"]) == "443"
             for e in events
         ):
