@@ -39,7 +39,8 @@ def correct_roll(rgb, degrees, *, shoulder_degrees=None):
     return cv2.warpAffine(rgb, matrix, (new_width, new_height), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def export_portrait(rgb, alpha, landmarks, box, output, *, size_mm=(35, 45), background=(255, 255, 255)):
+def export_portrait(rgb, alpha, landmarks, box, output, *, size_mm=(35, 45), background=(255, 255, 255),
+                    allow_top_padding=False):
     import numpy as np
     from PIL import Image
 
@@ -59,13 +60,27 @@ def export_portrait(rgb, alpha, landmarks, box, output, *, size_mm=(35, 45), bac
     crop_w = round(crop_h * width_mm / height_mm)
     left = round(float(eye_xy[0]) - crop_w / 2)
     top = round(float(eye_xy[1]) - .40 * crop_h)
-    if min(crop_w, crop_h) < 1 or left < 0 or top < 0 or left + crop_w > width or top + crop_h > height:
+    padding = 0
+    if allow_top_padding and top < 0 and 0 < crop_w <= width:
+        padding = -top
+        if padding > .12 * crop_h or np.any(alpha[0] >= .5):
+            raise ValueError("Cannot add headroom to a clipped or tightly framed foreground")
+        left = min(max(left, 0), width - crop_w)
+    if min(crop_w, crop_h) < 1 or left < 0 or top < -padding or left + crop_w > width or top + crop_h > height:
         raise ValueError("Requested crop falls outside the registered portrait")
     # Preserve source tone. This experimental default applies no exposure change.
     w = alpha[..., None]
     composite = np.rint(rgb * w + np.asarray(background) * (1 - w)).astype(np.uint8)
     dimensions = tuple(round(mm * 300 / 25.4) for mm in size_mm)
-    image = Image.fromarray(composite).crop((left, top, left + crop_w, top + crop_h))
+    image = Image.fromarray(composite)
+    if padding:
+        canvas = Image.new("RGB", (width, height + padding), tuple(background))
+        canvas.paste(image, (0, padding))
+        image = canvas
+    image = image.crop((left, top + padding, left + crop_w, top + crop_h + padding))
     image.resize(dimensions, Image.Resampling.LANCZOS).save(output, dpi=(300, 300))
-    return {"crop_box": [left, top, left + crop_w, top + crop_h], "pixel_size": dimensions,
-            "dpi": 300, "status": "review_required"}
+    report = {"crop_box": [left, top, left + crop_w, top + crop_h], "pixel_size": dimensions,
+              "dpi": 300, "status": "review_required"}
+    if allow_top_padding:
+        report["top_background_padding_pixels"] = padding
+    return report

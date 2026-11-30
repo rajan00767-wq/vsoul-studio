@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import os
 from pathlib import Path
 import sys
 from types import ModuleType
@@ -17,6 +18,20 @@ ARTIFACTS = {
     "birefnet_config": "config.json",
     "birefnet_weights": "model.safetensors",
 }
+
+
+def metadata_only_access(event, args, site: Path) -> bool:
+    """Allow package discovery to read text metadata without importing the parser."""
+    if event != "open" or not isinstance(args[0], (str, bytes, os.PathLike)):
+        return False
+    path = Path(os.fsdecode(args[0]))
+    if path.parent.name != "fashn_human_parser-0.1.1.dist-info":
+        return False
+    if args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+        return False
+    return path.name in {"top_level.txt", "RECORD", "METADATA"} and (
+        path.resolve() == site.resolve() / "fashn_human_parser-0.1.1.dist-info" / path.name
+    )
 
 
 class LocalMatte:
@@ -77,11 +92,12 @@ def export_white(source, fresh_raw, destination, provider: FaceProvider, matte):
     _, labels = provider.cv.connectedComponents((alpha >= .9).astype(np.uint8), connectivity=8)
     label = labels[np.clip(py[2], 0, y - 1), np.clip(px[2], 0, x - 1)]
     crown = int(np.nonzero(labels == label)[0].min()) if label else None
-    passport = export_portrait(rgb, alpha, face.landmarks, face.box, destination / "passport_35x45.png")
     Image.fromarray(np.rint(alpha * 65535).astype(np.uint16)).save(destination / "foreground_alpha.png")
     a = alpha[..., None]
     white = np.rint(rgb * a + 255 * (1 - a)).astype(np.uint8)
     Image.fromarray(white).save(destination / "white_master.png", dpi=(300, 300))
+    passport = export_portrait(rgb, alpha, face.landmarks, face.box,
+                               destination / "passport_35x45.png", allow_top_padding=True)
     source_face = provider.inspect(source_rgb[..., ::-1].copy())
     final_face = provider.inspect(white[..., ::-1].copy())
     return {"crop": passport, "master_size": [x, y], "geometry": assess((x, y), face.landmarks, crown_y=crown),

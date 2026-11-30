@@ -1,11 +1,9 @@
 # V13.3.24 Fresh FASHN
 
-**Zero fresh FASHN generations.** GPU smoke and admitted DWPose execution passed. The administrator-scoped Windows Filtering Platform event is still missing. The runner stops before checkpoint initialization for the generation route when that evidence is absent.
+**One fresh parser-free FASHN generation completed.** The dedicated ordinary-user process used the authorized portrait and garment, seed 42, 30 steps and guidance 1.5. WFP event 5157, record 4604871, matched generation PID 9256 and its deliberate denial probe. The raw output is 576 × 737.
 
-The isolated normal-user generation entry point pins the authorized source and garment bytes, parser-free fork contents, three weights, seed 42, 30 steps, guidance 1.5 and the 576 × 737 F0 raw output geometry. It retains upstream denoising, tracks a single generation attempt, records CUDA memory and elapsed stages, and compares raw pixels and diagnostic SFace similarity. Once the operator has collected the WFP probe, invoke from the repo root:
+The fresh PNG and archived F0 have the same SHA-256, `8bbe6afed65311093d0a0ea368eb5be24700703ef510a753edcddf6a8e4a29be`. All 424,512 decoded RGB pixels match. Mean absolute RGB difference and changed pixel fraction are both zero. The face, visible neck continuity, hair silhouette and strands, collar folds, placket and plaid match archived F0 in the saved region comparisons. These comparisons measure reproduction of F0 on the authorized case. Garment fidelity relative to the separate flat-lay and generalization remain unvalidated.
 
-```powershell
-& .\outputs\production_acceptance\v13_3_24\host\vsoul_v1324_python.exe -B .\scripts\v13_3_24_gpu.py generate
-```
+SFace source-to-raw cosine is 0.958875 and matches the archived diagnostic. The source-to-white-master score is 0.958899. Identity acceptance remains unqualified.
 
-The archive retains historical F0 separately. Fresh full-photo, face, hair, neck, collar, placket and checked-pattern evidence remains unavailable, as do fresh end-to-end duration, peak VRAM and its WFP event trace.
+Model load took 7.88 s and the try-on call took 62.38 s, including 0.67 s for pose and 61.65 s for denoising. The two measured stages sum to 70.26 s and exclude admission, process startup and file export. Peak PyTorch allocation was 3,727.79 MiB, reservation was 5,288 MiB and sampled device use was 6,686.10 MiB.
