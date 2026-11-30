@@ -1,0 +1,20 @@
+{
+  "checkpoint": "62def18ab9c62614be0699dad854045310760e4f",
+  "artifact_root": "outputs/production_acceptance/v13_3_24",
+  "files": {
+    "fresh_raw.png": "8bbe6afed65311093d0a0ea368eb5be24700703ef510a753edcddf6a8e4a29be",
+    "foreground_alpha.png": "6534c6646505a48d6b3b150e1c839711d0d00bf548bcbe836242dd43181e5b1c",
+    "white_master.png": "359380bee5f635283dfa7d0aa53df563a50b6f0f28c7aa2a361397bd103796ab",
+    "passport_35x45.png": "3aa7cfdedc5606d9c567a7d29933d22860823423945b760545ec96eae5c8e15a"
+  },
+  "evidence_sha256": "1722229c890b2496cade13d7893f6e6f2a406ca007c10851ea23f7867ca6e13e",
+  "fresh_generation_count": 1,
+  "settings": {
+    "seed": 42,
+    "steps": 30,
+    "guidance": 1.5,
+    "segmentation_free": true,
+    "garment_photo_type": "flat-lay",
+    "category": "tops"
+  }
+}
