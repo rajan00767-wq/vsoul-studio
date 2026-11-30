@@ -57,7 +57,10 @@ def professional_uniform_prompt(profile):
         "Edit only Picture 1. Replace only the student's original clothing with the exact uniform in Picture 2. "
         "Make the uniform neatly pressed and naturally fitted at the shoulders, with aligned collar points, "
         "a straight centered button placket and accurate colors and plaid. Remove all visible old clothing. "
-        + ("Keep the exact reference badge and placement. " if profile["badge"] == "reference" else "Use no badge. ")
+        + ("Keep the exact reference badge and placement. " if profile["badge"] == "reference" else
+           "Use no badge. Remove all school badges, logos, emblems and lettering from the garment, "
+           "including any shown in either image. Continue the surrounding cloth and pattern naturally "
+           "through those areas without patches or texture distortion. ")
         + ("Keep the exact reference tie. " if profile["tie"] == "reference" else "Use no tie. ")
         + "Preserve the original recognizable face, facial proportions, expression, skin tone and texture, "
           "neck anatomy, hairstyle, braids, ribbons, ties in hair, glasses, bindi, earrings and other accessories. "
@@ -133,7 +136,7 @@ def validate_artifacts():
     return len(expected), len(files) + 1
 
 
-def run(only_smoke=False, experiment="A", case=None):
+def run(only_smoke=False, experiment="A", case=None, resolution="a"):
     from PIL import Image
     from v13_3_23_minimal import read_bgr
 
@@ -142,6 +145,8 @@ def run(only_smoke=False, experiment="A", case=None):
     source_path = SOURCE
     comparison_path = SOURCE
     extra_images = ()
+    resolution_audit = None
+    portrait_edge, reference_edge = 512, 384
     source_hash = "4768b9be49f4d97cf96813cdb938946c93296a19f26dd67e5a46a4e12c6193ec"
     prompt = PROMPT if experiment == "A" else IDENTITY_PROMPT
     if experiment == "lighting":
@@ -174,7 +179,7 @@ def run(only_smoke=False, experiment="A", case=None):
         extra_images = (garment,)
         prefix = f"qwen_uniform_{case}"
         prompt = professional_uniform_prompt(manifest["school_profile"])
-    elif experiment in {"phase1_direct", "professional_refinement"}:
+    elif experiment in {"phase1_direct", "professional_refinement", "badge_free_resolution"}:
         sys.path.insert(0, str(base.ROOT))
         from api.school_id_phase1 import route_decision, source_decision
 
@@ -192,6 +197,12 @@ def run(only_smoke=False, experiment="A", case=None):
         prefix = f"qwen_phase1_{case}"
         prompt = professional_uniform_prompt(manifest["school_profile"])
         extra_images = (garment,)
+        if experiment == "badge_free_resolution":
+            if manifest["school_profile"]["badge"] != "absent":
+                raise ValueError("Phase 1 requires badge-free uniforms")
+            portrait_edge, reference_edge = {"a": (512, 384), "b": (768, 384), "c": (768, 512)}[resolution]
+            prefix = f"qwen_badge_free_{case}_{resolution}"
+            resolution_audit = {}
         if experiment == "professional_refinement":
             decision = route_decision("fashn_qwen_refinement", source=intake,
                                       observed_face=selected["intermediate_face_valid"],
@@ -284,13 +295,26 @@ def run(only_smoke=False, experiment="A", case=None):
         with Image.open(source_path) as im:
             image = im.convert("RGB")
         image.save(DEST / f"{prefix}_original.png")
-        size = tuple(max(64, 16 * round(v * 512 / max(image.size) / 16)) for v in image.size)
+        size = tuple(max(64, 16 * round(v * portrait_edge / max(image.size) / 16)) for v in image.size)
         reference = image.resize(size, Image.Resampling.LANCZOS)
         conditioning = [reference]
         for path in extra_images:
             with Image.open(path) as extra:
-                size_extra = tuple(max(64, 16 * round(v * 384 / max(extra.size) / 16)) for v in extra.size)
+                size_extra = tuple(max(64, 16 * round(v * reference_edge / max(extra.size) / 16)) for v in extra.size)
+                if resolution_audit is not None:
+                    resolution_audit["reference_original_size"] = extra.size
                 conditioning.append(extra.convert("RGB").resize(size_extra, Image.Resampling.LANCZOS))
+        if resolution_audit is not None:
+            resolution_audit["conditioning_sizes"] = [photo.size for photo in conditioning]
+            resolution_audit["vision_patch_size"] = processor.image_processor.patch_size
+            preprocess = processor.image_processor.preprocess
+
+            def record_vision_sizes(*args, **kwargs):
+                output = preprocess(*args, **kwargs)
+                resolution_audit["vision_grid_thw"] = output["image_grid_thw"].tolist()
+                return output
+
+            processor.image_processor.preprocess = record_vision_sizes
 
         def encode():
             model = timed("encoder_load", Qwen2_5_VLForConditionalGeneration.from_pretrained,
@@ -318,7 +342,12 @@ def run(only_smoke=False, experiment="A", case=None):
         scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(str(MODEL / "scheduler"), **local)
         pipe = QwenImageEditPlusPipeline(tokenizer=tokenizer, processor=processor, text_encoder=None,
                                          transformer=transformer, vae=vae, scheduler=scheduler)
-        pipe._encode_vae_image = types.MethodType(_cpu_encode_vae_image, pipe)
+        def encode_vae(current_pipe, image, generator):
+            if resolution_audit is not None:
+                resolution_audit.setdefault("vae_input_shapes", []).append(list(image.shape))
+            return _cpu_encode_vae_image(current_pipe, image, generator)
+
+        pipe._encode_vae_image = types.MethodType(encode_vae, pipe)
         prepare = pipe.prepare_latents
 
         def cuda_latents(_pipe, *args, **kwargs):
@@ -332,7 +361,8 @@ def run(only_smoke=False, experiment="A", case=None):
         with (DEST / f"{prefix}_claim.json").open("x", encoding="utf-8") as claim:
             operation = {"lighting": "lighting_only", "blue_uniform": "garment_only",
                          "professional_uniform": "garment_only", "phase1_direct": "garment_only",
-                         "professional_refinement": "garment_refinement"}.get(experiment, "pose_only")
+                         "professional_refinement": "garment_refinement",
+                         "badge_free_resolution": "garment_only"}.get(experiment, "pose_only")
             json.dump({"pid": os.getpid(), "seed": 42, "steps": steps, "operation": operation,
                        "experiment": experiment, "prompt": prompt, "adapter": lora.name,
                        "true_cfg_scale": 1.0, "size": size, "source_size": image.size,
@@ -363,6 +393,8 @@ def run(only_smoke=False, experiment="A", case=None):
             "torch_peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
             "sampled_device_peak_mib": peak[0] / 2**20,
             "total_seconds": perf_counter() - start,
+            **({"resolution_audit": {**resolution_audit, "output_size": corrected.size}}
+               if resolution_audit is not None else {}),
             "restricted_modules": sorted(set(sys.modules) & {"insightface", "fashn_human_parser", "pipelines"}),
         })
     finally:
@@ -376,11 +408,12 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("mode", choices=("preflight", "smoke", "pose"))
     cli.add_argument("--experiment", choices=("A", "B", "C", "lighting", "blue_uniform", "professional_uniform",
-                                               "phase1_direct", "professional_refinement"), default="A")
+                                               "phase1_direct", "professional_refinement", "badge_free_resolution"), default="A")
     cli.add_argument("--case", choices=("boy", "braids", "fashn_failure", "earrings"))
+    cli.add_argument("--resolution", choices=("a", "b", "c"), default="a")
     args = cli.parse_args()
     if args.mode == "preflight":
         print(validate_artifacts())
     else:
         enter()
-        run(only_smoke=args.mode == "smoke", experiment=args.experiment, case=args.case)
+        run(only_smoke=args.mode == "smoke", experiment=args.experiment, case=args.case, resolution=args.resolution)
