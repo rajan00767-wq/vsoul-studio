@@ -1,0 +1,9 @@
+# V13.3.36 Background Edge Validation
+
+The boy's archived raw RGB and registered 16-bit BiRefNet matte were reused. The raw hair boundary mixes dark hair with the bright original background. The matte includes partially opaque pixels in the same area. Compositing those RGB values over blue can retain a light rim even before final resizing. Saturated blue makes it easier to see than white or the pale custom background. The comparison keeps alpha and compositing fixed to isolate a conservative RGB-only trial. Alpha uncertainty remains at the silhouette.
+
+The RGB trial required a nearby opaque foreground sample, a nearby clear bright background sample, and agreement with their alpha-weighted mixture. It selected 205 uncertain pixels. Compared with the previous method, 371 foreground RGB pixels differed because both methods selected different boundary pixels. Fully opaque foreground and alpha values were preserved. At raw coordinate (241, 17), alpha was 52,112/65,535 and raw RGB was (82, 80, 78). The blue composite changed from (65, 80, 96) to (42, 57, 73). Edge close-ups show that some narrow fringe persists. The trial remains experimental pending examples with fine hair, earrings and ribbons.
+
+The existing 384 × 480 crop was compared with a wider crop using the same registered raw support. Crop bounds in raw coordinates changed from [78, -13, 419, 413] to [64, -16, 432, 444]. The wider crop adds upper-chest visibility and balances the shoulders. Pixels above the raw frame are filled with the configured solid background, and the crop stays within the existing shoulder support at the sides and bottom. White, blue and custom #E8F0F8 review previews retain casual_shirt.png, 384 × 480 and 240 DPI. The cached tool accepts configurable size and DPI and abstains when its framing gate fails.
+
+No Qwen or BiRefNet inference was performed for these comparisons. The previews are review required and are excluded from approved-only delivery.
