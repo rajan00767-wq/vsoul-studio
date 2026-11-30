@@ -15,7 +15,7 @@ from v13_3_25_batch import face_provider
 from v13_3_28_scope import enter, DEST, require_gpu_available
 
 
-def live(person, garment, output, background):
+def live(person, garment, output, background, school=None):
     from PIL import Image
     import numpy as np
     from v13_3_24_matte import LocalMatte
@@ -86,23 +86,34 @@ def live(person, garment, output, background):
         alpha16 = np.rint(alpha * 65535).astype(np.uint16)
         Image.fromarray(alpha16).save(output / "foreground_alpha.png")
         foreground, _ = decontaminate(rgb, alpha16)
+        lighting = {"status": "off"}
+        if school is not None and school.lighting == "mild":
+            from school_id_delivery import correct_lighting
+
+            foreground, lighting = correct_lighting(foreground, alpha16)
         master = composite(foreground, alpha16, background)
         if not validate_background(master, alpha16, background):
             raise ValueError("Failed requested-background validation")
-        master.save(output / "master.png", dpi=(300, 300))
+        dpi = (school.dpi, school.dpi) if school is not None else (300, 300)
+        master.save(output / "master.png", dpi=dpi)
         faces = face_provider()
         original = faces.inspect(np.asarray(source)[..., ::-1].copy())
         final = faces.inspect(rgb[..., ::-1].copy())
         plan = {"status": "review_required", "reason": f"face_{final.status}"}
         if final.status == "observed":
+            options = {} if school is None else dict(size=(school.width, school.height),
+                                                     headroom=school.headroom, chest=school.chest)
             plan = framing_plan(alpha16, final.landmarks[:2].mean(axis=0), float(final.box[3]),
-                                min(source.width / raw.width, source.height / raw.height))
+                                min(source.width / raw.width, source.height / raw.height), **options)
             if plan["status"] == "framing_pass":
-                render_passport(master, plan["crop_box"], background).save(output / "passport.png", dpi=(300, 300))
+                name = "passport.png" if school is None else "school_id.png"
+                size = {"size": options["size"]} if school is not None else {}
+                render_passport(master, plan["crop_box"], background, **size).save(output / name, dpi=dpi)
         base.write_json(output / "live_result.json", {
             "pid": os.getpid(), "cached": False, "status": "review_required", "source": base.fingerprint(person),
             "reference": base.fingerprint(garment), "raw": base.fingerprint(output / "raw.png"),
             "seconds": timings, "sface_diagnostic": faces.similarity(original, final), "framing": plan,
+            **({"school_id_lighting": lighting} if school is not None else {}),
             "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
             "torch_peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
             "sampled_device_peak_mib": peak[0] / 2**20,
@@ -121,6 +132,7 @@ def main():
     parser.add_argument("--garment", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--background", default="white")
+    parser.add_argument("--school-id-profile")
     args = parser.parse_args()
     if args.mode == "probe":
         enter(probe_only=True)
@@ -128,7 +140,12 @@ def main():
     if not all(p is not None and p.is_file() for p in (args.person, args.garment)) or args.output is None:
         parser.error("Two existing image files and an output directory are required")
     enter()
-    live(args.person, args.garment, args.output, args.background)
+    school = None
+    if args.school_id_profile is not None:
+        from school_id_profile import SchoolIDProfile
+
+        school = SchoolIDProfile(**json.loads(args.school_id_profile))
+    live(args.person, args.garment, args.output, args.background, school)
 
 
 if __name__ == "__main__":

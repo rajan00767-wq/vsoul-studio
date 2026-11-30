@@ -8,12 +8,12 @@ import uuid
 import os
 import io
 import time
-import zipfile
 import asyncio
 from pathlib import Path
 from typing import Optional, List
 
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request
+from api.batch_delivery import approved_archive_key, approved_entries, build_approved_archive
 from api.uniform_submission import uniform_swap
 from utils.job_eta import estimate_job_time
 from fastapi.responses import FileResponse, JSONResponse
@@ -761,7 +761,6 @@ async def _run_sdxl_img2img(job_id, input_path, prompt, negative_prompt, strengt
 
 # ─── ZIP ──────────────────────────────────────────────────────────────────────
 
-import hashlib as _hashlib
 
 ZIPS_DIR = Path("outputs/zips")
 zip_jobs: dict = {}   # In-memory ZIP state (short-lived; no Redis needed)
@@ -771,76 +770,19 @@ class ZipRequest(BaseModel):
     job_ids: List[str]
 
 
-def _zip_cache_key(job_ids: list) -> str:
-    """Stable 20-char hex key for a set of job IDs (order-independent)."""
-    return _hashlib.sha256(",".join(sorted(job_ids)).encode()).hexdigest()[:20]
-
-
-def _build_zip_fast(zip_id: str, entries: list, zip_path: str) -> tuple:
-    """Build a ZIP from already-completed job output files.
-
-    Uses zf.write() for direct disk-to-archive streaming with no intermediate
-    memory buffer and no per-file stability waits — files are guaranteed stable
-    because their jobs are 'done' in the job store.  Returns (added, skipped).
-    """
-    ZIPS_DIR.mkdir(parents=True, exist_ok=True)
-    added = skipped = 0
-    tmp = zip_path + ".tmp"
-    try:
-        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
-            for name, path in entries:
-                p = Path(path)
-                try:
-                    if not p.exists() or p.stat().st_size == 0:
-                        logger.warning("[ZIP] skipping %s — missing or empty", name)
-                        skipped += 1
-                        continue
-                    zf.write(str(p), arcname=name)
-                    added += 1
-                except Exception as exc:
-                    logger.warning("[ZIP] skipping %s: %s", name, exc)
-                    skipped += 1
-        if added > 0:
-            os.replace(tmp, zip_path)   # atomic rename so readers never see a partial file
-        else:
-            Path(tmp).unlink(missing_ok=True)
-    except Exception:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-    return added, skipped
-
-
 @router.post("/zip")
 async def create_zip(req: ZipRequest, request: Request):
     if not req.job_ids:
         raise HTTPException(400, "No job_ids provided")
 
     loop = asyncio.get_event_loop()
-    entries: list    = []
-    seen_names: dict = {}
-
-    for jid in req.job_ids:
-        job = await loop.run_in_executor(None, _js.get_job, jid)
-        if not job or job.get("status") != "done":
-            continue
-        out = job.get("output_path")
-        if not out:
-            continue
-        orig_name = job.get("metadata", {}).get("original_filename", "")
-        stem = Path(orig_name).stem if orig_name else jid[:8]
-        name = f"{stem}.png"
-        if name in seen_names:
-            seen_names[name] += 1
-            name = f"{stem}_{seen_names[name]}.png"
-        else:
-            seen_names[name] = 0
-        entries.append((name, out))
+    entries = await loop.run_in_executor(None, approved_entries, req.job_ids, _js.get_job)
 
     if not entries:
         raise HTTPException(404, "No completed jobs found")
 
-    # Content-addressed cache — same set of completed jobs → same ZIP key
-    zip_id   = _zip_cache_key(req.job_ids)
+    # Cache by the approved archive contents selected for this request.
+    zip_id   = approved_archive_key(entries)
     zip_path = str(ZIPS_DIR / f"{zip_id}.zip")
     base_url = str(request.base_url).rstrip("/")
     dl_url   = f"{base_url}/api/zip/{zip_id}/download"
@@ -873,7 +815,7 @@ async def create_zip(req: ZipRequest, request: Request):
 
     try:
         added, skipped = await loop.run_in_executor(
-            None, _build_zip_fast, zip_id, entries, zip_path
+            None, build_approved_archive, entries, zip_path
         )
     except Exception as exc:
         zip_jobs[zip_id].update(status="failed", error=str(exc))

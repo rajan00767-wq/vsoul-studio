@@ -1,13 +1,16 @@
 """Uniform upload contract shared by the API and isolated integration check."""
 
+import json
 import time
 import uuid
+from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
 from fastapi import File, Form, HTTPException, Request, UploadFile
 
 import job_store as _js
+from scripts.school_id_profile import SchoolIDProfile
 
 UPLOADS_DIR = Path("uploads")
 
@@ -23,8 +26,17 @@ async def uniform_swap(
     strategy: Optional[str] = Form(None),
     latent_lock: Optional[str] = Form(None),
     rgb_restoration: Optional[str] = Form(None),
+    school_id_profile: Optional[str] = Form(None),
     request: Request = None,
 ):
+    school = None
+    if school_id_profile is not None:
+        if engine != "fashn_live_review":
+            raise HTTPException(400, "School-ID options require live FASHN review")
+        try:
+            school = asdict(SchoolIDProfile(**json.loads(school_id_profile)))
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, "Invalid school-ID profile") from exc
     for uf in (person_file, uniform_file):
         if not (uf.content_type or "").startswith("image/"):
             raise HTTPException(400, f"Not an image: {uf.content_type}")
@@ -61,6 +73,7 @@ async def uniform_swap(
             "latent_identity_lock": latent_lock or "off",
             "rgb_identity_restoration": rgb_restoration or "adaptive",
             "download_name": person_name,
+            **({"school_id_profile": school} if school is not None else {}),
         },
         "_ts": time.time(),
     })

@@ -61,7 +61,7 @@ def validate_background(image, alpha, background):
             and bool(np.all(pixels[clear] == color)))
 
 
-def framing_plan(alpha, eyes, face_height, source_scale):
+def framing_plan(alpha, eyes, face_height, source_scale, *, size=SIZE, headroom=None, chest=1.0):
     """Fit the connected head envelope, with bounded centering and upper-chest framing."""
     alpha = normalized_alpha(alpha)
     height, width = alpha.shape
@@ -71,7 +71,7 @@ def framing_plan(alpha, eyes, face_height, source_scale):
         raise ValueError("Invalid face geometry or source scale")
     # A resized try-on cannot increase the detail available in the original face.
     effective_face_height = float(face_height * min(source_scale, 1.0))
-    required_face_height = .5 * SIZE[1] / 1.5
+    required_face_height = .5 * size[1] / 1.5
     _, labels = cv2.connectedComponents((alpha >= .35).astype(np.uint8), connectivity=8)
     anchor = labels[min(height - 1, round(y + .15 * face_height)), min(width - 1, round(x))]
     if not anchor:
@@ -89,9 +89,9 @@ def framing_plan(alpha, eyes, face_height, source_scale):
     if crown == 0 or xmin == 0 or xmax == width - 1:
         reasons.append("head_envelope_reaches_input_edge")
 
-    natural = round(face_height * 2)
+    natural = round(face_height * (1 + chest))
     for h in range(natural, math.ceil(natural * 1.26) + 1):
-        w = round(h * SIZE[0] / SIZE[1])
+        w = round(h * size[0] / size[1])
         if w > width:
             break
         margin = max(2, round(.022 * w))
@@ -102,7 +102,8 @@ def framing_plan(alpha, eyes, face_height, source_scale):
         if low_x > high_x or low_y > high_y:
             continue
         left = min(max(round(x - w / 2), low_x), high_x)
-        top = min(max(round(y - .4 * h), low_y), high_y)
+        target_top = round(y - .4 * h) if headroom is None else round(crown - headroom * h)
+        top = min(max(target_top, low_y), high_y)
         if top < 0 and np.any(alpha[0] >= .35):
             continue
         return {"status": "review_required" if reasons else "framing_pass",
@@ -113,7 +114,7 @@ def framing_plan(alpha, eyes, face_height, source_scale):
             "head_envelope": envelope, "effective_source_face_height_px": effective_face_height}
 
 
-def render_passport(master, box, background="white"):
+def render_passport(master, box, background="white", *, size=SIZE):
     left, top, right, bottom = box
     if top < 0:
         color = background_color(background)
@@ -128,4 +129,4 @@ def render_passport(master, box, background="white"):
         master = canvas.crop((left, 0, right, bottom - top))
     else:
         master = master.crop(box)
-    return master.resize(SIZE, Image.Resampling.LANCZOS)
+    return master.resize(size, Image.Resampling.LANCZOS)
