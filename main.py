@@ -229,14 +229,20 @@ async def _execute_queued_job(job_id: str, job: dict):
             bg_color = metadata.get("bg_color") or "4,126,246"
             generation_mode = str(metadata.get("generation_mode") or metadata.get("profile") or "quality")
 
+            if metadata.get("engine") == "fashn_live_review":
+                from api.fashn_live_delivery import complete_live_job
+
+                await complete_live_job(job_id, job, _js, destination=Path("outputs/debug_phases"))
+                return
+
             if metadata.get("engine") == "fashn_cached_review":
                 from api.fashn_cached_delivery import review_cached_fashn
 
                 diagnostic, framing = await loop.run_in_executor(
                     None, lambda: review_cached_fashn(
                         person_path, uniform_path, str(bg_color), job_id,
-                        cache=Path("outputs/production_acceptance/v13_3_25"),
                         destination=Path("outputs/debug_phases"),
+                        cache=Path("outputs/production_acceptance/v13_3_25"),
                     ),
                 )
                 if (_js.get_job(job_id) or {}).get("status") == "cancelled":

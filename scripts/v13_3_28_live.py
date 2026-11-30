@@ -1,0 +1,135 @@
+"""Execute fresh parser-free uniform try-on and delivery in the isolated host."""
+
+import argparse
+import gc
+import json
+import os
+from pathlib import Path
+from threading import Event, Thread
+from time import perf_counter
+import sys
+
+import v13_3_24_gpu as base
+from commercial_model_admission import Artifact, checked_file
+from v13_3_25_batch import face_provider
+from v13_3_28_scope import enter, DEST, require_gpu_available
+
+
+def live(person, garment, output, background):
+    from PIL import Image
+    import numpy as np
+    from v13_3_24_matte import LocalMatte
+    from v13_3_26_delivery import composite, framing_plan, render_passport, validate_background
+    from v13_3_27_edges import decontaminate
+
+    output = output.resolve()
+    if not output.is_relative_to(DEST / "jobs"):
+        raise ValueError("Live output must be inside the isolated job directory")
+    output.mkdir(parents=True, exist_ok=False)
+    reviewed = base.load_reviewed()
+    for file, digest in json.loads((base.FORK / "build_manifest.json").read_bytes())["sha256"].items():
+        checked_file(base.FORK, file, digest)
+    with Image.open(person) as src, Image.open(garment) as ref:
+        if min(src.size + ref.size) < 64:
+            raise ValueError("Inputs must be at least 64 pixels on each side")
+        source, reference = src.convert("RGB"), ref.convert("RGB")
+    torch, _, dlls = base.gpu_runtime()
+    sys.path.insert(0, str(base.FORK / "src"))
+    from fashn_vton import TryOnPipeline
+    import pynvml
+
+    pynvml.nvmlInit()
+    gpu = pynvml.nvmlDeviceGetHandleByIndex(0)
+    require_gpu_available(pynvml, gpu)
+    peak, stop = [0], Event()
+
+    def monitor():
+        while not stop.is_set():
+            peak[0] = max(peak[0], pynvml.nvmlDeviceGetMemoryInfo(gpu).used)
+            stop.wait(.15)
+
+    timings = {}
+
+    def timed(name, function, *args, **kwargs):
+        start = perf_counter()
+        result = function(*args, **kwargs)
+        torch.cuda.synchronize()
+        timings[name] = perf_counter() - start
+        return result
+
+    torch.cuda.reset_peak_memory_stats()
+    watcher = Thread(target=monitor, daemon=True)
+    watcher.start()
+    try:
+        pipeline = timed("load", TryOnPipeline, weights_dir=str(base.WEIGHT_ROOT), device="cuda", reviewed=reviewed)
+        detector, denoiser = pipeline.pose_model, pipeline._sample
+        sessions = detector.pose_estimation
+        if any(s.get_providers()[0] != "CUDAExecutionProvider" for s in (sessions.session_det, sessions.session_pose)):
+            raise RuntimeError("DWPose CUDA provider unavailable")
+        pipeline.pose_model = lambda *a, **k: timed("pose", detector, *a, **k)
+        pipeline._sample = lambda *a, **k: timed("denoise", denoiser, *a, **k)
+        with (output / "generation_claim.json").open("x", encoding="utf-8") as receipt:
+            json.dump({"pid": os.getpid(), "seed": 42, "steps": 30, "cached": False}, receipt)
+        raw = timed("tryon", pipeline, source, reference, category="tops", garment_photo_type="flat-lay",
+                    segmentation_free=True, seed=42, num_timesteps=30, guidance_scale=1.5).images[0]
+        raw.save(output / "raw.png")
+        source.save(output / "source.png")
+        reference.save(output / "reference.png")
+        del pipeline, detector, denoiser, sessions
+        gc.collect()
+        torch.cuda.empty_cache()
+        manifest = json.loads((base.EVIDENCE / "birefnet_admission.json").read_bytes())["artifacts"]
+        matte_model = timed("matte_load", LocalMatte, base.EVIDENCE / "birefnet_package",
+                            {n: Artifact(**v) for n, v in manifest.items()}, "cuda")
+        rgb = np.asarray(raw)
+        alpha = timed("matte", matte_model, rgb)
+        alpha16 = np.rint(alpha * 65535).astype(np.uint16)
+        Image.fromarray(alpha16).save(output / "foreground_alpha.png")
+        foreground, _ = decontaminate(rgb, alpha16)
+        master = composite(foreground, alpha16, background)
+        if not validate_background(master, alpha16, background):
+            raise ValueError("Failed requested-background validation")
+        master.save(output / "master.png", dpi=(300, 300))
+        faces = face_provider()
+        original = faces.inspect(np.asarray(source)[..., ::-1].copy())
+        final = faces.inspect(rgb[..., ::-1].copy())
+        plan = {"status": "review_required", "reason": f"face_{final.status}"}
+        if final.status == "observed":
+            plan = framing_plan(alpha16, final.landmarks[:2].mean(axis=0), float(final.box[3]),
+                                min(source.width / raw.width, source.height / raw.height))
+            if plan["status"] == "framing_pass":
+                render_passport(master, plan["crop_box"], background).save(output / "passport.png", dpi=(300, 300))
+        base.write_json(output / "live_result.json", {
+            "pid": os.getpid(), "cached": False, "status": "review_required", "source": base.fingerprint(person),
+            "reference": base.fingerprint(garment), "raw": base.fingerprint(output / "raw.png"),
+            "seconds": timings, "sface_diagnostic": faces.similarity(original, final), "framing": plan,
+            "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
+            "torch_peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
+            "sampled_device_peak_mib": peak[0] / 2**20,
+        })
+    finally:
+        stop.set()
+        watcher.join()
+        pynvml.nvmlShutdown()
+        dlls.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("probe", "live"))
+    parser.add_argument("--person", type=Path)
+    parser.add_argument("--garment", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--background", default="white")
+    args = parser.parse_args()
+    if args.mode == "probe":
+        enter(probe_only=True)
+        return
+    if not all(p is not None and p.is_file() for p in (args.person, args.garment)) or args.output is None:
+        parser.error("Two existing image files and an output directory are required")
+    enter()
+    live(args.person, args.garment, args.output, args.background)
+
+
+if __name__ == "__main__":
+    main()
