@@ -62,3 +62,40 @@ def camera_facing_route(estimate, *, independently_calibrated, angle_limits,
             or estimate.reprojection_rmse_px > maximum_reprojection_rmse_px):
         return "review_required"
     return "skip" if np.all(angles + uncertainty <= limits) else "review_required"
+
+
+def correction_route(estimate, *, calibrated, uncertainty, frontal_limits, maximum_rmse,
+                     eye_roll=None, shoulder_tilt=None, moderate_limits=None):
+    """Classify proposed actions. A pose-only candidate still requires admission."""
+    if estimate is None or not calibrated:
+        return "review_required"
+    common = dict(independently_calibrated=True, maximum_reprojection_rmse_px=maximum_rmse,
+                  angle_uncertainty_deg=uncertainty)
+    if camera_facing_route(estimate, angle_limits=frontal_limits, **common) == "skip":
+        return "skip"
+    if (not np.isfinite(maximum_rmse) or maximum_rmse < 0
+            or not np.isfinite(estimate.reprojection_rmse_px) or estimate.reprojection_rmse_px > maximum_rmse
+            or len(uncertainty) != 3 or len(frontal_limits) != 3):
+        return "review_required"
+    errors = np.asarray(uncertainty)
+    if not np.isfinite(errors).all() or np.any(errors < 0):
+        return "review_required"
+    pitch_yaw = np.abs([estimate.pitch_deg, estimate.yaw_deg])
+    if (eye_roll is not None and shoulder_tilt is not None and np.all(pitch_yaw + errors[:2] <= frontal_limits[:2])
+            and 2 <= abs(eye_roll) <= 6 and abs(eye_roll - shoulder_tilt) <= 2
+            and abs(eye_roll - estimate.roll_deg) <= 2):
+        return "rotate_expanded"
+    if (moderate_limits is not None and any(pitch_yaw - errors[:2] > frontal_limits[:2])
+            and np.all(pitch_yaw + errors[:2] <= moderate_limits)
+            and abs(estimate.roll_deg) + errors[2] <= frontal_limits[2]):
+        return "pose_only_candidate"
+    return "review_required"
+
+
+def apply_inplane_correction(rgb, route, *, eye_roll=None, shoulder_tilt=None):
+    """Apply the admitted expanded-canvas roll transform for route B only."""
+    if route != "rotate_expanded":
+        return rgb
+    from v13_3_23_geometry import correct_roll
+
+    return correct_roll(rgb, eye_roll, shoulder_degrees=shoulder_tilt)
