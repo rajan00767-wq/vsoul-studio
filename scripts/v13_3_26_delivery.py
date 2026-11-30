@@ -56,7 +56,9 @@ def validate_background(image, alpha, background):
     if color is None:
         return pixels.ndim == 3 and pixels.shape[2] == 4 and np.array_equal(
             pixels[..., 3], np.rint(alpha * 255).astype(np.uint8))
-    clear = alpha <= 1 / 65535
+    # An opacity this small changes any 8-bit channel by less than half a code.
+    # The requested solid background must still match exactly at those pixels.
+    clear = alpha <= 128 / 65535
     return (pixels.ndim == 3 and pixels.shape[2] == 3 and np.count_nonzero(clear) >= 8
             and bool(np.all(pixels[clear] == color)))
 
