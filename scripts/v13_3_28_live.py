@@ -17,22 +17,32 @@ from v13_3_28_scope import enter, DEST, require_gpu_available
 
 def live(person, garment, output, background, school=None, resident=None):
     from PIL import Image
+    from PIL import ImageOps
     import numpy as np
     from v13_3_24_matte import LocalMatte
     from v13_3_26_delivery import composite, framing_plan, render_passport, validate_background
     from v13_3_27_edges import decontaminate
+    from school_id_face_guard import face_gate
 
     output = output.resolve()
     if not output.is_relative_to(DEST / "jobs"):
         raise ValueError("Live output must be inside the isolated job directory")
     output.mkdir(parents=True, exist_ok=False)
-    reviewed = base.load_reviewed()
-    for file, digest in json.loads((base.FORK / "build_manifest.json").read_bytes())["sha256"].items():
-        checked_file(base.FORK, file, digest)
     with Image.open(person) as src, Image.open(garment) as ref:
         if min(src.size + ref.size) < 64:
             raise ValueError("Inputs must be at least 64 pixels on each side")
-        source, reference = src.convert("RGB"), ref.convert("RGB")
+        orientation = src.getexif().get(274, 1)
+        source, reference = ImageOps.exif_transpose(src).convert("RGB"), ImageOps.exif_transpose(ref).convert("RGB")
+    faces = face_provider()
+    original = faces.inspect(np.asarray(source)[..., ::-1].copy())
+    if school is not None:
+        reason = face_gate(original, output_height=school.height)
+        if reason:
+            base.write_json(output / "input_rejection.json", {"reason": reason, "face_count": original.count})
+            raise ValueError(f"School-ID source requires review: {reason}")
+    reviewed = base.load_reviewed()
+    for file, digest in json.loads((base.FORK / "build_manifest.json").read_bytes())["sha256"].items():
+        checked_file(base.FORK, file, digest)
     if resident is None or "runtime" not in resident:
         runtime = base.gpu_runtime()
         sys.path.insert(0, str(base.FORK / "src"))
@@ -79,8 +89,13 @@ def live(person, garment, output, background, school=None, resident=None):
         sessions = detector.pose_estimation
         if any(s.get_providers()[0] != "CUDAExecutionProvider" for s in (sessions.session_det, sessions.session_pose)):
             raise RuntimeError("DWPose CUDA provider unavailable")
-        pipeline.pose_model = lambda *a, **k: timed("pose", detector, *a, **k)
-        pipeline._sample = lambda *a, **k: timed("denoise", denoiser, *a, **k)
+        if os.getenv("VSOUL_FASHN_TRACE") == "1":
+            from v13_3_33_trace import hooks
+
+            pipeline.pose_model, pipeline._sample = hooks(output, pipeline, torch, timed, orientation)
+        else:
+            pipeline.pose_model = lambda *a, **k: timed("pose", detector, *a, **k)
+            pipeline._sample = lambda *a, **k: timed("denoise", denoiser, *a, **k)
         with (output / "generation_claim.json").open("x", encoding="utf-8") as receipt:
             json.dump({"pid": os.getpid(), "seed": 42, "steps": 30, "cached": False}, receipt)
         try:
@@ -91,6 +106,26 @@ def live(person, garment, output, background, school=None, resident=None):
         raw.save(output / "raw.png")
         source.save(output / "source.png")
         reference.save(output / "reference.png")
+        rgb = np.asarray(raw)
+        final = faces.inspect(rgb[..., ::-1].copy())
+        output_height = school.height if school is not None else 531
+        rejected_face = face_gate(final, output_height=output_height)
+        if rejected_face:
+            if resident is not None:
+                timed("tryon_to_cpu", pipeline.tryon_model.to, "cpu")
+                torch.cuda.empty_cache()
+            base.write_json(output / "live_result.json", {
+                "pid": os.getpid(), "cached": False, "status": "review_required",
+                "source": base.fingerprint(person), "reference": base.fingerprint(garment),
+                "raw": base.fingerprint(output / "raw.png"), "seconds": timings,
+                "framing": {"status": "review_required", "reasons": [rejected_face]},
+                "delivery_eligible": False, "face_count": final.count,
+                "sface_diagnostic": faces.similarity(original, final),
+                "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
+                "torch_peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
+                "sampled_device_peak_mib": peak[0] / 2**20,
+            })
+            return
         if resident is not None:
             timed("tryon_to_cpu", pipeline.tryon_model.to, "cpu")
         del pipeline, detector, denoiser, sessions
@@ -105,7 +140,6 @@ def live(person, garment, output, background, school=None, resident=None):
                                 {n: Artifact(**v) for n, v in manifest.items()}, "cuda")
             if resident is not None:
                 resident["matte"] = matte_model
-        rgb = np.asarray(raw)
         alpha = timed("matte", matte_model, rgb)
         if resident is not None:
             timed("matte_to_cpu", matte_model.model.to, "cpu")
@@ -123,9 +157,6 @@ def live(person, garment, output, background, school=None, resident=None):
             raise ValueError("Failed requested-background validation")
         dpi = (school.dpi, school.dpi) if school is not None else (300, 300)
         master.save(output / "master.png", dpi=dpi)
-        faces = face_provider()
-        original = faces.inspect(np.asarray(source)[..., ::-1].copy())
-        final = faces.inspect(rgb[..., ::-1].copy())
         plan = {"status": "review_required", "reason": f"face_{final.status}"}
         if final.status == "observed":
             options = {} if school is None else dict(size=(school.width, school.height),
@@ -140,6 +171,7 @@ def live(person, garment, output, background, school=None, resident=None):
             "pid": os.getpid(), "cached": False, "status": "review_required", "source": base.fingerprint(person),
             "reference": base.fingerprint(garment), "raw": base.fingerprint(output / "raw.png"),
             "seconds": timings, "sface_diagnostic": faces.similarity(original, final), "framing": plan,
+            "delivery_eligible": plan["status"] == "framing_pass", "face_count": final.count,
             **({"school_id_lighting": lighting} if school is not None else {}),
             "torch_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
             "torch_peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
