@@ -79,7 +79,7 @@ def review_live_fashn(person, garment, background, job_id, *, destination, schoo
         background = "#" + "".join(f"{v:02x}" for v in channels)
     elif not re.fullmatch(r"(?i:white|blue|green|grey|transparent|#[0-9a-f]{6})", background):
         raise ValueError("Invalid background")
-    version = {"1": "29", "30": "30"}.get(os.getenv("VSOUL_SCHOOL_ID_RUNTIME"), "28")
+    version = {"1": "29", "30": "30", "32": "32"}.get(os.getenv("VSOUL_SCHOOL_ID_RUNTIME"), "28")
     scope = SCOPE.with_name(f"v13_3_{version}")
     host = scope / f"host/vsoul_v13{version}_python.exe"
     evidence = scope / "jobs" / job_id

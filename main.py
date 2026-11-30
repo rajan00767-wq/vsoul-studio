@@ -503,7 +503,8 @@ async def _execute_queued_job(job_id: str, job: dict):
             completed_at=str(time.time()),
         )
     finally:
-        _release_cuda_between_jobs(job_id)
+        if not LIVE_ONLY and metadata.get("engine") != "fashn_live_review":
+            _release_cuda_between_jobs(job_id)
 
 
 def _release_cuda_between_jobs(job_id: str) -> None:
