@@ -33,15 +33,29 @@ os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(tempfile.gettempdir(), "ul
 # isolated prompt-encoder worker already sets this; the server that actually
 # runs diffusion did not. It must be set before torch is first imported.
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
-try:
-    import transformers.utils.import_utils as _transformers_import_utils
-    _transformers_import_utils.is_kernels_available = lambda *args, **kwargs: False
-except Exception:
-    pass
+LIVE_ONLY = os.getenv("VSOUL_LIVE_ONLY") == "1"
 
-from api.routes import router as api_router, orchestrator
+if not LIVE_ONLY:
+    try:
+        import transformers.utils.import_utils as _transformers_import_utils
+        _transformers_import_utils.is_kernels_available = lambda *args, **kwargs: False
+    except Exception:
+        pass
+
+if LIVE_ONLY:
+    from api.delivery_routes import router as api_router
+    from api.uniform_submission import uniform_batch, uniform_swap
+
+    api_router.post("/uniform")(uniform_swap)
+    api_router.post("/uniform/batch")(uniform_batch)
+    orchestrator = None
+else:
+    from api.routes import router as api_router, orchestrator
 from utils.logger import get_logger
 import job_store as _js
+
+if LIVE_ONLY:
+    _js.REDIS_URL = os.getenv("VSOUL_LIVE_REDIS_URL", _js.REDIS_URL)
 
 logger = get_logger(__name__)
 
@@ -133,6 +147,8 @@ async def _execute_queued_job(job_id: str, job: dict):
     loop = asyncio.get_event_loop()
 
     try:
+        if LIVE_ONLY and (job_type != "uniform_swap" or metadata.get("engine") != "fashn_live_review"):
+            raise ValueError("This server only executes live FASHN review jobs")
         if job_type == "qwen_enhance":
             def _cb(n, desc="", status="processing", stage="portrait_processing"):
                 current_job = _js.get_job(job_id)
@@ -570,7 +586,7 @@ async def lifespan(app: FastAPI):
     skip_cpu_prewarm = os.getenv("VSOUL_SKIP_CPU_PREWARM", "0").strip().lower() in {
         "1", "true", "yes",
     }
-    if skip_cpu_prewarm:
+    if LIVE_ONLY or skip_cpu_prewarm:
         logger.info("[STARTUP] CPU model pre-warm disabled; models will load lazily")
     else:
         try:
@@ -593,6 +609,10 @@ async def lifespan(app: FastAPI):
     yield
     cleanup_task.cancel()
     worker_task.cancel()
+    if os.getenv("VSOUL_FASHN_RESIDENT") == "1":
+        from api.fashn_live_delivery import close_resident
+
+        await asyncio.to_thread(close_resident)
     logger.info("[SHUTDOWN] API process shutting down...")
 
 
@@ -724,6 +744,8 @@ async def health_check():
 
 
 def _check_gpu() -> bool:
+    if LIVE_ONLY:
+        return False
     try:
         import torch
         return torch.cuda.is_available()
