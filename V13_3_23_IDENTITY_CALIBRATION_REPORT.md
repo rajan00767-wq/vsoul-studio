@@ -1,0 +1,7 @@
+# V13.3.23 Identity calibration
+
+The isolated calibration harness validates explicit pair authorization, input digests, consistent image/session metadata and identity-disjoint calibration and holdout splits. It records genuine and hard impostor pairs, cross-session and edited observations, and detection abstentions. With a pre-frozen independently selected cosine threshold, it reports empirical false matches and false non-matches among scored pairs and 95% Wilson intervals on a deterministic identity-disjoint subset for each class. Abstentions are separately counted and must remain in the coverage denominator. A subset interval describes the subset and cannot certify the full cohort.
+
+Pair entries require `id`, `split`, `authorized`, and `left` and `right` records with `path`, `sha256`, `identity`, `session` and optional `edited`. `hard_impostor` is optional at pair level. Use authorized original/edited and different-session genuine examples, plus hard impostors sampled independently by identity. Select the operating point on calibration after specifying a maximum false-match risk and confidence bound. Freeze the threshold before independent holdout review. Keep pair manifests and embeddings out of Git.
+
+No sufficient authorized multi-identity cohort was established. One diagnostic comparison with archived F0 scored 0.958875. No threshold, false-match estimate, false-non-match estimate or acceptance decision was derived from that sample.
