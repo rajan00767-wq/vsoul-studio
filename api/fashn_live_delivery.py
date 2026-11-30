@@ -72,6 +72,11 @@ def review_live_fashn(person, garment, background, job_id, *, destination, schoo
     person, garment = Path(person).resolve(), Path(garment).resolve()
     if not person.is_file() or not garment.is_file():
         raise ValueError("Two existing image files are required")
+    phase1_manifest = os.getenv("VSOUL_PHASE1_INTAKE_MANIFEST")
+    if phase1_manifest:
+        from api.school_id_phase1 import reviewed_source_file
+
+        reviewed_source_file(person, phase1_manifest)
     if re.fullmatch(r"\s*\d{1,3}(\s*,\s*\d{1,3}){2}\s*", background):
         channels = list(map(int, background.split(",")))
         if max(channels) > 255:

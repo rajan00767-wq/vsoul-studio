@@ -48,6 +48,36 @@ BLUE_PROMPT = (
     "Preserve those details, the original pose, natural skin texture, and crop. Do not beautify the face or "
     "change the background. Return one photograph, with no panels or borders."
 )
+
+
+def professional_uniform_prompt(profile):
+    if profile.get("tie") not in {"absent", "reference"} or profile.get("badge") not in {"absent", "reference"}:
+        raise ValueError("Declare tie and badge requirements in the approved profile")
+    return (
+        "Edit only Picture 1. Replace only the student's original clothing with the exact uniform in Picture 2. "
+        "Make the uniform neatly pressed and naturally fitted at the shoulders, with aligned collar points, "
+        "a straight centered button placket and accurate colors and plaid. Remove all visible old clothing. "
+        + ("Keep the exact reference badge and placement. " if profile["badge"] == "reference" else "Use no badge. ")
+        + ("Keep the exact reference tie. " if profile["tie"] == "reference" else "Use no tie. ")
+        + "Preserve the original recognizable face, facial proportions, expression, skin tone and texture, "
+          "neck anatomy, hairstyle, braids, ribbons, ties in hair, glasses, bindi, earrings and other accessories. "
+          "Do not reshape, beautify, smooth, whiten, or reconstruct the face. Preserve the original head "
+          "orientation, framing, lighting and background. Return one photograph with no panels or borders."
+    )
+
+
+def professional_refinement_prompt(profile):
+    return (
+        "Refine only the existing uniform in Picture 1. Use Picture 2 as the approved reference. "
+        "Straighten the button placket, align the collar and press the existing fabric without "
+        "changing neck or shoulder anatomy, coverage, skin, hair or accessories. "
+        + professional_uniform_prompt(profile).replace(
+            "Replace only the student's original clothing with the exact uniform in Picture 2.",
+            "Maintain the existing uniform and its approved design from Picture 2."
+        ).replace("Remove all visible old clothing. ", "")
+    )
+
+
 LOADER_CONFIGS = {
     "processor": {"added_tokens.json", "merges.txt", "preprocessor_config.json", "special_tokens_map.json",
                   "tokenizer_config.json", "tokenizer.json", "video_preprocessor_config.json", "vocab.json"},
@@ -103,7 +133,7 @@ def validate_artifacts():
     return len(expected), len(files) + 1
 
 
-def run(only_smoke=False, experiment="A"):
+def run(only_smoke=False, experiment="A", case=None):
     from PIL import Image
     from v13_3_23_minimal import read_bgr
 
@@ -131,6 +161,47 @@ def run(only_smoke=False, experiment="A"):
         garment = checked_file(base.ACCEPT, f"{cohort}/uniform_reference.png",
                                "f15d4a4b48da2b67c14c9e54bfe7098601e2e244bdd0d9cad39901cbced783e9")
         extra_images = (comparison_path, garment)
+    elif experiment == "professional_uniform":
+        manifest = json.loads((DEST / "uniform_comparison_intake.json").read_bytes())
+        if case not in manifest["cases"]:
+            raise ValueError("Select an authorized comparison case")
+        selected = manifest["cases"][case]
+        source_path = base.ACCEPT / selected["source"]
+        source_hash = selected["source_sha256"]
+        comparison_path = source_path
+        reference = manifest["uniform_reference"]
+        garment = checked_file(base.ACCEPT, reference["path"], reference["sha256"])
+        extra_images = (garment,)
+        prefix = f"qwen_uniform_{case}"
+        prompt = professional_uniform_prompt(manifest["school_profile"])
+    elif experiment in {"phase1_direct", "professional_refinement"}:
+        sys.path.insert(0, str(base.ROOT))
+        from api.school_id_phase1 import route_decision, source_decision
+
+        manifest = json.loads((DEST / "phase1_comparison_intake.json").read_bytes())
+        if case not in manifest["cases"]:
+            raise ValueError("Select an authorized Phase 1 case")
+        selected = manifest["cases"][case]
+        reference = manifest["uniform_reference"]
+        garment = checked_file(base.ACCEPT, reference["path"], reference["sha256"])
+        comparison_path = checked_file(base.ACCEPT, selected["source"], selected["source_sha256"])
+        source_path, source_hash = comparison_path, selected["source_sha256"]
+        intake = source_decision(selected.get("source_face_reason"), selected["source_review"])
+        if intake != "ELIGIBLE":
+            raise ValueError(intake)
+        prefix = f"qwen_phase1_{case}"
+        prompt = professional_uniform_prompt(manifest["school_profile"])
+        extra_images = (garment,)
+        if experiment == "professional_refinement":
+            decision = route_decision("fashn_qwen_refinement", source=intake,
+                                      observed_face=selected["intermediate_face_valid"],
+                                      findings=selected["intermediate_review"])
+            if decision != "UNIFORM_REFINEMENT_REQUIRED":
+                raise ValueError(decision)
+            source_path = base.ACCEPT / selected["intermediate"]
+            source_hash = selected["intermediate_sha256"]
+            prefix = f"qwen_refinement_{case}"
+            prompt = professional_refinement_prompt(manifest["school_profile"])
     if not only_smoke and (DEST / f"{prefix}_claim.json").exists():
         raise RuntimeError(f"Experiment {experiment} already entered generation")
     lora, steps = (LORA_EIGHT, 8) if experiment == "C" else (LORA, 4)
@@ -259,7 +330,9 @@ def run(only_smoke=False, experiment="A"):
         timed("adapter_load", pipe.load_lora_weights, str(lora.parent), weight_name=lora.name,
               adapter_name="lightning", **local)
         with (DEST / f"{prefix}_claim.json").open("x", encoding="utf-8") as claim:
-            operation = {"lighting": "lighting_only", "blue_uniform": "garment_only"}.get(experiment, "pose_only")
+            operation = {"lighting": "lighting_only", "blue_uniform": "garment_only",
+                         "professional_uniform": "garment_only", "phase1_direct": "garment_only",
+                         "professional_refinement": "garment_refinement"}.get(experiment, "pose_only")
             json.dump({"pid": os.getpid(), "seed": 42, "steps": steps, "operation": operation,
                        "experiment": experiment, "prompt": prompt, "adapter": lora.name,
                        "true_cfg_scale": 1.0, "size": size, "source_size": image.size,
@@ -302,10 +375,12 @@ def run(only_smoke=False, experiment="A"):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("mode", choices=("preflight", "smoke", "pose"))
-    cli.add_argument("--experiment", choices=("A", "B", "C", "lighting", "blue_uniform"), default="A")
+    cli.add_argument("--experiment", choices=("A", "B", "C", "lighting", "blue_uniform", "professional_uniform",
+                                               "phase1_direct", "professional_refinement"), default="A")
+    cli.add_argument("--case", choices=("boy", "braids", "fashn_failure", "earrings"))
     args = cli.parse_args()
     if args.mode == "preflight":
         print(validate_artifacts())
     else:
         enter()
-        run(only_smoke=args.mode == "smoke", experiment=args.experiment)
+        run(only_smoke=args.mode == "smoke", experiment=args.experiment, case=args.case)
