@@ -1,6 +1,6 @@
 # V13.3.36 Professional School ID Quality Finalization
 
-The proposed badge-free reference is ready for operator inspection. The three controlled Qwen generations are pending approval of that exact file. The evidence archive contains the V13.3.35 originals and results and the new cached diagnostics and school ID previews. It contains no fresh V13.3.36 Qwen result.
+The operator approved the exact badge-free reference for controlled testing. Three fresh runs compare that reference with the archived V13.3.35 results. Approval was limited to the reference asset. Photographs and production promotion require separate review.
 
 The guarded comparison reuses Qwen Image Edit 2511 GGUF, the existing four-step Lightning adapter, seed 42, true CFG 1.0 and the 512/384 portrait/reference settings. It verifies the archived prompt and the approval hash, then reuses the original source intake. Run order is earrings, yellow braid ties and short-haired boy. The approved reference is the only intended inference change. FASHN remains the secondary engine. No hybrid refinement, higher-resolution run, new model or production change was made.
 
@@ -20,10 +20,30 @@ A pale line follows the inner V of the new collar/placket in the raw boy and bra
 
 ## Dispositions and runtime
 
-The cached boy previews remain review required. The V13.3.35 braid raw remains review required. The V13.3.35 earrings raw failed garment fit due to its visible crest and is included only as evidence. Three color variants share one historical generation. The V13.3.36 CPU diagnostics took about 1.4 seconds on this machine. Prior Qwen 512/384 runs took 233.19–258.69 seconds with sampled peak device memory of 5906.10–5960.10 MiB on the RTX 5050. This version has no new Qwen runtime or VRAM measurements. Production latency and throughput remain untested.
+The cached boy previews and the new qualified previews remain review required. Three background colors or two finishing methods are variants of the same input photograph. Historical V13.3.35 results remain in the archive, including the rejected earrings output. Production GPU latency and throughput remain untested.
 
-The comparison uses the previously admitted local Qwen, Lightning, BiRefNet and YuNet artifacts. The evidence includes the previously reviewed Qwen and BiRefNet manifests. The CPU diagnostics did not run either generative inference or new matting. The new isolated WFP scope has been prepared but not activated. No frozen case was executed.
+Normal Windows passed all 40 selected regressions. The four narrow prompt, validation and finishing suites also passed 11 tests in the restricted shell.
 
-After reference approval, compare the complete raw outputs by source and report visible crest, fabric continuity, collar and placket, neck and shoulders, skin and accessories. Retain only visually qualified previews in review. Production promotion requires broader authorized validation.
+## Controlled reference results
 
-Normal Windows passed all 39 selected regressions. The four narrow prompt and validation suites also passed 10 tests in the restricted shell.
+| Case | Visible badge or lettering, V13.3.35 → V13.3.36 | SFace cosine, prior → fresh | Aligned cheek contrast, prior → fresh |
+|---|---|---:|---:|
+| Earrings | Visible crest → clear checked pocket | 0.947457 → 0.940512 | 3.341 → 2.855 |
+| Yellow braid ties | None → none on visible fabric | 0.913540 → 0.917415 | 6.434 → 6.188 |
+| Short-haired boy | None → none on visible fabric. Expected badge area largely outside the frame. | 0.955414 → 0.956917 | 6.469 → 7.478 |
+
+The approved clean reference resolves the observed crest-copy failure on the earrings portrait. The face and smile remain recognizable, with mild extra smoothing in the measured cheek region and a small decrease in diagnostic similarity. Both earrings and the recognizable hairstyle remain. The target navy collar, blue checked fabric and straight placket replace the white shirt and original tie. The new pocket plaid has a slight offset at the seam.
+
+The braid case retains the yellow ties, both braids, earrings and necklace. The model still softens source skin grain and fine strands. The original green polo is no longer visible. The boy retains a recognizable expression and hairstyle and shows a neat collar and continuous neck and shoulders, with minor plaid bending at the shoulders. Thin bright inner collar edges persist on the boy and braid raws. The three outputs follow the no-tie profile. There is no clear visible source clothing residue in the full fresh photographs. Exact textile pattern reproduction remains unverified.
+
+| Run | Component loads (s) | Prompt encoding (s) | Denoise (s) | Decode (s) | Total (s) | CUDA allocated / reserved (MiB) | Peak device sampled (MiB) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Earrings | 37.06 | 22.24 | 77.84 | 7.31 | 252.03 | 5539.02 / 5580.00 | 5930.10 |
+| Braids | 36.00 | 22.28 | 75.78 | 7.02 | 235.33 | 5530.42 / 5556.00 | 5906.10 |
+| Boy | 39.17 | 22.18 | 77.28 | 8.01 | 239.49 | 5560.01 / 5610.00 | 5960.10 |
+
+The totals include admission, staging, GPU smoke and diagnostics in isolated runs on the RTX 5050. Archived and fresh source copies, model dimensions and all matched generation claims were verified. The small sample supports using the clean reference for broader authorized development validation. Production acceptance remains open for facial texture, fine-edge and crop handling, broader uniform fidelity, and measured server latency and throughput.
+
+The boy passed wider school ID framing and has three review-only previews plus their existing-finishing comparisons. The earrings and braids results have full-frame masters and edge panels. The earrings case failed the configured face-resolution gate, and the braid crop would cut visible hair. These abstentions do not count as delivered previews. None of the photographs was approved.
+
+All three Qwen processes and the BiRefNet finishing process have matching WFP deny evidence. Windows audit policy was restored to No Auditing and the temporary outbound rule was removed. The same local component admission was used throughout.
