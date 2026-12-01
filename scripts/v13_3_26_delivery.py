@@ -63,7 +63,8 @@ def validate_background(image, alpha, background):
             and bool(np.all(pixels[clear] == color)))
 
 
-def framing_plan(alpha, eyes, face_height, source_scale, *, size=SIZE, headroom=None, chest=1.0):
+def framing_plan(alpha, eyes, face_height, source_scale, *, size=SIZE, headroom=None, chest=1.0,
+                 reviewed_head_bottom=None):
     """Fit the connected head envelope, with bounded centering and upper-chest framing."""
     alpha = normalized_alpha(alpha)
     height, width = alpha.shape
@@ -80,6 +81,10 @@ def framing_plan(alpha, eyes, face_height, source_scale, *, size=SIZE, headroom=
         return {"status": "review_required", "reason": "no_face_connected_foreground"}
     # The lower cutoff limits shoulder interference. It is not a ribbon classifier.
     cutoff = min(height, math.ceil(y + .65 * face_height))
+    if reviewed_head_bottom is not None:
+        if not y < reviewed_head_bottom <= cutoff:
+            raise ValueError("Invalid reviewed lower head boundary")
+        cutoff = reviewed_head_bottom
     rows, columns = np.where(labels[:cutoff] == anchor)
     if not len(rows):
         return {"status": "review_required", "reason": "no_head_envelope"}

@@ -50,3 +50,18 @@ The RTX 5050 run recorded 239.79 seconds total, with 36.38 seconds component loa
 ## Offline verification completed
 
 The isolated worker PID 16068 recorded Winsock denial 10013 and a matching Windows Filtering Platform event 5157 (record 4635032). Collection succeeded on retry. The temporary firewall rule was removed and Windows audit policy was verified restored to No Auditing. No generation was repeated.
+
+## Accessory-policy correction and reassessment
+
+Phase 1 defaults to removing personal neck accessories, including chains, beads and pendants, while preserving natural neck skin and anatomy. The school profile can set PRESERVE for an alternate neck requirement. Hair, facial, ear and school-uniform accessories are reviewed separately. Original clothing ties, badges and logos are replaced under the configured target-uniform rules. Missing required ribbons, glasses or earrings and defective neck anatomy continue to block finishing. Historical prompts and reviews are retained; future V13.3.37 Qwen runs use the explicit neck policy without changing the model, seed, steps, guidance or resolution.
+
+The original 0/1 decision remains in the historical record. The new REMOVE-policy review is bound to the same raw SHA-256, 966d8149f11f6d85227be6da750c832d8c4fdaf3a29534ee403b5090bc275d4e. The missing necklace is now compliant. The recognizable face, clips, pigtails, earrings and bindi remain. The neck and shoulders are connected and the uniform is badge-free, with no visible original pink clothing. Minor plaid distortion and a narrow pale collar edge remain.
+
+BiRefNet ran once on the existing raw. The first crop flagged the peripheral right pigtail against the input side at rows 282–293. A visually reviewed mandatory head boundary at raw y=258 includes the ears and facial landmarks. The crop still checks the entire face box and accessory boxes independently. The final crop [1, -22, 400, 477] adds only top background where needed and preserves the visible pigtails and shoulders. The same registered matte and full masters produced white, blue and custom #E8F0F8 previews at 384 × 480 and 240 DPI, all named 78990.png. A trace of edge softness and source color remains around fine hair. The final photographs qualify for review under the updated policy.
+
+| Policy | Eligible denominator | Review candidates | First-pass visual acceptance | Explicitly approved |
+|---|---:|---:|---:|---:|
+| Historical preservation policy | 1 | 0 | 0/1 | 0 |
+| Updated REMOVE policy, same generation | 1 | 1 | 1/1 | 0 |
+
+The updated result counts one portrait across all three backgrounds. No additional Qwen run was made. BiRefNet loaded in 19.80 seconds, generated the matte in 1.53 seconds and ran in 28.62 seconds end to end. Peak CUDA allocated and reserved memory were 3,208.60 and 4,400.00 MiB. The CPU crop replay took approximately 0.50 seconds. Finishing worker isolation, deny event collection and Windows cleanup were verified. All 51 selected regressions passed, including approved-only export. Nine more eligible originals are needed before the ten-source pilot can conclude.

@@ -15,6 +15,8 @@ REFERENCE = "e391b663d22db6d0722b864eccda48e89f25349b7ceef4e9f03eae8b54d912f0"
 
 
 def launch(case):
+    from api.school_id_phase1 import DEFAULT_NECK_ACCESSORY_POLICY
+
     if VERSION != "37":
         raise ValueError("Use the V13.3.37 offline runtime")
     manifest_path = DEST / "phase1_comparison_intake.json"
@@ -24,8 +26,11 @@ def launch(case):
             or manifest["uniform_reference"]["sha256"] != REFERENCE):
         raise ValueError("Missing exact batch reference approval")
     prior = json.loads((DEST.parent / "v13_3_36/qwen_badge_free_boy_a_claim.json").read_bytes())
-    if professional_uniform_prompt(manifest["school_profile"]) != prior["prompt"]:
+    profile = dict(manifest["school_profile"])
+    neck_policy = profile.pop("neck_accessories", DEFAULT_NECK_ACCESSORY_POLICY)
+    if professional_uniform_prompt(profile) != prior["prompt"]:
         raise ValueError("Prompt differs from the locked run")
+    professional_uniform_prompt({**profile, "neck_accessories": neck_policy})
     selected = manifest["cases"][case]
     submitted = json.loads((DEST / "submitted_hash_geometry.json").read_bytes())
     audit = submitted[selected["original_filename"]]
@@ -38,7 +43,7 @@ def launch(case):
     (DEST / f"{case}_cpu_intake.json").write_text(json.dumps(outcome, indent=2), encoding="utf-8")
     if outcome["status"] != "GEOMETRY_PASS":
         raise ValueError(outcome["status"])
-    run(experiment="badge_free_resolution", case=case, resolution="a")
+    run(experiment="badge_free_resolution", case=case, resolution="a", neck_accessory_policy=neck_policy)
 
 
 if __name__ == "__main__":

@@ -21,13 +21,19 @@ sys.path.insert(0, str(ROOT))
 
 
 def finish(case):
-    from api.school_id_phase1 import GARMENT_CHECKS, PROTECTED_CHECKS, badge_free_review
+    from api.school_id_phase1 import GARMENT_CHECKS, PROTECTED_CHECKS, accessory_decision, badge_free_review
 
     if VERSION != "37":
         raise ValueError("Use the V13.3.37 offline runtime")
     started = perf_counter()
-    review = json.loads((DEST / f"{case}_raw_review.json").read_bytes())
-    if (any(review["findings"].get(check) != "pass" for check in GARMENT_CHECKS + PROTECTED_CHECKS)
+    review = json.loads((DEST / f"{case}_policy_review.json").read_bytes())
+    if (DEST / f"{case}_raw_review.json").is_file() or "historical_review_sha256" in review:
+        historical = checked_file(DEST, f"{case}_raw_review.json", review["historical_review_sha256"])
+        if json.loads(historical.read_bytes())["raw_sha256"] != review["raw_sha256"]:
+            raise ValueError("Reassessment must refer to the historical raw")
+    checks = tuple(check for check in PROTECTED_CHECKS + GARMENT_CHECKS if check != "hair_accessories")
+    if (any(review["findings"].get(check) != "pass" for check in checks)
+            or accessory_decision(review["accessories"], review["neck_policy"]) != "ACCESSORY_CHECK_PASSED"
             or badge_free_review(review["badge_findings"]) != "BADGE_FREE_CHECK_PASSED"):
         raise ValueError("Raw review does not permit finishing")
     raw = checked_file(DEST, f"qwen_badge_free_{case}_a_corrected.png", review["raw_sha256"])
@@ -58,7 +64,8 @@ def finish(case):
         output.mkdir(parents=True, exist_ok=False)
         Image.fromarray(alpha).save(output / "alpha.png")
         plan = adaptive_plan(alpha, face, review["source_size"], profile, context_reviewed=True,
-                             accessory_boxes=review.get("accessory_boxes", []))
+                             accessory_boxes=review.get("accessory_boxes", []),
+                             reviewed_head_bottom=review.get("reviewed_head_bottom"))
         foreground, _ = decontaminate(rgb, alpha)
         paths = {}
         for label, bg in BACKGROUNDS.items():

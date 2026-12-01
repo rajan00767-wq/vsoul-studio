@@ -53,6 +53,18 @@ BLUE_PROMPT = (
 def professional_uniform_prompt(profile):
     if profile.get("tie") not in {"absent", "reference"} or profile.get("badge") not in {"absent", "reference"}:
         raise ValueError("Declare tie and badge requirements in the approved profile")
+    neck_policy = profile.get("neck_accessories")
+    neck_instruction = {
+        "REMOVE": ". Remove personal neck accessories, including necklaces, chains, beads and pendants, "
+                  "to produce a clean professional school ID photograph. ",
+        "PRESERVE": " and personal neck jewelry. ",
+    }
+    if neck_policy is not None and neck_policy not in neck_instruction:
+        raise ValueError("Unknown neck accessory policy")
+    accessory_end = (" and other accessories. " if neck_policy is None else
+                     neck_instruction[neck_policy] + "Preserve natural neck skin and anatomy. "
+                     "Remove original clothing ties, badges and logos. "
+                     "Follow the configured school uniform tie and badge requirements. ")
     return (
         "Edit only Picture 1. Replace only the student's original clothing with the exact uniform in Picture 2. "
         "Make the uniform neatly pressed and naturally fitted at the shoulders, with aligned collar points, "
@@ -63,8 +75,10 @@ def professional_uniform_prompt(profile):
            "through those areas without patches or texture distortion. ")
         + ("Keep the exact reference tie. " if profile["tie"] == "reference" else "Use no tie. ")
         + "Preserve the original recognizable face, facial proportions, expression, skin tone and texture, "
-          "neck anatomy, hairstyle, braids, ribbons, ties in hair, glasses, bindi, earrings and other accessories. "
-          "Do not reshape, beautify, smooth, whiten, or reconstruct the face. Preserve the original head "
+          "neck anatomy, hairstyle, braids, ribbons, ties in hair, glasses, bindi, earrings"
+        + (", hair clips" if neck_policy is not None else "")
+        + accessory_end
+        + "Do not reshape, beautify, smooth, whiten, or reconstruct the face. Preserve the original head "
           "orientation, framing, lighting and background. Return one photograph with no panels or borders."
     )
 
@@ -136,7 +150,7 @@ def validate_artifacts():
     return len(expected), len(files) + 1
 
 
-def run(only_smoke=False, experiment="A", case=None, resolution="a"):
+def run(only_smoke=False, experiment="A", case=None, resolution="a", neck_accessory_policy=None):
     from PIL import Image
     from v13_3_23_minimal import read_bgr
 
@@ -195,7 +209,10 @@ def run(only_smoke=False, experiment="A", case=None, resolution="a"):
         if intake != "ELIGIBLE":
             raise ValueError(intake)
         prefix = f"qwen_phase1_{case}"
-        prompt = professional_uniform_prompt(manifest["school_profile"])
+        profile = dict(manifest["school_profile"])
+        if neck_accessory_policy is not None:
+            profile["neck_accessories"] = neck_accessory_policy
+        prompt = professional_uniform_prompt(profile)
         extra_images = (garment,)
         if experiment == "badge_free_resolution":
             if manifest["school_profile"]["badge"] != "absent":
