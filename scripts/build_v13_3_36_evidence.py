@@ -30,9 +30,26 @@ def package():
         for suffix in ("original.png", "corrected.png", "result.json", "claim.json"):
             path = BASELINE / f"qwen_badge_free_{case}_a_{suffix}"
             files[f"v13_3_35/{case}/{suffix}"] = path
-    for pattern in ("qwen_badge_free_*", "wfp*.json", "wfp_cleanup_verification.txt"):
+    for pattern in ("qwen_badge_free_*", "wfp*.json", "wfp_cleanup_verification.txt",
+                    "*_console.txt", "fresh_metrics.json", "fresh_visual_review.json", "finishing_approval.json",
+                    "reference_operator_approval.json", "phase1_comparison_intake.json"):
         for path in DEST.glob(pattern):
             files[f"v13_3_36/{path.name}"] = path
+    finishing = DEST / "fresh_finishing"
+    for path in finishing.rglob("*"):
+        if path.is_file():
+            files[f"fresh_finishing/{path.relative_to(finishing).as_posix()}"] = path
+    finishing_receipt = finishing / "receipt.json"
+    if finishing_receipt.is_file():
+        intake = json.loads((DEST / "finishing_approval.json").read_bytes())
+        for case, result in json.loads(finishing_receipt.read_bytes())["cases"].items():
+            if result.get("framing", {}).get("status") != "framing_pass":
+                continue
+            for method in ("existing", "experimental"):
+                for color in ("white", "blue", "custom"):
+                    with Image.open(finishing / case / method / color / intake[case]["original_filename"]) as preview:
+                        assert list(preview.size) == result["size"]
+                        assert all(abs(dpi - result["dpi"]) < .01 for dpi in preview.info["dpi"])
     for label in ("white", "blue", "custom"):
         files[f"v13_3_35/finished/{label}/casual_shirt.png"] = BASELINE / "finished_review" / label / "casual_shirt.png"
     files["v13_3_35/finished/alpha.png"] = BASELINE / "finished_review/alpha.png"
