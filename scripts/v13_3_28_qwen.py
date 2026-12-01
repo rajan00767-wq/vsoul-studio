@@ -74,6 +74,10 @@ def professional_uniform_prompt(profile):
            "including any shown in either image. Continue the surrounding cloth and pattern naturally "
            "through those areas without patches or texture distortion. ")
         + ("Keep the exact reference tie. " if profile["tie"] == "reference" else "Use no tie. ")
+        + ("Use only the approved target school uniform. Do not add undershirts, inner T-shirts, "
+           "white neckline inserts, additional collars, unapproved ties or any garment layers absent "
+           "from the reference. Maintain natural exposed neck skin. "
+           if profile.get("strict_uniform_layers") is True else "")
         + "Preserve the original recognizable face, facial proportions, expression, skin tone and texture, "
           "neck anatomy, hairstyle, braids, ribbons, ties in hair, glasses, bindi, earrings"
         + (", hair clips" if neck_policy is not None else "")

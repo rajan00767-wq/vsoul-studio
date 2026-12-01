@@ -1,0 +1,9 @@
+# V13.3.38 Automatic Framing
+
+V13.3.37 found one automatic framing success among nine qualified raws. The V13.3.38 opt-in solver searches feasible crop heights and headroom values near the requested profile, including the maximum supported by available width. It uses YuNet face geometry, the registered alpha, the full face box, observed crown and bilateral upper-chest matte support. The lower face landmark estimate can help narrow the candidate envelope. The crop still protects the original head band from side clipping. The solver uses no photograph-specific coordinates and no manual accessory boxes. Top padding remains limited to a supported empty top row. No shoulder or hair extension is generated.
+
+Eight of nine cached cases produced geometrically feasible crops. The trial held 78990.png, where the wider peripheral hair support remains incompatible with the protected crop. In 14.jpeg, the geometric candidate retains the head and face but is tighter at the collar than the assisted review, so retain the prior composition. Other geometry-pass cases retain visible crown, face, shoulders and required visible accessories in the white comparisons. Semantic accessory coverage and shoulder posture remain visual review items. Geometric pass does not confer approval or retroactively change V13.3.37 counts.
+
+DWPose archived observations are not registered to these nine Qwen raws. They may corroborate shoulder position in a later independent test, but no DWPose validity or gain was measured here. Eye-line and matte data cannot reliably identify all accessory classes. These cached outcomes do not support changing production defaults.
+
+Seven of the eight feasible experimental crops were visually preferable or comparable to the prior review framing. The eighth is 14.jpeg; its prior assisted version has better upper-chest depth. The held 78990.png retains the approved-for-review framing from V13.3.37. Neither set has operator approval.
