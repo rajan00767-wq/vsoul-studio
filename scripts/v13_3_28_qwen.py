@@ -154,7 +154,14 @@ def validate_artifacts():
     return len(expected), len(files) + 1
 
 
-def run(only_smoke=False, experiment="A", case=None, resolution="a", neck_accessory_policy=None):
+def run(only_smoke=False, experiment="A", case=None, resolution="a", neck_accessory_policy=None,
+        generation_size=None):
+    if generation_size is not None and (
+        experiment != "badge_free_resolution" or resolution != "a"
+        or len(generation_size) != 2 or max(generation_size) != 512
+        or any(not isinstance(side, int) or side < 64 or side % 16 for side in generation_size)
+    ):
+        raise ValueError("The experimental output canvas must match the locked 512-pixel profile")
     from PIL import Image
     from v13_3_23_minimal import read_bgr
 
@@ -318,6 +325,8 @@ def run(only_smoke=False, experiment="A", case=None, resolution="a", neck_access
         image.save(DEST / f"{prefix}_original.png")
         size = tuple(max(64, 16 * round(v * portrait_edge / max(image.size) / 16)) for v in image.size)
         reference = image.resize(size, Image.Resampling.LANCZOS)
+        if generation_size is not None:
+            size = generation_size
         conditioning = [reference]
         for path in extra_images:
             with Image.open(path) as extra:
