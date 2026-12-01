@@ -1,0 +1,5 @@
+# V13.3.38 Background Quality
+
+The replay used a single historical registered BiRefNet HR matte per image. Alpha remains byte-for-byte untouched in processing. The existing edge method and the experimental multicolor RGB method are compared at identical crop and scale against white, blue, green, custom and transparent backgrounds. Full transparent masters and enlarged hair and shoulder comparisons are included. Opaque interiors are unchanged by decontamination.
+
+The RGB trial requires nearby opaque and clear evidence and a close match to their alpha-weighted color mixture before subtracting a bounded background contribution. It selected 602 pixels across nine photographs, including zero in 78990.png, 8.jpeg and 10.jpeg. This is a small, localized effect. The low-support colored fringe around long hair in 8.jpeg remains visible on light backgrounds. Existing soft alpha transitions and shoulder edge softness persist where the measured signal is inadequate. Changes cannot reconstruct missing strands. No global alpha erosion, blur, hair removal, opacity alteration or re-matting was used. Keep the method experimental.
