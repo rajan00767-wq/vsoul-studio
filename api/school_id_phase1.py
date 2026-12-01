@@ -7,6 +7,19 @@ from pathlib import Path
 SOURCE_CHECKS = ("clarity", "pose", "gaze", "lighting", "neck_shoulders", "garment_context", "complete_hair")
 PROTECTED_CHECKS = ("identity", "neck", "shoulders", "hair_accessories")
 GARMENT_CHECKS = ("collar", "placket", "fitting", "pattern", "badge_tie", "source_clothing")
+DEFAULT_NECK_ACCESSORY_POLICY = "REMOVE"
+PRESERVED_ACCESSORIES = ("hair", "facial", "ear")
+
+
+def accessory_decision(findings, neck_policy=DEFAULT_NECK_ACCESSORY_POLICY):
+    expected_neck = {"REMOVE": {"removed", "absent"}, "PRESERVE": {"retained", "absent"}}
+    if neck_policy not in expected_neck:
+        raise ValueError("Unknown neck accessory policy")
+    if (any(findings.get(name) != "pass" for name in PRESERVED_ACCESSORIES)
+            or findings.get("neck") not in expected_neck[neck_policy]
+            or findings.get("school_uniform") != "pass"):
+        return "ACCESSORY_REVIEW_REQUIRED"
+    return "ACCESSORY_CHECK_PASSED"
 
 
 def badge_free_review(findings):
@@ -44,7 +57,8 @@ def reviewed_source_file(person, manifest_path):
         raise ValueError(f"{decision}: {', '.join(([reason] if reason else []) + missing)}")
 
 
-def route_decision(route, *, source, observed_face=False, findings=None, refinement_attempted=False):
+def route_decision(route, *, source, observed_face=False, findings=None, refinement_attempted=False,
+                   accessories=None, neck_policy=DEFAULT_NECK_ACCESSORY_POLICY):
     if route not in {"qwen_direct", "fashn_direct", "fashn_qwen_refinement"}:
         raise ValueError("Select a supported development route")
     if source != "ELIGIBLE":
@@ -57,11 +71,15 @@ def route_decision(route, *, source, observed_face=False, findings=None, refinem
         ("identity", "IDENTITY_REVIEW_REQUIRED", "IDENTITY_REVIEW_REQUIRED"),
         ("neck", "COLLAR_BOUNDARY_FAILED", "FINAL_REVIEW_REQUIRED"),
         ("shoulders", "SHOULDER_BOUNDARY_FAILED", "FINAL_REVIEW_REQUIRED"),
-        ("hair_accessories", "ACCESSORY_REVIEW_REQUIRED", "ACCESSORY_REVIEW_REQUIRED"),
     ):
         status = findings.get(key)
         if status != "pass":
             return failed if status == "fail" else uncertain
+    if accessories is None:
+        if findings.get("hair_accessories") != "pass":
+            return "ACCESSORY_REVIEW_REQUIRED"
+    elif accessory_decision(accessories, neck_policy) != "ACCESSORY_CHECK_PASSED":
+        return "ACCESSORY_REVIEW_REQUIRED"
     if any(findings.get(key) == "fail" for key in GARMENT_CHECKS):
         return "GARMENT_FIT_FAILED"
     if (route == "fashn_qwen_refinement" and not refinement_attempted

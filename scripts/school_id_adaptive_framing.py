@@ -66,7 +66,8 @@ def preflight(path, manifest, detector, profile):
         return source_geometry(image.convert("RGB"), detector, profile)
 
 
-def adaptive_plan(alpha, face, original_size, profile, *, context_reviewed, accessory_boxes=()):
+def adaptive_plan(alpha, face, original_size, profile, *, context_reviewed, accessory_boxes=(),
+                  reviewed_head_bottom=None):
     """Fit the head and upper chest. Lower hair is classified at the bottom boundary."""
     if not context_reviewed:
         return {"status": "review_required", "reasons": ["neck_shoulders_and_chest_review_required"]}
@@ -76,8 +77,11 @@ def adaptive_plan(alpha, face, original_size, profile, *, context_reviewed, acce
     height, width = alpha.shape
     scale = min(original_size[0] / width, original_size[1] / height)
     eyes = face.landmarks[:2].mean(axis=0)
+    if reviewed_head_bottom is not None and reviewed_head_bottom < float(face.landmarks[:, 1].max()):
+        raise ValueError("Reviewed head boundary would exclude facial landmarks")
     result = framing_plan(alpha, eyes, float(face.box[3]), scale, size=profile.size,
-                          headroom=profile.headroom, chest=profile.chest)
+                          headroom=profile.headroom, chest=profile.chest,
+                          reviewed_head_bottom=reviewed_head_bottom)
     if result["status"] != "framing_pass":
         return result
     left, top, right, bottom = result["crop_box"]

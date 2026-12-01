@@ -9,3 +9,7 @@ The reference hash and batch-only approval are verified. Nine more distinct elig
 Existing commercial admission, architecture, defaults and frozen cases were preserved. The offline control and actual worker both have matching WFP deny evidence. The temporary firewall rule was removed and the saved audit policy was verified restored to No Auditing.
 
 All 43 selected Windows regression tests passed. The separate raw-review gate check confirmed that the failed output cannot enter matting.
+
+## Updated policy readiness
+
+The original 0/1 result remains in the audit trail. Under the corrected REMOVE policy, the same raw completed photographic finishing and qualifies as one review candidate. The crop uses a reviewed boundary for mandatory head coverage and checks the full face and required accessories independently. Three preview backgrounds count as one candidate. No photograph was approved and no additional Qwen generation occurred. The updated 1/1 result is evidence for this single portrait. Recurrence, broader quality and production performance remain unverified. Nine additional eligible originals are still required.
