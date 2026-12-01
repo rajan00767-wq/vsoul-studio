@@ -107,17 +107,29 @@ def replay():
                         "accessory_failures": 0, "matting_failures": 0, "framing_failures": 0,
                         "review_candidates": 0, "approved": 0, "acceptance_rate": None,
                         "gpu_runtime_and_memory": None}}
+    batch_metrics = DEST / "batch_metrics.json"
+    if batch_metrics.is_file():
+        output["fresh"] = json.loads(batch_metrics.read_bytes())
     (DEST / "framing_metrics.json").write_text(json.dumps(output, indent=2), encoding="utf-8")
 
 
 def package():
     files = {p.name: p for p in ROOT.glob("V13_3_37_*REPORT.md")}
     for pattern in ("*_comparison.png", "framing_metrics.json", "regressions*.txt",
-                    "checkpoint.txt", "authorization_inventory.json", "intake_cli.txt"):
+                    "checkpoint.txt", "authorization_inventory.json", "intake_cli.txt",
+                    "submitted_hash_geometry.json", "batch_metrics.json", "phase1_comparison_intake.json",
+                    "student_*_cpu_intake.json", "student_*_raw_review.json", "*_console.txt",
+                    "wfp*.json", "wfp_cleanup_verification.txt", "control_probe.json", "os_probe.json"):
         for path in DEST.glob(pattern):
-            files[path.name] = path
-    for path in (DEST / "preview").rglob("*.png"):
-        files[path.relative_to(DEST).as_posix()] = path
+            if path.is_file():
+                files[path.name] = path
+    for directory in ("preview", "batch_sources", "fresh_finishing"):
+        for path in (DEST / directory).rglob("*"):
+            if path.is_file():
+                files[path.relative_to(DEST).as_posix()] = path
+    for path in DEST.glob("qwen_badge_free_student_*"):
+        if path.is_file():
+            files[f"fresh_generation/{path.name}"] = path
     for case in ("boy", "braids", "earrings"):
         for kind in ("original", "corrected"):
             files[f"cached/{case}/{kind}.png"] = PRIOR / f"qwen_badge_free_{case}_a_{kind}.png"
@@ -125,6 +137,7 @@ def package():
         files[f"cached/{case}/white_master.png"] = PRIOR / "fresh_finishing" / case / "masters/existing/white.png"
     files["provenance/v36_finishing_receipt.json"] = PRIOR / "fresh_finishing/receipt.json"
     files["provenance/v36_isolation_cleanup.txt"] = PRIOR / "wfp_cleanup_verification.txt"
+    files["reference/approved_badge_free.png"] = PRIOR / "uniform_badge_free_PROPOSED.png"
     archive = DEST / "V13_3_37_PHOTOGRAPHIC_EVIDENCE.zip"
     manifest = {}
     with ZipFile(archive, "w", ZIP_DEFLATED) as out:

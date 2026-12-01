@@ -1,9 +1,52 @@
 # V13.3.37 Broader Batch Validation
 
-Zero previously unused portraits are confirmed authorized for this round. Ten new, authorized, good-quality source portraits are required. The operator extended reference approval to this development batch only. Its verified SHA-256 is e391b663d22db6d0722b864eccda48e89f25349b7ceef4e9f03eae8b54d912f0. Earlier cohorts and the three cached controls are excluded from fresh counts. The continuation referred to ten supplied photographs, but no attachment or named folder identified those files. Source hashing and duplicate checks remain pending receipt of the originals.
+Twelve supplied files were authorized for V13.3.37. The exact approved badge-free uniform reference hash was verified as e391b663d22db6d0722b864eccda48e89f25349b7ceef4e9f03eae8b54d912f0. Approval covers this development batch. The original inputs are preserved byte for byte in the private evidence archive.
 
-The intended cohort covers short hair, braids and ribbons, long hair, glasses, earrings, varying complexions and garments, natural shoulder variation and mild tilt. Before inference, source bytes must bind to human intake and pass CPU face geometry at the intended output profile. Verify source and near-duplicate history against prior cohorts and frozen inputs before selecting the final ten. A quality rejection or review stays outside generation. Preserve the existing mild deterministic tilt route when justified and use one locked Qwen generation per eligible source. Review the full raw before matting and framing.
+## Source screening
 
-Fresh counts for submitted, rejected, source review required, eligible, completed generations, generation failures, identity failures, garment failures, accessory failures, matte failures, framing failures, review candidates and approvals are all zero. Acceptance is unavailable because the eligible denominator is zero. The eventual denominator includes every eligible source, including generation failures. Background variants are never independent successes. Fresh contact sheets, photographs, latency and VRAM measurements await the authorized batch.
+| Submitted file | Intake disposition | Finding |
+|---|---|---|
+| 16584.png | Historical duplicate | Exact match to V13.3.32 intake. |
+| 18586.png | Historical duplicate | Exact match to V13.3.32 intake. |
+| 18650.png | Historical duplicate | Exact match to V13.3.32 and reused in later development. |
+| Bright Blue Bows School Portrait.png | Historical duplicate | Exact previous upload. Embedded metadata also labels it as generated media. |
+| Uniform Portrait with Navy Striped Tie.png | Historical duplicate | Exact previous upload. Embedded metadata also labels it as generated media. |
+| School Portrait with Striped Tie.png | Generated-media exclusion | Embedded PNG provenance labels ChatGPT-created trained algorithmic media. |
+| Young Girl in Blue Checked School Uniform.png | Generated-media exclusion | Embedded PNG provenance labels ChatGPT-created trained algorithmic media. |
+| Young Girl in Braided School Uniform.png | Generated-media exclusion | Embedded PNG provenance labels ChatGPT-created trained algorithmic media. |
+| 19850.png | Source rejected | Visible softening, overlay at right edge and cropped hair support. |
+| 27581.png | Source rejected | Soft scanned image with glare across the upper head. |
+| 66549.png | Source rejected | Scan scratches cross the eye and face. |
+| 78990.png | Eligible | Adequate face detail, eye visibility, crown, accessory and shoulder context for the profile. Slight print softness. No tilt correction applied. |
 
-The separately labeled cached replay has two review candidates and one intake hold. None received approval.
+The audit records SHA-256, decoded RGB hashes and nearest image-hash candidates against local historical sources/uploads and protected inputs. Embedded provenance labels were inspected in the PNG manifest payload. Their certificate chains were not independently verified. This media is excluded from authentic-original validation. No supplied file exactly matched a protected dataset source. No protected case was processed.
+
+All 12 detected faces met the numerical geometry gate. Physical source defects and provenance exclusions were applied independently of the geometry. Eligible 78990.png measured 231.5 original and 235.7 conditioned face pixels against the 160-pixel gate.
+
+## Photographic result
+
+The one eligible original completed one Qwen direct generation with the locked 512/384 configuration. The raw face, gaze, expression, hair, clips, bindi and visible earrings remain recognizable. SFace cosine 0.961312 is diagnostic only. Facial texture remains soft, as it was in the intake. Neck and shoulders are continuous. The checked uniform has a defined navy collar and centered placket, with some shoulder plaid bending and a pale inner neckline edge. No badge, tie, lettering or original pink garment is visible. The beaded necklace is missing. The raw is an accessory failure and remains diagnostic only. The finishing safeguard was exercised on the actual review record and refused the raw before matting. No new review photo was exported.
+
+| Metric | Count |
+|---|---:|
+| Submitted | 12 |
+| Historical matches excluded | 5 |
+| Additional generated-media exclusions | 3 |
+| Source rejected | 3 |
+| Source review required | 0 |
+| Eligible | 1 |
+| Completed generations | 1 |
+| Generation failures | 0 |
+| Identity / uniform / anatomy failures | 0 / 0 / 0 |
+| Accessory failures | 1 |
+| Background / framing evaluated | 0 / 0 |
+| Background / framing failures | 0 / 0 |
+| Visually acceptable review candidates / approved | 0 / 0 |
+
+First-pass acceptance was **0/1**. Background and framing are unmeasured on the failed raw. One eligible case cannot establish recurrence or production reliability. Nine more unused, authorized, good-quality originals are needed to reach ten eligible cases. The existing batch-only uniform reference approval is recorded.
+
+The RTX 5050 run recorded 239.79 seconds total, with 36.38 seconds component loading, 23.40 seconds prompt encoding, 77.12 seconds denoising and 7.01 seconds decode. Peak CUDA allocated and reserved were 5,530.42 and 5,556 MiB, with 5,906.10 MiB peak sampled device memory. CPU intake replay took 0.167 seconds. Background processing and final export were skipped. Production latency and throughput are unmeasured.
+
+## Offline evidence pending
+
+Scoped firewall setup and control WFP deny evidence passed. The actual isolated worker independently recorded Winsock denial 10013 and produced the saved raw. The administrator CollectRun launch was canceled by Windows, so the worker event remains uncollected. The temporary rule and saved audit-policy state remain pending Cleanup. Collect the worker event before restoring the policy. Do not launch another GPU process under this scope.
