@@ -99,6 +99,21 @@ def professional_refinement_prompt(profile):
     )
 
 
+def unified_professional_prompt(profile):
+    garment_prompt = professional_uniform_prompt({**profile, "strict_uniform_layers": True})
+    return (
+        "Transform the supplied portrait into a professional studio-quality school ID photograph. "
+        + garment_prompt.replace("orientation, framing, lighting and background.",
+                 "orientation and framing. Do not unnecessarily change the background.")
+        .replace("Return one photograph with no panels or borders.", "")
+        + " Balance studio exposure with soft, natural light. Correct mild underexposure, uneven brightness "
+          "and unwanted color casts only where needed. Improve clarity of existing facial details, eyes and hair "
+          "while maintaining natural texture. Preserve eye shape, nose, lips, jawline and facial hair. "
+          "Do not invent missing details, add makeup or excessively smooth the skin. "
+          "Return one realistic photograph with no panels or borders."
+    )
+
+
 LOADER_CONFIGS = {
     "processor": {"added_tokens.json", "merges.txt", "preprocessor_config.json", "special_tokens_map.json",
                   "tokenizer_config.json", "tokenizer.json", "video_preprocessor_config.json", "vocab.json"},
@@ -223,7 +238,8 @@ def run(only_smoke=False, experiment="A", case=None, resolution="a", neck_access
         profile = dict(manifest["school_profile"])
         if neck_accessory_policy is not None:
             profile["neck_accessories"] = neck_accessory_policy
-        prompt = professional_uniform_prompt(profile)
+        prompt = (unified_professional_prompt(profile) if profile.get("unified_enhancement") is True
+                  else professional_uniform_prompt(profile))
         extra_images = (garment,)
         if experiment == "badge_free_resolution":
             if manifest["school_profile"]["badge"] != "absent":
