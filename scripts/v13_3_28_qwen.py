@@ -34,6 +34,15 @@ IDENTITY_PROMPT = (
     "beautify, smooth, reshape or symmetrize the face. Maintain natural neck and shoulder anatomy. "
     "Preserve the original background and lighting as closely as possible."
 )
+INDEPENDENT_ENHANCEMENT_PROMPT = (
+    "Improve the lighting and photographic clarity of this portrait. Correct mild underexposure "
+    "and uneven brightness with natural soft studio-style illumination. Preserve the person's exact "
+    "recognizable facial features, proportions, natural skin tone, expression, eyes, hairstyle and texture. "
+    "Maintain original clothing, background, camera angle and body position. Do not reshape or reconstruct "
+    "the face, beautify, whiten, excessively smooth the skin or add makeup. Preserve facial hair and personal "
+    "accessories. Improve only existing lighting, tonal balance and clarity. Do not replace the uniform, "
+    "remove the background or correct pose."
+)
 SUNLIGHT_PROMPT = (
     "Correct only the harsh sunlight and uneven facial illumination to produce natural, soft studio lighting "
     "suitable for a school ID card photograph. Preserve the original facial features, skin tone, expression, "
@@ -206,6 +215,18 @@ def run(only_smoke=False, experiment="A", case=None, resolution="a", neck_access
         garment = checked_file(base.ACCEPT, f"{cohort}/uniform_reference.png",
                                "f15d4a4b48da2b67c14c9e54bfe7098601e2e244bdd0d9cad39901cbced783e9")
         extra_images = (comparison_path, garment)
+    elif experiment == "independent_enhancement":
+        sys.path.insert(0, str(base.ROOT))
+        from api.school_id_phase1 import reviewed_source_file
+
+        manifest_path = DEST / "phase1_comparison_intake.json"
+        selected = json.loads(manifest_path.read_bytes())["cases"][case]
+        source_hash = selected["source_sha256"]
+        source_path = comparison_path = checked_file(base.ACCEPT, selected["source"], source_hash)
+        reviewed_source_file(source_path, manifest_path)
+        prompt = INDEPENDENT_ENHANCEMENT_PROMPT
+        prefix = f"qwen_independent_{case}"
+        resolution_audit = {}
     elif experiment == "professional_uniform":
         manifest = json.loads((DEST / "uniform_comparison_intake.json").read_bytes())
         if case not in manifest["cases"]:
@@ -408,7 +429,8 @@ def run(only_smoke=False, experiment="A", case=None, resolution="a", neck_access
             operation = {"lighting": "lighting_only", "blue_uniform": "garment_only",
                          "professional_uniform": "garment_only", "phase1_direct": "garment_only",
                          "professional_refinement": "garment_refinement",
-                         "badge_free_resolution": "garment_only"}.get(experiment, "pose_only")
+                         "badge_free_resolution": "garment_only",
+                         "independent_enhancement": "enhancement_only"}.get(experiment, "pose_only")
             json.dump({"pid": os.getpid(), "seed": 42, "steps": steps, "operation": operation,
                        "experiment": experiment, "prompt": prompt, "adapter": lora.name,
                        "true_cfg_scale": 1.0, "size": size, "source_size": image.size,
