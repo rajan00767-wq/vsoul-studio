@@ -9,3 +9,5 @@ The second submission group contained two eligible originals. Both passed raw an
 Both new generations and finishing workers used the existing admitted offline runtime with matching WFP deny evidence. Firewall cleanup and restoration of Windows audit policy were verified. All 51 selected Windows regressions passed. No new model, resolution experiment or architectural change was introduced. The separate performance worktree and frozen cases were left untouched.
 
 The production targets of at least 95% first-pass visual acceptance, under 60 seconds per photograph and 3,000 photographs in four operating hours remain unverified. Actual production server benchmarks are required.
+
+The recorded pilot has one automatic and two assisted framing successes. The experimental cached fallback recovered 68226.png without a hand-entered boundary and still held 78990.png. Keep the fallback and optional 68226.png exposure correction out of defaults. Current evidence supports neither broad automatic framing reliability nor a change in photographic acceptance policy.

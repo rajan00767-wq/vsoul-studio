@@ -119,12 +119,13 @@ def package():
                     "checkpoint.txt", "authorization_inventory.json", "intake_cli.txt",
                     "submitted_hash_geometry.json", "continuation_intake.json", "batch_metrics.json", "phase1_comparison_intake.json",
                     "student_*_cpu_intake.json", "student_*_raw_review.json", "student_*_policy_review.json",
-                    "accessory_policy.json", "*_console.txt",
+                    "accessory_policy.json", "automatic_framing_metrics.json", "*_console.txt",
                     "wfp*.json", "wfp_cleanup_verification.txt", "control_probe.json", "os_probe.json"):
         for path in DEST.glob(pattern):
             if path.is_file():
                 files[path.name] = path
-    for directory in ("preview", "batch_sources", "fresh_finishing", "generation_scope_archive", "policy_scope_archive"):
+    for directory in ("preview", "batch_sources", "fresh_finishing", "automatic_framing",
+                      "generation_scope_archive", "policy_scope_archive"):
         for path in (DEST / directory).rglob("*"):
             if path.is_file():
                 files[path.relative_to(DEST).as_posix()] = path
