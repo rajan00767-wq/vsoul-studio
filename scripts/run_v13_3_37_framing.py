@@ -96,9 +96,12 @@ def replay():
                          "raw_face_height": float(face.box[3]) if face.box is not None else None,
                          "source_validation_seconds": intake_seconds,
                          "framing_and_export_seconds": perf_counter() - begin}
+    inventory_path = DEST / "authorization_inventory.json"
+    inventory = json.loads(inventory_path.read_bytes()) if inventory_path.is_file() else {}
     output = {"cached": results, "runtime_seconds": perf_counter() - started,
               "fresh": {"authorized_unused_confirmed": 0, "required_additional": 10,
-                        "reference_extension_confirmed": False, "submitted": 0, "source_rejected": 0,
+                        "reference_extension_confirmed": inventory.get("reference_extension_confirmed") is True,
+                        "submitted": 0, "source_rejected": 0,
                         "source_review_required": 0, "eligible": 0, "completed_generations": 0,
                         "generation_failures": 0, "uniform_failures": 0, "identity_failures": 0,
                         "accessory_failures": 0, "matting_failures": 0, "framing_failures": 0,
