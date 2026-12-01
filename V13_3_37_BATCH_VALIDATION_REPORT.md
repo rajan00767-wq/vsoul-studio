@@ -47,6 +47,6 @@ First-pass acceptance was **0/1**. Background and framing are unmeasured on the 
 
 The RTX 5050 run recorded 239.79 seconds total, with 36.38 seconds component loading, 23.40 seconds prompt encoding, 77.12 seconds denoising and 7.01 seconds decode. Peak CUDA allocated and reserved were 5,530.42 and 5,556 MiB, with 5,906.10 MiB peak sampled device memory. CPU intake replay took 0.167 seconds. Background processing and final export were skipped. Production latency and throughput are unmeasured.
 
-## Offline evidence pending
+## Offline verification completed
 
-Scoped firewall setup and control WFP deny evidence passed. The actual isolated worker independently recorded Winsock denial 10013 and produced the saved raw. The administrator CollectRun launch was canceled by Windows, so the worker event remains uncollected. The temporary rule and saved audit-policy state remain pending Cleanup. Collect the worker event before restoring the policy. Do not launch another GPU process under this scope.
+The isolated worker PID 16068 recorded Winsock denial 10013 and a matching Windows Filtering Platform event 5157 (record 4635032). Collection succeeded on retry. The temporary firewall rule was removed and Windows audit policy was verified restored to No Auditing. No generation was repeated.
