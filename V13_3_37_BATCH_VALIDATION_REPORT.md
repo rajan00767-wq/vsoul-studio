@@ -105,3 +105,55 @@ Of 21 submitted files, five were historical duplicates, six additional files car
 ### Automatic and assisted framing counts
 
 No new originals accompanied this continuation. Cumulative counts remain 21 submitted, five historical exclusions, six other generated-media exclusions, seven source quality rejections, three eligible originals, three successful generations and zero updated-policy raw failures. One photograph passed automatic framing in the recorded batch and two required manual assistance. All three are visually acceptable review candidates and none is explicitly approved. The historical accessory-policy failure remains 0/1. In the separate coordinate-free cached trial, 68226.png and 75260.png passed and 78990.png remained held. This trial does not retroactively reclassify prior assisted frames. Seven additional eligible originals are still needed.
+
+## SPENCER submission group
+
+The nine attached JPEGs were supplied for continuation of the authorized V13.3.37 development pilot. Their bytes, decoded RGB hashes, nearest image-hash precedents and CPU face geometry are recorded in spencer_intake.json. No exact decoded RGB match to the screened historical archive or protected sources was found. No generated-media marker was found in these files. Visual intake still distinguishes original quality from automated numerical eligibility.
+
+| Input | Disposition |
+|---|---|
+| 6.jpeg | Source rejected. The crown touches the top edge without reliable background separation. |
+| 7.jpeg | Eligible. |
+| 8.jpeg | Eligible. |
+| 9.jpeg | Eligible. |
+| 10.jpeg | Eligible. The source is soft but the iris outlines and facial features remain discernible. |
+| 11.jpeg | Eligible. |
+| 12.jpeg | Eligible. |
+| 13.jpeg | Source review required. Paired dark areas at the mouth corners are ambiguous in the supplied copy. |
+| 14.jpeg | Eligible. |
+
+The new eligible set brings the cumulative denominator to ten. The three existing review candidates retain their original dispositions and were not regenerated.
+
+### Completed ten-source pilot
+
+The SPENCER group contributed seven successful generations. Six raw photographs passed visual review and finished as review candidates. The 7.jpeg raw was rejected for a distinct white undershirt-like neckline insert absent from the approved reference and source. No crop was produced for that result. The seven new cases were generated once each, with unchanged model, prompt, settings and reference.
+
+| File | Raw and final disposition | Qwen total | Peak sampled device | Finishing total |
+|---|---|---:|---:|---:|
+| 7.jpeg | Recognizable face and beard, but white neckline insert. Uniform failure. | 233.99 s | 5954.10 MiB | — |
+| 8.jpeg | Long hair and recognizable expression retained. Thin pale neckline seam. Assisted preview. | 244.87 s | 5958.10 MiB | 28.23 s |
+| 9.jpeg | Moustache and expression retained. Minor pale seam and smoothing. Assisted preview. | 233.47 s | 5954.10 MiB | 22.66 s |
+| 10.jpeg | Both hoop earrings retained; source softness remains. Assisted preview. | 291.70 s | 5954.10 MiB | 22.48 s |
+| 11.jpeg | Bindi, both red earrings and flyaway hair retained. Some smoothing and pale collar edge. Assisted preview. | 240.22 s | 5958.10 MiB | 21.97 s |
+| 12.jpeg | Chain removed as required. Bindi, expression and visible earrings retained. Assisted preview. | 239.18 s | 5958.10 MiB | 22.47 s |
+| 14.jpeg | Beard and facial appearance retained. Pale inner collar trim. Assisted preview. | 229.08 s | 5948.10 MiB | 21.88 s |
+
+Local finishing totals include admitted BiRefNet loading and master generation. Assisted crop replay added approximately 0.08–0.10 seconds per image and used the same mattes. Per-case CPU intake, Qwen load/encode/denoise/decode, diagnostic SFace, matte timing and CUDA allocated/reserved peaks are in the metrics. Local GPU results do not measure production performance. No new portrait warranted an exposure correction and the existing optional comparison remains in the archive. The JPEG review previews retain their original names and 384 × 480 at 240 DPI. Opaque backgrounds are available as JPEGs and foreground mattes remain separate PNGs.
+
+| Cumulative measure | Result |
+|---|---:|
+| Submitted | 30 |
+| Historical exclusions / additional generated-media exclusions | 5 / 6 |
+| Source quality rejections / source holds | 8 / 1 |
+| Source eligibility | 10/30 (33.3%) |
+| Generation success | 10/10 |
+| Raw photographic acceptance | 9/10 |
+| Existing automatic crop success, among raw-qualified images | 1/9 |
+| Fresh experimental recovery, among new automatic holds | 0/6 |
+| Assisted crop, among raw-qualified images | 8/9 |
+| Final visual acceptance, among all eligible | 9/10 |
+| Operator approvals | 0 |
+
+The existing automatic path and coordinate-free experimental retry held all six fresh raw-qualified images. The preferred framing height translated to a crop wider than the preserved raw. The connected envelope also included lower hair or shoulder fabric in three cases. The assisted record uses the existing configurable crop preference and, where needed, a reviewed boundary. Complete crown and face coverage, visible ears and required accessories, natural shoulders and upper chest were checked on the final images. The old automatic and assisted counts were not reclassified.
+
+The earlier historical accessory-policy result remains 0/1 in its original record. Lower contrast fine hair boundaries, local checks bending and pale neckline edges recur. The clean reference retained no visible crest on the qualified cases. All 13 isolated workers produced matching WFP deny evidence. Windows audit and firewall cleanup were verified. All 53 selected regression tests passed. No final photograph was explicitly approved.

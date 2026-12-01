@@ -117,7 +117,8 @@ def package():
     files = {p.name: p for p in ROOT.glob("V13_3_37_*REPORT.md")}
     for pattern in ("*_comparison.png", "framing_metrics.json", "regressions*.txt",
                     "checkpoint.txt", "authorization_inventory.json", "intake_cli.txt",
-                    "submitted_hash_geometry.json", "continuation_intake.json", "batch_metrics.json", "phase1_comparison_intake.json",
+                    "submitted_hash_geometry.json", "continuation_intake.json", "spencer_intake.json",
+                    "batch_metrics.json", "phase1_comparison_intake.json",
                     "student_*_cpu_intake.json", "student_*_raw_review.json", "student_*_policy_review.json",
                     "accessory_policy.json", "automatic_framing_metrics.json", "*_console.txt",
                     "wfp*.json", "wfp_cleanup_verification.txt", "control_probe.json", "os_probe.json"):
@@ -125,7 +126,7 @@ def package():
             if path.is_file():
                 files[path.name] = path
     for directory in ("preview", "batch_sources", "fresh_finishing", "automatic_framing",
-                      "generation_scope_archive", "policy_scope_archive"):
+                      "generation_scope_archive", "policy_scope_archive", "continuation_scope_archive"):
         for path in (DEST / directory).rglob("*"):
             if path.is_file():
                 files[path.relative_to(DEST).as_posix()] = path

@@ -35,3 +35,9 @@ One of the two previously assisted crops was recovered. Overall cached replay wa
 The cached 68226.png foreground was lifted with a small OpenCV luminance-guided RGB gain. The same factor applies to all three channels at each pixel, tapers toward highlights and cannot clip a channel. Alpha, crop, background and geometry are unchanged. The median 8-bit face-box luminance increased from 65 to 72. Skin tone, glasses, hair and checked garment remained visibly consistent in the comparison. It brightens the visible source detail and does not restore lost texture or correct severe shadows. The original finish remains the default. Neither image received operator approval.
 
 All 53 selected Windows regressions passed, including the new exposure and side-support abstention tests. The experimental outputs remain separate from the accepted cached previews.
+
+## Fresh SPENCER framing result
+
+All six raw-qualified new JPEGs were tested without manual boundary coordinates or accessory boxes in the automatic measurements. The existing planner and the previously frozen fallback both abstained on all six. Even when the fallback narrows the head envelope, the preferred crop height can imply a width larger than the raw frame. This makes crop feasibility a separate bottleneck from lower-head classification. Shoulder or peripheral hair contact added an independent guard reason in 10.jpeg, 12.jpeg and 14.jpeg.
+
+All six were subsequently finished using existing human-reviewed crop controls, with the full face and required features kept in view. The assisted crops preserve original JPEG names, dimensions and DPI. Automatic baseline, coordinate-free retry and assisted parameters are recorded separately. The prior cached trial remains separate and the fallback remains experimental. No additional lighting experiment was run on these adequately exposed fresh cases.
