@@ -65,3 +65,39 @@ BiRefNet ran once on the existing raw. The first crop flagged the peripheral rig
 | Updated REMOVE policy, same generation | 1 | 1 | 1/1 | 0 |
 
 The updated result counts one portrait across all three backgrounds. No additional Qwen run was made. BiRefNet loaded in 19.80 seconds, generated the matte in 1.53 seconds and ran in 28.62 seconds end to end. Peak CUDA allocated and reserved memory were 3,208.60 and 4,400.00 MiB. The CPU crop replay took approximately 0.50 seconds. Finishing worker isolation, deny event collection and Windows cleanup were verified. All 51 selected regressions passed, including approved-only export. Nine more eligible originals are needed before the ten-source pilot can conclude.
+
+## Second submission group
+
+Nine additional supplied files were checked against archived RGB samples and protected sources. There were no exact decoded-RGB matches in this group. Three PNGs carry embedded trained-algorithmic-media provenance and were excluded. Four original photographs passed the numerical face-size test but failed visual intake. The two eligible originals use the existing REMOVE policy, locked generation settings and approved reference.
+
+| Submitted file | Disposition | Findings |
+|---|---|---|
+| 19590.png | Source rejected | Crown already clipped at the top. |
+| 49300.png | Source rejected | Blur obscures iris and facial detail. |
+| 67894.png | Source rejected | Low contrast and soft face obscure source detail. |
+| 68226.png | Eligible | Dim, evenly lit portrait. Glasses, eyes and shoulder context visible. Conditioned face height 232.8 px. |
+| 69203.png | Source rejected | Hair clipped at the top and sides, with print softness. |
+| 75260.png | Eligible | Face, crown and shoulders visible, with mild crown sheen. Conditioned face height 183.7 px. |
+| ChatGPT Image Oct 12, 2026, 07_31_44 PM.png | Generated-media exclusion | PNG provenance payload labels trained algorithmic media. |
+| Cheerful Schoolboy Portrait.png | Generated-media exclusion | PNG provenance payload labels trained algorithmic media. |
+| Bright School Portrait with Blue Ribbons.png | Generated-media exclusion | PNG provenance payload labels trained algorithmic media. |
+
+The original 78990.png generation and review preview remain part of the updated-policy cohort. Its historical 0/1 result remains a separate record. No previously rejected or excluded source was promoted. Seven more eligible originals are needed to reach a ten-eligible-source pilot.
+
+### Second group photographic results
+
+- **68226.png.** Recognizable face and clear-rim glasses survived generation and matting. Natural neck and shoulders, navy collar, centered placket and badge-free checks. The source's dim lighting remains, with some shoulder-check bending in the raw. The initial crop classified widening shoulder fabric as part of the head envelope. The existing reviewed lower-head-boundary option at y=285 separated that fabric while retaining the full face box and glasses. The cached matte and masters produced the final crop [1, -18, 400, 481].
+- **75260.png.** Recognizable face and expression, long hair, pink hair tie and visible earring retained. The source vest and clothing tie were replaced. Navy collar and placket remain neat with minor pocket-check offset. Crown sheen carries over from the source. The standard adaptive crop [40, -4, 363, 400] keeps the crown, hair tie, visible earring and upper chest.
+
+Both finished photographs are review candidates. White, blue, green, custom and transparent versions retain each source filename and 384 × 480 at 240 DPI. Small edge softness remains in fine hair. Neither photograph was approved. No regeneration, tilt correction, restoration or additional model was used.
+
+| Case | CPU intake (s) | Component load (s) | Encode (s) | Denoise (s) | Decode (s) | Qwen total (s) | Allocated / reserved / device peak (MiB) | Finishing total (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 68226.png | 0.30 | 36.28 | 22.38 | 76.07 | 6.97 | 235.15 | 5558 / 5608 / 5958.10 | 28.45 plus cached crop replay |
+| 75260.png | 0.32 | 35.57 | 21.52 | 74.76 | 7.05 | 234.99 | 5558 / 5608 / 5958.10 | 22.37 |
+
+Matting itself took 1.57 and 1.29 seconds respectively. The admitted finishing runs peaked at 3208.60 MiB allocated and 4400 MiB reserved CUDA memory. SFace diagnostics were approximately 0.961 and 0.945 respectively. These are measurements from the development laptop. Matching worker WFP events were verified for both generation and finishing processes. The temporary rule was removed and the saved audit policy restored. All 51 selected Windows regressions passed.
+
+### Cumulative updated-policy pilot
+
+Of 21 submitted files, five were historical duplicates, six additional files carried generated-media provenance, seven failed source quality, and three were eligible. All three eligible sources completed generation. There were zero generation, identity, uniform, accessory, anatomy, background or final framing failures under the updated policy. The recovered initial crop checks are documented separately. There are three review candidates and zero approvals. First-pass visual acceptance is **3/3** under the updated policy, including the existing reassessed 78990.png. Its historical 0/1 policy result remains separate. Two of the three generations used the updated prompt. Background variants count as one photograph per source. Minor plaid bending and soft hair edges recur in the small cohort. Seven more eligible originals are needed before completing the pilot.
