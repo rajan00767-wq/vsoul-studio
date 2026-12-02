@@ -295,9 +295,12 @@ def assess_eye_gaze_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
     hx = round((lhx + rhx) * 0.5, 3)
     vy = round((lvy + rvy) * 0.5, 3)
     openness = round(min(lopen, ropen), 3)
+    lr_delta = round(abs(lhx - rhx), 3)
 
     if openness < 0.12:
         gaze_class = "EYES_CLOSED"
+    elif lr_delta > 0.18:
+        gaze_class = "REVIEW_REQUIRED"
     elif hx < 0.38:
         gaze_class = "RIGHTWARD_GAZE_CANDIDATE"
     elif hx > 0.62:
@@ -314,6 +317,9 @@ def assess_eye_gaze_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
         "horiz_iris_ratio": hx,
         "vert_iris_ratio": vy,
         "eye_openness_ratio": openness,
+        "lr_consistency_delta": lr_delta,
+        "left_eye": {"horiz": round(lhx, 3), "vert": round(lvy, 3), "openness": round(lopen, 3)},
+        "right_eye": {"horiz": round(rhx, 3), "vert": round(rvy, 3), "openness": round(ropen, 3)},
         "landmark_count": len(lm),
     }
 
