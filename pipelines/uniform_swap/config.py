@@ -53,6 +53,7 @@ class UniformSwapConfig:
 
     # 4. Environment & Color
     background_color: Tuple[int, int, int] = (255, 255, 255)
+    collar_type: str = "UNKNOWN"
     seed: int = 42
 
     # 5. Prompts
