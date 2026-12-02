@@ -264,6 +264,75 @@ def get_admitted_face_app() -> _AdmittedFaceApp:
     return _ADMITTED_FACE_APP
 
 
+def is_phase2d_gaze_enabled() -> bool:
+    return os.environ.get("VSOUL_PHASE2D_GAZE_ENABLED", "0") == "1"
+
+
+def assess_eye_gaze_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
+    """Assess eye openness and iris displacement using resident 478-landmark MediaPipe FaceLandmarker."""
+    if not _MP_TASK_PATH.exists():
+        return {"gaze_class": "UNKNOWN", "landmark_count": 0}
+    pose = assess_pose_mediapipe(rgb_u8)
+    if pose.get("landmark_count", 0) < 478 or _MP_LANDMARKER is None:
+        return {"gaze_class": "UNKNOWN", "landmark_count": pose.get("landmark_count", 0)}
+
+    import mediapipe as mp
+    mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb_u8))
+    res = _MP_LANDMARKER.detect(mp_img)
+    if not res.face_landmarks or len(res.face_landmarks[0]) < 478:
+        return {"gaze_class": "UNKNOWN", "landmark_count": 0}
+    lm = res.face_landmarks[0]
+
+    def _eye_metrics(c1: int, c2: int, up: int, lo: int, iris: int) -> tuple[float, float, float]:
+        w = max(1e-5, abs(lm[c2].x - lm[c1].x))
+        h = abs(lm[lo].y - lm[up].y)
+        hx = (lm[iris].x - min(lm[c1].x, lm[c2].x)) / w
+        vy = (lm[iris].y - min(lm[up].y, lm[lo].y)) / max(1e-5, h)
+        return hx, vy, h / w
+
+    lhx, lvy, lopen = _eye_metrics(33, 133, 159, 145, 468)
+    rhx, rvy, ropen = _eye_metrics(362, 263, 386, 374, 473)
+    hx = round((lhx + rhx) * 0.5, 3)
+    vy = round((lvy + rvy) * 0.5, 3)
+    openness = round(min(lopen, ropen), 3)
+
+    if openness < 0.12:
+        gaze_class = "EYES_CLOSED"
+    elif hx < 0.38:
+        gaze_class = "RIGHTWARD_GAZE_CANDIDATE"
+    elif hx > 0.62:
+        gaze_class = "LEFTWARD_GAZE_CANDIDATE"
+    elif vy < 0.30:
+        gaze_class = "UPWARD_GAZE_CANDIDATE"
+    elif vy > 0.72:
+        gaze_class = "DOWNWARD_GAZE_CANDIDATE"
+    else:
+        gaze_class = "CAMERA_GAZE_CANDIDATE"
+
+    return {
+        "gaze_class": gaze_class,
+        "horiz_iris_ratio": hx,
+        "vert_iris_ratio": vy,
+        "eye_openness_ratio": openness,
+        "landmark_count": len(lm),
+    }
+
+
+def build_qwen_gaze_instruction(gaze_class: str) -> str:
+    """Build dynamic Qwen gaze instruction only for recoverable off-camera gaze."""
+    if gaze_class not in (
+        "LEFTWARD_GAZE_CANDIDATE",
+        "RIGHTWARD_GAZE_CANDIDATE",
+        "UPWARD_GAZE_CANDIDATE",
+        "DOWNWARD_GAZE_CANDIDATE",
+    ):
+        return ""
+    return (
+        "Gently align the iris gaze toward the camera lens while preserving original eye shape, "
+        "iris color, eyelids, and natural expression. Do not enlarge eyes or invent iris details."
+    )
+
+
 def parse_body_parts_admitted(rgb_u8: np.ndarray) -> dict[str, Any]:
     """Conservative geometric region estimate (face=13, hair=2, upper_clothes=5) using YuNet without SCHP."""
     h, w = rgb_u8.shape[:2]

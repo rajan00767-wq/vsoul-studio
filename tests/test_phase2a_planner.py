@@ -127,6 +127,14 @@ def test_uniform_reference_classification_and_extraction():
     assert np.array_equal(out_g, garment)
 
 
+def test_phase2d_gaze_flag_and_prompt_builder(monkeypatch):
+    monkeypatch.delenv("VSOUL_PHASE2D_GAZE_ENABLED", raising=False)
+    assert p2.is_phase2d_gaze_enabled() is False
+    assert p2.build_qwen_gaze_instruction("CAMERA_GAZE_CANDIDATE") == ""
+    gaze_prompt = p2.build_qwen_gaze_instruction("LEFTWARD_GAZE_CANDIDATE")
+    assert "Do not enlarge eyes" in gaze_prompt
+
+
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
     assert p2.is_phase2c_pose_enabled() is False
