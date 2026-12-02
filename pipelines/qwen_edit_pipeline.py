@@ -15545,9 +15545,21 @@ class QwenEditPipeline:
         # write through a temporary sibling and replace atomically. A direct
         # overwrite of a path this routine opened earlier failed on Windows
         # with "[Errno 22] Invalid argument" and lost a completed generation.
-        _normalized_raw_tmp = output_path.with_name(output_path.name + ".tmp")
+        _normalized_raw_tmp = output_path.with_name(f"{output_path.stem}.{os.getpid()}.tmp")
         generated_candidate.save(_normalized_raw_tmp, format="PNG")
-        os.replace(_normalized_raw_tmp, output_path)
+        for _attempt in range(5):
+            try:
+                os.replace(_normalized_raw_tmp, output_path)
+                break
+            except PermissionError:
+                if _attempt == 4:
+                    shutil.copy2(_normalized_raw_tmp, output_path)
+                    try:
+                        os.remove(_normalized_raw_tmp)
+                    except OSError:
+                        pass
+                else:
+                    time.sleep(0.1)
         # The rough composite is a diagnostic preview, not a generation or
         # acceptance reference. Comparing the final portrait with that pasted
         # layout incorrectly rejects coherent Qwen portraits and couples final
