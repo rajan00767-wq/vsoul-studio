@@ -1,0 +1,16 @@
+{
+  "checkpoint": "5f065f9",
+  "dprnet_512_cpu_resident": {
+    "cold_load_ms": 210.5,
+    "warm_inf_median_ms": 487.7,
+    "complete_stage_median_ms": 616.6,
+    "complete_stage_p95_ms": 687.9,
+    "peak_working_set_mb": 678.3
+  },
+  "commercial_bulk_batch": {
+    "68226_ms": 110.1,
+    "75260_ms": 95.8,
+    "78990_ms": 59.4,
+    "unsuitable_150x150": "REJECTED_INPUT"
+  }
+}

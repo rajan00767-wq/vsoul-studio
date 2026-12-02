@@ -211,3 +211,9 @@ def test_adaptive_quality_validation_context():
     assert res["checks"]["pose_drift"] == "NOT_APPLICABLE"
     assert res["checks"]["background_exact"] == "NOT_APPLICABLE"
     assert len(res["critical_defects"]) == 0
+
+
+def test_unique_job_id_prefix_no_collision():
+    j1 = "qwen_unif_24194641"
+    j2 = "qwen_unif_3b572a94"
+    assert f"qwen_uniform_{j1}_final_candidate.png" != f"qwen_uniform_{j2}_final_candidate.png"

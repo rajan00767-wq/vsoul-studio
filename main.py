@@ -369,7 +369,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                     person_path,
                     uniform_path,
                     config=config,
-                    job_id=f"qwen_uniform_{job_id[:8]}",
+                    job_id=f"qwen_uniform_{job_id}",
                     progress_callback=_cb,
                 ),
             )
@@ -391,7 +391,10 @@ async def _execute_queued_job(job_id: str, job: dict):
                     if _rmse is None:
                         _rmse = _trace.get("geometry_rmse", 0.0)
                     if not _sim:
-                        _dec_p = Path("outputs") / "debug_phases" / f"qwen_uniform_{job_id[:8]}_21_final_production_decision.json"
+                        import json as _json
+                        _dec_p = Path("outputs") / "debug_phases" / f"qwen_uniform_{job_id}_21_final_production_decision.json"
+                        if not _dec_p.exists():
+                            _dec_p = Path("outputs") / "debug_phases" / f"qwen_uniform_{job_id[:8]}_21_final_production_decision.json"
                         if _dec_p.exists():
                             _dec_d = _json.loads(_dec_p.read_text())
                             _sim = _dec_d.get("similarity", 0.0)

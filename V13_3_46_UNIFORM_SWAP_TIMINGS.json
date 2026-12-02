@@ -1,0 +1,44 @@
+{
+  "checkpoint": "5f065f9",
+  "local_device": "NVIDIA GeForce RTX 5050 Laptop GPU (8GB)",
+  "production_targets": {
+    "per_photo_s": 60.0,
+    "throughput_per_hr": 750,
+    "batch_4hr_count": 3000,
+    "status": "PENDING_ON_TARGET_PRODUCTION_GPU"
+  },
+  "enhance_baseline": {
+    "job_id": "b8a43d17-76cc-44ac-b84f-b1f15112e6d5",
+    "image": "18586.png",
+    "status": "done",
+    "elapsed_s": 13.21
+  },
+  "uniform_swap_runs": [
+    {
+      "run": 1,
+      "type": "cold_or_first",
+      "job_id": "qwen_unif_24194641",
+      "image": "68226.png",
+      "status": "needs_review",
+      "client_elapsed_s": 220.29,
+      "execution_time_s": 218.718,
+      "fresh_qwen_diffusion_s": 196.763
+    },
+    {
+      "run": 2,
+      "type": "warm",
+      "job_id": "qwen_unif_e28b6f3f",
+      "image": "75260.png",
+      "status": "needs_review",
+      "client_elapsed_s": 264.65
+    },
+    {
+      "run": 3,
+      "type": "warm_queued",
+      "job_id": "qwen_unif_00e40032",
+      "image": "78990.png",
+      "status": "needs_review",
+      "client_elapsed_s": 519.49
+    }
+  ]
+}
