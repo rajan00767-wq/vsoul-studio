@@ -4996,8 +4996,8 @@ class QwenEditPipeline:
                 mrx, mry = int(_yn_m["interocular_px"] * 1.95), int(_yn_m["interocular_px"] * 2.95)
                 myy, mxx = np.ogrid[:mh, :mw]
                 matte &= ~(((mxx - mcx) ** 2 / max(1, mrx ** 2) + (myy - mcy) ** 2 / max(1, mry ** 2)) <= 1.0)
-                collar_y1 = min(mh, max(0, int(mh * 0.42)))
-                matte[collar_y1:mh, int(mw * 0.22):int(mw * 0.78)] = False
+                collar_y1 = min(mh, max(0, int(mh * 0.35)))
+                matte[collar_y1:mh, int(mw * 0.18):int(mw * 0.82)] = False
         except Exception:
             pass
         # Border connectivity alone leaves islands of backdrop stranded. On a
