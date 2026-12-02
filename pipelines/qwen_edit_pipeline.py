@@ -5000,6 +5000,19 @@ class QwenEditPipeline:
             if component_id not in set(border_components.tolist())
         ]
         if orphan_ids:
+            # Build a lightweight YuNet face+neck guard when legacy strict_head/strict_subject are absent
+            face_neck_guard = np.zeros(matte.shape, dtype=bool)
+            try:
+                from pipelines import phase2_planner as _p2
+                _yn = _p2._detect_yunet_pose(np.asarray(image.convert("RGB")))
+                if isinstance(_yn.get("interocular_px"), (int, float)) and _yn["interocular_px"] > 5:
+                    fh, fw = matte.shape
+                    cx, cy = fw // 2, int(fh * 0.42)
+                    rx, ry = int(_yn["interocular_px"] * 1.6), int(_yn["interocular_px"] * 2.8)
+                    yy, xx = np.ogrid[:fh, :fw]
+                    face_neck_guard = ((xx - cx) ** 2 / max(1, rx ** 2) + (yy - cy) ** 2 / max(1, ry ** 2)) <= 1.0
+            except Exception:
+                pass
             adopted = 0
             for component_id in orphan_ids:
                 island = components == component_id
@@ -5009,7 +5022,8 @@ class QwenEditPipeline:
                 if (
                     not (('strict_subject' in locals() and np.any(strict_subject[island]))
                          or ('strict_head' in locals() and np.any(strict_head[island]))
-                         or ('torso_guard' in locals() and np.any(torso_guard[island])))
+                         or ('torso_guard' in locals() and np.any(torso_guard[island]))
+                         or np.any(face_neck_guard[island]))
                     and float(np.median(distance[island])) <= 75.0
                     and float(np.median(hsv[:, :, 1][island])) <= 70.0
                     and float(np.median(texture[island])) <= 8.0
