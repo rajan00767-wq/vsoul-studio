@@ -339,6 +339,39 @@ def build_qwen_gaze_instruction(gaze_class: str) -> str:
     )
 
 
+def is_phase2e_reconstruction_enabled() -> bool:
+    return os.environ.get("VSOUL_PHASE2E_RECONSTRUCTION_ENABLED", "0") == "1"
+
+
+def assess_completeness_phase2(rgb_u8: np.ndarray) -> dict[str, Any]:
+    """Assess hair crown, shoulder, and facial completeness using admitted geometry."""
+    comp = f44.analyze_source_completeness(rgb_u8)
+    mp_pose = assess_pose_mediapipe(rgb_u8)
+    if mp_pose.get("landmark_count", 0) == 0:
+        return {"completeness_class": "SEVERE_CLIPPING_REJECTED", "clipped_crown": bool(comp.get("clipped_crown")), "landmark_count": 0}
+    clipped_crown = bool(comp.get("clipped_crown"))
+    if clipped_crown:
+        comp_class = "MILD_CROWN_CLIPPING"
+    else:
+        comp_class = "COMPLETE_SOURCE"
+    return {
+        "completeness_class": comp_class,
+        "clipped_crown": clipped_crown,
+        "landmark_count": mp_pose["landmark_count"],
+    }
+
+
+def build_qwen_reconstruction_instruction(comp_class: str) -> str:
+    """Build conservative nonfacial reconstruction instruction for minor crown/shoulder clipping."""
+    if comp_class not in ("MILD_CROWN_CLIPPING", "MILD_SHOULDER_CLIPPING", "LIMITED_RECONSTRUCTION_CANDIDATE"):
+        return ""
+    return (
+        "Naturally complete only the slightly clipped outer hair crown or shoulder edges while preserving "
+        "original hair direction, texture, facial appearance, expression, glasses, earrings, and accessories. "
+        "Do not invent facial anatomy."
+    )
+
+
 def parse_body_parts_admitted(rgb_u8: np.ndarray) -> dict[str, Any]:
     """Conservative geometric region estimate (face=13, hair=2, upper_clothes=5) using YuNet without SCHP."""
     h, w = rgb_u8.shape[:2]

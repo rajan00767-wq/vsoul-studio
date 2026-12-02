@@ -135,6 +135,14 @@ def test_phase2d_gaze_flag_and_prompt_builder(monkeypatch):
     assert "Do not enlarge eyes" in gaze_prompt
 
 
+def test_phase2e_reconstruction_flag_and_prompt(monkeypatch):
+    monkeypatch.delenv("VSOUL_PHASE2E_RECONSTRUCTION_ENABLED", raising=False)
+    assert p2.is_phase2e_reconstruction_enabled() is False
+    assert p2.build_qwen_reconstruction_instruction("COMPLETE_SOURCE") == ""
+    rec_prompt = p2.build_qwen_reconstruction_instruction("MILD_CROWN_CLIPPING")
+    assert "Do not invent facial anatomy" in rec_prompt
+
+
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
     assert p2.is_phase2c_pose_enabled() is False
