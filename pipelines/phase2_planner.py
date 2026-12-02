@@ -132,20 +132,27 @@ def plan_pose_phase2(mp_pose: dict[str, Any]) -> str:
     return "NO_POSE_CORRECTION"
 
 
-def build_qwen_pose_instruction(pose_decision: str) -> str:
-    """Build dynamic Qwen pose instruction only when authorized by the pose planner."""
+def build_qwen_pose_instruction(pose_decision: str, mp_pose: dict[str, Any] | None = None) -> str:
+    """Build directional dynamic Qwen pose instruction only when authorized by the pose planner."""
     if pose_decision not in (
         "MODERATE_YAW_CORRECTION_CANDIDATE",
         "MODERATE_PITCH_CORRECTION_CANDIDATE",
         "COMBINED_POSE_CORRECTION_CANDIDATE",
     ):
         return ""
+    axes: list[str] = []
+    if mp_pose:
+        yaw, pitch = mp_pose.get("yaw_deg"), mp_pose.get("pitch_deg")
+        if isinstance(pitch, (int, float)) and abs(float(pitch)) >= 10.0:
+            axes.append("gently lower the chin slightly to a natural eye-level camera-facing pitch" if float(pitch) > 0 else "gently lift the chin slightly to a natural eye-level camera-facing pitch")
+        if isinstance(yaw, (int, float)) and abs(float(yaw)) >= 10.0:
+            axes.append("gently turn the head slightly toward the camera" )
+    action = " and ".join(axes) if axes else "gently orient the head toward a natural camera-facing pose"
     return (
-        "Gently orient the head toward a natural camera-facing pose while preserving "
-        "original facial proportions, expression, eye shape, natural iris appearance, "
-        "nose, mouth, visible teeth, natural skin texture, glasses, hairstyle, ribbons, "
-        "earrings, and natural neck-to-shoulder connection. Do not beautify, smooth skin, "
-        "enlarge eyes, or invent facial details."
+        f"{action.capitalize()} while preserving original facial proportions, expression, "
+        "eye shape, natural iris appearance, nose, mouth, visible teeth, natural skin texture, "
+        "glasses, hairstyle, ribbons, earrings, and natural neck-to-shoulder connection. "
+        "Do not beautify, smooth skin, enlarge eyes, or invent facial details."
     )
 
 
@@ -163,7 +170,7 @@ def route_shared_phase2_operation(
     if pose_decision == "SEVERE_POSE_REJECTED":
         return {"disposition": "REJECTED_INPUT", "use_qwen": False, "max_qwen_calls": 0, "preserve_clothing": True, "plan": plan, "pose_instruction": ""}
 
-    pose_instruction = build_qwen_pose_instruction(pose_decision)
+    pose_instruction = build_qwen_pose_instruction(pose_decision, mp_pose)
     needs_advanced = bool(pose_instruction) or ("LIMITED_RECONSTRUCTION_REQUIRED" in plan)
     norm_mode = (mode or "auto").lower()
 
