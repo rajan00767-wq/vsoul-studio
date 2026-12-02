@@ -2634,6 +2634,8 @@ class PipelineOrchestrator:
 
     def _insightface_swap(self, person_bgr, dst_bgr):
         """InsightFace inswapper_128 face swap. Raises if model/library missing."""
+        if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
+            raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: InsightFace inswapper_128 is non-commercial research-only")
         import insightface
         from insightface.app import FaceAnalysis
 

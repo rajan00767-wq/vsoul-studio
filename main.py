@@ -737,12 +737,15 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("[STARTUP] SCHP pre-warm skipped: %s", exc)
 
-        try:
-            from pipelines.photo_restoration import _get_insight_app
-            _get_insight_app()
-            logger.info("[STARTUP] InsightFace buffalo_l pre-warmed in CPU RAM")
-        except Exception as exc:
-            logger.warning("[STARTUP] InsightFace pre-warm skipped: %s", exc)
+        if os.getenv("VSOUL_COMMERCIAL_STRICT", "1") != "1":
+            try:
+                from pipelines.photo_restoration import _get_insight_app
+                _get_insight_app()
+                logger.info("[STARTUP] InsightFace buffalo_l pre-warmed in CPU RAM")
+            except Exception as exc:
+                logger.warning("[STARTUP] InsightFace pre-warm skipped: %s", exc)
+        else:
+            logger.info("[STARTUP] InsightFace buffalo_l blocked by VSOUL_COMMERCIAL_STRICT=1")
     cleanup_task = asyncio.create_task(_cleanup_loop())
     worker_task = asyncio.create_task(_queue_worker_loop())
     yield
