@@ -33,3 +33,27 @@ def test_phase2a_representative_originals():
         a = p2.assess_source_phase2(rgb, {"faces_detected": 1, "is_blurry": False})
         d = p2.plan_phase2_processing(a)
         assert len(d) >= 1
+
+
+def test_phase2a_execute_plan_zero_qwen():
+    ok = np.full((400, 400, 3), 240, dtype=np.uint8)
+    out_ok, info_ok = p2.execute_phase2_plan(ok, ["STANDARD_PROCESSING"])
+    assert info_ok["qwen_calls"] == 0 and info_ok["executed"] == []
+    assert np.array_equal(out_ok, ok)
+
+    noisy = np.random.default_rng(42).integers(90, 140, (400, 400, 3), dtype=np.uint8)
+    out_n, info_n = p2.execute_phase2_plan(noisy, ["MILD_NOISE_CORRECTION_REQUIRED"])
+    assert info_n["qwen_calls"] == 0 and "mild_denoise" in info_n["executed"]
+    assert out_n.shape == noisy.shape
+
+
+def test_phase2b_localized_lighting(monkeypatch):
+    monkeypatch.delenv("VSOUL_PHASE2B_LIGHTING_ENABLED", raising=False)
+    assert p2.is_phase2b_lighting_enabled() is False
+    uneven = np.full((200, 200, 3), 140, dtype=np.uint8)
+    uneven[:, :100] = 70
+    a = p2.assess_source_phase2(uneven)
+    assert a["lr_imbalance"] > 0.0
+    out, info = p2.correct_localized_lighting(uneven)
+    assert info["qwen_calls"] == 0 and info["max_gain_applied"] <= 1.35
+    assert out.shape == uneven.shape
