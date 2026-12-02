@@ -86,3 +86,25 @@ def test_phase2b2_global_underexposure_routes_to_dprnet():
     assert a["lighting_class"] == "GLOBAL_UNDEREXPOSED"
     assert "GLOBAL_EXPOSURE_CORRECTION_REQUIRED" in plan
     assert "LOCALIZED_LIGHTING_CORRECTION_REQUIRED" not in plan
+
+
+def test_phase2c_pose_flag_default_off(monkeypatch):
+    monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
+    assert p2.is_phase2c_pose_enabled() is False
+
+
+def test_phase2c_pose_classification_and_canvas_roll():
+    assert p2.classify_pose_phase2(0.5) == "CAMERA_FACING"
+    assert p2.classify_pose_phase2(4.0) == "MILD_ROLL"
+    assert p2.classify_pose_phase2(-10.0) == "MODERATE_ROLL"
+    assert p2.classify_pose_phase2(22.0) == "SEVERE_POSE_DEVIATION"
+    assert p2.classify_pose_phase2("UNKNOWN") == "UNKNOWN"
+
+    img = np.full((200, 160, 3), 128, dtype=np.uint8)
+    same, info_bypass = p2.correct_roll_deterministic(img, 1.0)
+    assert info_bypass["bypassed"] is True
+    assert np.array_equal(same, img)
+
+    rot, info_rot = p2.correct_roll_deterministic(img, 6.0)
+    assert info_rot["applied"] is True
+    assert rot.shape[0] > img.shape[0] and rot.shape[1] > img.shape[1]
