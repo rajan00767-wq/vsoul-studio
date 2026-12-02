@@ -415,7 +415,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                         steps=4,
                         progress_callback=_cb,
                     )
-                    return {"output_path": str(out_p), "status": "completed"}
+                    return out_p
                 return uniform_swap_orchestrator.run(
                     person_path,
                     uniform_path,
