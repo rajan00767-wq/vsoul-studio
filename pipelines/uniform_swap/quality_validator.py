@@ -696,7 +696,7 @@ class QualityValidator:
         src_box = None
 
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
             app = _get_insight_app()
 
             cand_faces = app.get(cv2.cvtColor(cand_rgb, cv2.COLOR_RGB2BGR))
@@ -3202,7 +3202,7 @@ class QualityValidator:
         direct_face_detected = False
 
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
             app = _get_insight_app()
             crop_faces = app.get(cv2.cvtColor(cand_rgb, cv2.COLOR_RGB2BGR))
             if crop_faces and len(crop_faces) == 1:
