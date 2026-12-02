@@ -9101,33 +9101,44 @@ class QwenEditPipeline:
 
     @staticmethod
     def _has_acceptable_portrait_identity(source: Image.Image, generated: Image.Image) -> bool:
-        """Reject a diffusion result when it no longer depicts the uploaded person."""
+        """Reject a diffusion result when it no longer depicts the uploaded person (YuNet + SFace + MediaPipe)."""
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines import phase2_planner as _p2
 
-            app = _get_insight_app()
-            source_bgr = cv2.cvtColor(np.array(source.convert("RGB")), cv2.COLOR_RGB2BGR)
-            generated_bgr = cv2.cvtColor(np.array(generated.convert("RGB")), cv2.COLOR_RGB2BGR)
-            source_faces = app.get(source_bgr)
-            generated_faces = app.get(generated_bgr)
-            if len(source_faces) != 1 or len(generated_faces) != 1:
-                logger.warning(
-                    "[PORTRAIT_QA] Rejecting Qwen result: source_faces=%d generated_faces=%d",
-                    len(source_faces), len(generated_faces),
-                )
+            src_rgb = np.array(source.convert("RGB"))
+            gen_rgb = np.array(generated.convert("RGB"))
+            src_mp = _p2.assess_pose_mediapipe(src_rgb)
+            gen_mp = _p2.assess_pose_mediapipe(gen_rgb)
+            if src_mp.get("landmark_count", 0) == 0 or gen_mp.get("landmark_count", 0) == 0:
+                logger.warning("[PORTRAIT_QA] Rejecting Qwen result: MediaPipe landmarks missing")
                 return False
 
-            similarity = float(np.dot(
-                source_faces[0].normed_embedding,
-                generated_faces[0].normed_embedding,
-            ))
-            landmark_rmse, face_aspect_delta = _face_geometry_metrics(
-                source_faces[0], generated_faces[0]
-            )
-            geometry_ok = (
-                landmark_rmse <= MAX_PORTRAIT_LANDMARK_RMSE
-                and face_aspect_delta <= MAX_PORTRAIT_FACE_ASPECT_DELTA
-            )
+            yunet_path = Path("outputs/production_acceptance/v13_3_23/provisioned/face_detection_yunet_2023mar.onnx")
+            sface_path = Path("outputs/production_acceptance/v13_3_23/provisioned/face_recognition_sface_2021dec.onnx")
+            if not (yunet_path.exists() and sface_path.exists()):
+                logger.warning("[PORTRAIT_QA] Rejecting Qwen result: YuNet/SFace weights missing")
+                return False
+
+            src_bgr = cv2.cvtColor(src_rgb, cv2.COLOR_RGB2BGR)
+            gen_bgr = cv2.cvtColor(gen_rgb, cv2.COLOR_RGB2BGR)
+            det_s = cv2.FaceDetectorYN.create(str(yunet_path), "", (src_bgr.shape[1], src_bgr.shape[0]), 0.6, 0.3, 5000)
+            det_g = cv2.FaceDetectorYN.create(str(yunet_path), "", (gen_bgr.shape[1], gen_bgr.shape[0]), 0.6, 0.3, 5000)
+            _, f_s = det_s.detect(src_bgr)
+            _, f_g = det_g.detect(gen_bgr)
+            if f_s is None or len(f_s) != 1 or f_g is None or len(f_g) != 1:
+                logger.warning("[PORTRAIT_QA] Rejecting Qwen result: YuNet face count mismatch")
+                return False
+
+            rec = cv2.FaceRecognizerSF.create(str(sface_path), "")
+            feat_s = rec.feature(rec.alignCrop(src_bgr, f_s[0]))
+            feat_g = rec.feature(rec.alignCrop(gen_bgr, f_g[0]))
+            sim = float(rec.match(feat_s, feat_g, cv2.FaceRecognizerSF_FR_COSINE))
+            accepted = sim >= 0.363
+            logger.info("[PORTRAIT_QA] SFace cosine=%.3f (threshold=0.363) accepted=%s", sim, accepted)
+            return accepted
+        except Exception as exc:
+            logger.warning("[PORTRAIT_QA] Validation unavailable; rejecting Qwen result: %s", exc)
+            return False
 
             def hair_shadow_anchor(image_bgr: np.ndarray, face_obj: Any) -> Optional[float]:
                 """Measure the dark hair mass immediately above the detected face.
