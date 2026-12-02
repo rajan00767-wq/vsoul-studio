@@ -15,6 +15,29 @@ def is_phase2_planner_enabled() -> bool:
     return os.environ.get("VSOUL_PHASE2_PLANNER_ENABLED", "0") == "1"
 
 
+def is_phase2c_pose_enabled() -> bool:
+    return os.environ.get("VSOUL_PHASE2C_POSE_ENABLED", "0") == "1"
+
+
+def classify_pose_phase2(
+    roll_deg: Any,
+    yaw_est: Any = "UNKNOWN",
+    pitch_est: Any = "UNKNOWN",
+    landmark_confidence: float = 0.0,
+) -> str:
+    """Classify head pose into structured Phase 2C categories without inventing unreliable 3D estimates."""
+    if not isinstance(roll_deg, (int, float)):
+        return "UNKNOWN"
+    r = abs(float(roll_deg))
+    if r >= 18.0:
+        return "SEVERE_POSE_DEVIATION"
+    if r >= 8.0:
+        return "MODERATE_ROLL"
+    if r >= 2.0:
+        return "MILD_ROLL"
+    return "CAMERA_FACING"
+
+
 def assess_source_phase2(
     rgb_u8: np.ndarray,
     analysis: dict[str, Any] | None = None,
@@ -72,6 +95,8 @@ def assess_source_phase2(
         "lo_clip_pct": round(lo_clip, 2),
         "noise_mad": round(noise_est, 2),
         "roll_deg": tilt,
+        "pose_class": classify_pose_phase2(tilt),
+        "pose_confidence": 0.85 if isinstance(tilt, (int, float)) else 0.0,
         "yaw_pitch": "UNKNOWN",
         "gaze": "UNKNOWN",
         "clipped_crown": bool(comp.get("clipped_crown")),
@@ -99,6 +124,25 @@ def plan_phase2_processing(assessment: dict[str, Any]) -> list[str]:
     return decisions or ["STANDARD_PROCESSING"]
 
 
+def correct_roll_deterministic(
+    rgb_u8: np.ndarray,
+    roll_deg: float,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Deterministic canvas-expanded roll correction preserving hair, shoulders, and accessories."""
+    if abs(float(roll_deg)) < 2.0:
+        return rgb_u8, {"applied": False, "bypassed": True, "qwen_calls": 0}
+    h, w = rgb_u8.shape[:2]
+    rad = np.deg2rad(abs(float(roll_deg)))
+    cos_a, sin_a = float(np.cos(rad)), float(np.sin(rad))
+    new_w = int(np.ceil(w * cos_a + h * sin_a))
+    new_h = int(np.ceil(h * cos_a + w * sin_a))
+    m = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), float(roll_deg), 1.0)
+    m[0, 2] += (new_w - w) / 2.0
+    m[1, 2] += (new_h - h) / 2.0
+    rotated = cv2.warpAffine(rgb_u8, m, (new_w, new_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return rotated, {"applied": True, "bypassed": False, "qwen_calls": 0, "canvas": [new_w, new_h]}
+
+
 def execute_phase2_plan(
     rgb_u8: np.ndarray,
     plan: list[str],
@@ -112,10 +156,8 @@ def execute_phase2_plan(
 
     out = rgb_u8.copy()
     executed: list[str] = []
-    if "ROLL_CORRECTION_REQUIRED" in plan and abs(roll_deg) >= 3.0:
-        h, w = out.shape[:2]
-        m = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), float(roll_deg), 1.0)
-        out = cv2.warpAffine(out, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    if "ROLL_CORRECTION_REQUIRED" in plan and abs(roll_deg) >= 2.0:
+        out, _ = correct_roll_deterministic(out, roll_deg)
         executed.append("roll_correction")
     if "MILD_NOISE_CORRECTION_REQUIRED" in plan:
         out = cv2.fastNlMeansDenoisingColored(out, None, 3, 3, 7, 21)
@@ -183,7 +225,7 @@ def correct_localized_lighting(
         lab_try[:, :, 0] = np.clip(l_blur * gain + l_detail, 0.0, 255.0)
         out_u8 = cv2.cvtColor(np.clip(np.round(lab_try), 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
         post = assess_source_phase2(out_u8)
-        worse_imb = post["norm_lr_imbalance"] > pre["norm_lr_imbalance"] + 0.01
+        worse_imb = post["norm_lr_imbalance"] > pre["norm_lr_imbalance"] + 0.005
         worse_clip = post["hi_clip_pct"] > pre["hi_clip_pct"] + 2.0
         worse_noise = post["noise_mad"] > pre["noise_mad"] * 1.25 + 2.0
         if not (worse_imb or worse_clip or worse_noise):
