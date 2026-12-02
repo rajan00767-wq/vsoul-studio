@@ -94,7 +94,7 @@ def test_phase2c_pose_flag_default_off(monkeypatch):
 
 
 def test_phase2c_pose_classification_and_canvas_roll():
-    assert p2.classify_pose_phase2(0.5) == "CAMERA_FACING"
+    assert p2.classify_pose_phase2(0.5) == "ROLL_ALIGNED"
     assert p2.classify_pose_phase2(4.0) == "MILD_ROLL"
     assert p2.classify_pose_phase2(-10.0) == "MODERATE_ROLL"
     assert p2.classify_pose_phase2(22.0) == "SEVERE_POSE_DEVIATION"

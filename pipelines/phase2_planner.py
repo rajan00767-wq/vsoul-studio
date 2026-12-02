@@ -67,7 +67,7 @@ def classify_pose_phase2(
         return "MODERATE_ROLL"
     if r >= 2.0:
         return "MILD_ROLL"
-    return "CAMERA_FACING"
+    return "ROLL_ALIGNED"
 
 
 def assess_source_phase2(
@@ -182,7 +182,24 @@ def correct_roll_deterministic(
     border_px = np.concatenate([rgb_u8[0, :, :], rgb_u8[:, 0, :], rgb_u8[:, -1, :]], axis=0)
     bg_val = tuple(int(x) for x in np.median(border_px, axis=0))
     rotated = cv2.warpAffine(rgb_u8, m, (new_w, new_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=bg_val)
-    return rotated, {"applied": True, "bypassed": False, "qwen_calls": 0, "canvas": [new_w, new_h]}
+    post_pose = _detect_yunet_pose(rotated)
+    res_roll = post_pose.get("roll_deg", "UNKNOWN")
+    if isinstance(res_roll, (int, float)) and abs(float(res_roll)) > abs(float(roll_deg)) + 0.5:
+        return rgb_u8, {
+            "applied": False,
+            "bypassed": False,
+            "rolled_back": True,
+            "residual_roll_deg": res_roll,
+            "qwen_calls": 0,
+        }
+    return rotated, {
+        "applied": True,
+        "bypassed": False,
+        "rolled_back": False,
+        "residual_roll_deg": res_roll,
+        "qwen_calls": 0,
+        "canvas": [new_w, new_h],
+    }
 
 
 def execute_phase2_plan(
