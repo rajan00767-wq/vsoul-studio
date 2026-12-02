@@ -281,6 +281,35 @@ def parse_body_parts_admitted(rgb_u8: np.ndarray) -> dict[str, Any]:
     return {"labels": labels, "approximate": True, "source": "yunet_geometric"}
 
 
+def classify_uniform_reference(uniform_rgb: np.ndarray) -> dict[str, Any]:
+    """Classify uniform reference as GARMENT_ONLY, PERSON_WEARING_UNIFORM, or MULTIPLE_PERSONS using YuNet."""
+    if uniform_rgb is None or uniform_rgb.size == 0:
+        return {"ref_class": "INVALID_REFERENCE", "face_count": 0}
+    bgr = cv2.cvtColor(uniform_rgb, cv2.COLOR_RGB2BGR)
+    faces = _ADMITTED_FACE_APP.get(bgr)
+    n = len(faces)
+    if n == 0:
+        return {"ref_class": "GARMENT_ONLY", "face_count": 0}
+    if n == 1:
+        return {"ref_class": "PERSON_WEARING_UNIFORM", "face_count": 1, "bbox": faces[0].bbox.tolist()}
+    return {"ref_class": "MULTIPLE_PERSONS", "face_count": n}
+
+
+def extract_uniform_garment_only(uniform_rgb: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+    """Exclude face/head/hair from PERSON_WEARING_UNIFORM references; pass GARMENT_ONLY through."""
+    info = classify_uniform_reference(uniform_rgb)
+    rc = info["ref_class"]
+    if rc == "GARMENT_ONLY":
+        return uniform_rgb, {"ref_class": rc, "extracted": False}
+    if rc == "PERSON_WEARING_UNIFORM":
+        h, w = uniform_rgb.shape[:2]
+        _, y1, _, y2 = info["bbox"]
+        fh = max(1.0, y2 - y1)
+        y_start = max(0, min(h - 32, int(y2 + fh * 0.08)))
+        return uniform_rgb[y_start:h, 0:w].copy(), {"ref_class": rc, "extracted": True, "crop_y_start": y_start}
+    raise RuntimeError(f"UNIFORM_REFERENCE_REVIEW_REQUIRED: {rc}")
+
+
 def assess_source_phase2(
     rgb_u8: np.ndarray,
     analysis: dict[str, Any] | None = None,

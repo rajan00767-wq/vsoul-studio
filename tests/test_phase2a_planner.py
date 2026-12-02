@@ -120,6 +120,13 @@ def test_shared_phase2_routing_modes():
     assert len(fit["source_sha256"]) == 64 and len(fit["uniform_sha256"]) == 64
 
 
+def test_uniform_reference_classification_and_extraction():
+    garment = np.full((200, 200, 3), 120, dtype=np.uint8)
+    out_g, info_g = p2.extract_uniform_garment_only(garment)
+    assert info_g["ref_class"] == "GARMENT_ONLY" and info_g["extracted"] is False
+    assert np.array_equal(out_g, garment)
+
+
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
     assert p2.is_phase2c_pose_enabled() is False
