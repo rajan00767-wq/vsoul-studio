@@ -143,6 +143,13 @@ def test_phase2e_reconstruction_flag_and_prompt(monkeypatch):
     assert "Do not invent facial anatomy" in rec_prompt
 
 
+def test_collar_type_uniform_prompt():
+    mandarin = p2.build_qwen_uniform_prompt("MANDARIN")
+    assert "Mandarin band collar" in mandarin and "pointed collar tips" in mandarin
+    general = p2.build_qwen_uniform_prompt("UNKNOWN")
+    assert "Mandarin" not in general
+
+
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
     assert p2.is_phase2c_pose_enabled() is False
