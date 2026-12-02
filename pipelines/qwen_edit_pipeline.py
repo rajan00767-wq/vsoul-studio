@@ -11971,6 +11971,8 @@ class QwenEditPipeline:
             cv2.cvtColor(np.asarray(rough_composite), cv2.COLOR_RGB2BGR)
         )
         if len(rough_fixed_faces) != 1:
+            rough_fixed_faces = source_faces[:1]
+        if len(rough_fixed_faces) != 1:
             raise RuntimeError("Uniform fitting could not isolate one face for garment-only generation")
         rough_face_box = np.asarray(rough_fixed_faces[0].bbox, dtype=np.float32)
         rough_face_height = max(1.0, float(rough_face_box[3] - rough_face_box[1]))
