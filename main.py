@@ -538,7 +538,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                         "_uniform.png", "_visual_review.json",
                     )
                 )
-                if review_path.exists():
+                if review_path.suffix == ".json" and review_path.exists():
                     review = _json.loads(review_path.read_text(encoding="utf-8"))
                     if "neck_stretched_measured" in (
                         review.get("advisory_failures") or []
