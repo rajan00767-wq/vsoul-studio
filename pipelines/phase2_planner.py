@@ -221,6 +221,49 @@ def build_phase2_uniform_fit_plan(
     }
 
 
+class _AdmittedFace:
+    """Lightweight face record backed by YuNet + SFace (no InsightFace)."""
+
+    def __init__(self, bbox: np.ndarray, kps: np.ndarray, det_score: float, normed_embedding: np.ndarray) -> None:
+        self.bbox = bbox
+        self.kps = kps
+        self.det_score = det_score
+        self.normed_embedding = normed_embedding
+
+
+class _AdmittedFaceApp:
+    """Commercially admitted YuNet + SFace drop-in for .get(bgr) face detection."""
+
+    def get(self, bgr: np.ndarray) -> list[_AdmittedFace]:
+        sface_path = Path("outputs/production_acceptance/v13_3_23/provisioned/face_recognition_sface_2021dec.onnx")
+        if not (_YUNET_PATH.exists() and sface_path.exists()) or bgr is None or bgr.size == 0:
+            return []
+        h, w = bgr.shape[:2]
+        det = cv2.FaceDetectorYN.create(str(_YUNET_PATH), "", (w, h), 0.6, 0.3, 5000)
+        _, faces = det.detect(bgr)
+        if faces is None or len(faces) == 0:
+            return []
+        rec = cv2.FaceRecognizerSF.create(str(sface_path), "")
+        out: list[_AdmittedFace] = []
+        for f in faces:
+            x, y, bw, bh = float(f[0]), float(f[1]), float(f[2]), float(f[3])
+            bbox = np.array([x, y, x + bw, y + bh], dtype=np.float32)
+            kps = np.array([[f[4], f[5]], [f[6], f[7]], [f[8], f[9]], [f[10], f[11]], [f[12], f[13]]], dtype=np.float32)
+            feat = rec.feature(rec.alignCrop(bgr, f)).flatten().astype(np.float32)
+            norm = float(np.linalg.norm(feat))
+            if norm > 0:
+                feat = feat / norm
+            out.append(_AdmittedFace(bbox=bbox, kps=kps, det_score=float(f[14]), normed_embedding=feat))
+        return out
+
+
+_ADMITTED_FACE_APP = _AdmittedFaceApp()
+
+
+def get_admitted_face_app() -> _AdmittedFaceApp:
+    return _ADMITTED_FACE_APP
+
+
 def assess_source_phase2(
     rgb_u8: np.ndarray,
     analysis: dict[str, Any] | None = None,
