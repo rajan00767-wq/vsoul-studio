@@ -38,12 +38,36 @@ def assess_source_phase2(
     left_med = float(np.median(gray[:, :mid_x]))
     right_med = float(np.median(gray[:, mid_x:]))
     lr_imbalance = abs(left_med - right_med)
+    norm_lr_imbalance = lr_imbalance / max(med, 20.0)
+    rh, rw = gray.shape[:2]
+    forehead_med = float(np.median(gray[: max(1, rh // 3), :]))
+    left_cheek_med = float(np.median(gray[max(1, rh // 3) :, :mid_x]))
+    right_cheek_med = float(np.median(gray[max(1, rh // 3) :, mid_x:]))
+    local_contrast = float(np.std(gray))
+
+    if hi_clip > 8.0 and norm_lr_imbalance < 0.12:
+        lighting_class = "GLOBAL_OVEREXPOSED"
+    elif med < 105.0 and norm_lr_imbalance < 0.12:
+        lighting_class = "GLOBAL_UNDEREXPOSED"
+    elif norm_lr_imbalance >= 0.18 or lr_imbalance >= 24.0:
+        lighting_class = "DIRECTIONAL_SUNLIGHT"
+    elif norm_lr_imbalance >= 0.08 or (p95 - p10) > 110.0:
+        lighting_class = "UNEVEN_ILLUMINATION"
+    else:
+        lighting_class = "NORMAL"
+
     return {
         "gate": gate,
         "min_side_px": min(h, w),
         "face_luma_median": round(med, 2),
         "uneven_illumination_span": round(p95 - p10, 2),
         "lr_imbalance": round(lr_imbalance, 2),
+        "norm_lr_imbalance": round(norm_lr_imbalance, 4),
+        "forehead_luma": round(forehead_med, 2),
+        "left_cheek_luma": round(left_cheek_med, 2),
+        "right_cheek_luma": round(right_cheek_med, 2),
+        "local_contrast": round(local_contrast, 2),
+        "lighting_class": lighting_class,
         "hi_clip_pct": round(hi_clip, 2),
         "lo_clip_pct": round(lo_clip, 2),
         "noise_mad": round(noise_est, 2),
@@ -99,6 +123,13 @@ def execute_phase2_plan(
         alpha = np.full((h, w), 65535, dtype=np.uint16)
         out, dpr_info = f44.enhance_foreground_dprnet_512(out, alpha)
         executed.append(f"dprnet:{dpr_info['status']}")
+        if is_phase2b_lighting_enabled():
+            out, loc_info = correct_localized_lighting(out)
+            executed.append(
+                "localized_lighting:bypass"
+                if loc_info.get("bypassed")
+                else ("localized_lighting:rollback" if loc_info.get("rolled_back") else "localized_lighting:applied")
+            )
 
     return out, {"executed": executed, "qwen_calls": 0, "status": "ENHANCED"}
 
@@ -110,14 +141,58 @@ def is_phase2b_lighting_enabled() -> bool:
 def correct_localized_lighting(
     rgb_u8: np.ndarray,
     max_gain: float = 1.35,
-    sigma: float = 15.0,
+    sigma: float | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Bounded low-frequency Lab luminance balancing preserving original chroma and high-frequency texture."""
+    """Adaptive face-relative Lab illumination balancing with texture preservation and rollback."""
+    pre = assess_source_phase2(rgb_u8)
+    if pre["norm_lr_imbalance"] < 0.08 and pre["hi_clip_pct"] < 5.0:
+        return rgb_u8, {
+            "qwen_calls": 0,
+            "bypassed": True,
+            "bypass_reason": "balanced_illumination",
+            "rolled_back": False,
+            "max_gain_applied": 1.0,
+            "lighting_class": pre["lighting_class"],
+        }
+
+    h, w = rgb_u8.shape[:2]
+    eff_sigma = float(sigma) if sigma is not None else max(12.0, min(64.0, round(min(h, w) * 0.06, 1)))
     lab = cv2.cvtColor(rgb_u8, cv2.COLOR_RGB2LAB).astype(np.float32)
     l_ch = lab[:, :, 0]
-    l_blur = cv2.GaussianBlur(l_ch, (0, 0), sigmaX=sigma, sigmaY=sigma)
-    target_l = np.clip(0.5 * l_blur + 0.5 * float(np.median(l_ch)), 40.0, 210.0)
-    gain = np.clip(target_l / np.maximum(l_blur, 20.0), 0.85, max_gain)
-    lab[:, :, 0] = np.clip(l_ch * gain, 0.0, 255.0)
-    out_u8 = cv2.cvtColor(np.clip(np.round(lab), 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
-    return out_u8, {"qwen_calls": 0, "max_gain_applied": round(float(np.max(gain)), 3)}
+    l_blur = cv2.GaussianBlur(l_ch, (0, 0), sigmaX=eff_sigma, sigmaY=eff_sigma)
+    l_detail = l_ch - l_blur
+
+    face_roi_l = l_blur[int(h * 0.20):int(h * 0.50), int(w * 0.32):int(w * 0.68)]
+    face_target = float(np.clip(np.median(face_roi_l) if face_roi_l.size else np.median(l_ch), 60.0, 200.0))
+    target_l = np.clip(0.45 * l_blur + 0.55 * face_target, 45.0, 210.0)
+    base_gain = np.clip(target_l / np.maximum(l_blur, 20.0), 0.85, max_gain)
+
+    for attempt, strength in enumerate((1.0, 0.5)):
+        gain = 1.0 + strength * (base_gain - 1.0)
+        lab_try = lab.copy()
+        lab_try[:, :, 0] = np.clip(l_blur * gain + l_detail, 0.0, 255.0)
+        out_u8 = cv2.cvtColor(np.clip(np.round(lab_try), 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+        post = assess_source_phase2(out_u8)
+        worse_imb = post["norm_lr_imbalance"] > pre["norm_lr_imbalance"] + 0.01
+        worse_clip = post["hi_clip_pct"] > pre["hi_clip_pct"] + 2.0
+        worse_noise = post["noise_mad"] > pre["noise_mad"] * 1.25 + 2.0
+        if not (worse_imb or worse_clip or worse_noise):
+            return out_u8, {
+                "qwen_calls": 0,
+                "bypassed": False,
+                "rolled_back": False,
+                "attempt": attempt + 1,
+                "sigma": eff_sigma,
+                "max_gain_applied": round(float(np.max(gain)), 3),
+                "lighting_class": pre["lighting_class"],
+            }
+
+    return rgb_u8, {
+        "qwen_calls": 0,
+        "bypassed": False,
+        "rolled_back": True,
+        "rollback_reason": "post_check_degraded",
+        "sigma": eff_sigma,
+        "max_gain_applied": 1.0,
+        "lighting_class": pre["lighting_class"],
+    }

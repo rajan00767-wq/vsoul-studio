@@ -57,3 +57,23 @@ def test_phase2b_localized_lighting(monkeypatch):
     out, info = p2.correct_localized_lighting(uneven)
     assert info["qwen_calls"] == 0 and info["max_gain_applied"] <= 1.35
     assert out.shape == uneven.shape
+
+
+def test_phase2b1_intelligent_bypass_on_balanced_lighting():
+    img = np.full((240, 240, 3), 140, dtype=np.uint8)
+    out, info = p2.correct_localized_lighting(img)
+    assert info["bypassed"] is True
+    assert info["qwen_calls"] == 0
+    assert np.array_equal(out, img)
+
+
+def test_phase2b1_directional_sunlight_improves_or_rolls_back():
+    uneven = np.zeros((240, 240, 3), dtype=np.uint8)
+    uneven[:, :120] = 65
+    uneven[:, 120:] = 200
+    pre = p2.assess_source_phase2(uneven)
+    out, info = p2.correct_localized_lighting(uneven)
+    post = p2.assess_source_phase2(out)
+    assert info["qwen_calls"] == 0
+    assert info["bypassed"] is False
+    assert post["norm_lr_imbalance"] <= pre["norm_lr_imbalance"]
