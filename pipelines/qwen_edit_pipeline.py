@@ -15553,6 +15553,7 @@ class QwenEditPipeline:
                 break
             except PermissionError:
                 if _attempt == 4:
+                    import shutil
                     shutil.copy2(_normalized_raw_tmp, output_path)
                     try:
                         os.remove(_normalized_raw_tmp)
