@@ -591,8 +591,9 @@ def build_dynamic_uniform_prompt(
         "Photographic clothing edit ONLY. Preserve the exact original person's facial geometry, "
         "natural skin texture, existing hair texture, original eye appearance, original smile and visible teeth, "
         "natural complexion, and hairline.",
-        f"Replace the original garment with the target school uniform: {u['collar']}, {u['placket']}, "
-        f"and {u['pattern']}.",
+        f"Replace the original garment completely with the target school uniform: {u['collar']}, {u['placket']}, "
+        f"and {u['pattern']}. Ensure the uniform extends cleanly to the bottom edge with no floating torso or gaps, "
+        f"and replace all original clothing inside the collar opening.",
     ]
     if os.environ.get("VSOUL_UNIFIED_BG_PROMPT_ENABLED", "0") == "1" and bg_color is not None:
         parts.append(
