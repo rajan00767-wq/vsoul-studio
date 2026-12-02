@@ -17,6 +17,46 @@ def is_phase2_planner_enabled() -> bool:
 
 
 _YUNET_PATH = Path("outputs/production_acceptance/v13_3_23/provisioned/face_detection_yunet_2023mar.onnx")
+_MP_TASK_PATH = Path("outputs/production_acceptance/v13_3_23/provisioned/face_landmarker.task")
+_MP_LANDMARKER = None
+_MP_INIT_COUNT = 0
+
+
+def assess_pose_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
+    """Resident CPU MediaPipe FaceLandmarker 3D pose (roll, yaw, pitch) without biometric ID."""
+    global _MP_LANDMARKER, _MP_INIT_COUNT
+    if not _MP_TASK_PATH.exists():
+        return {"pose_source": "mediapipe_missing", "roll_deg": "UNKNOWN", "yaw_deg": "UNKNOWN", "pitch_deg": "UNKNOWN"}
+    import mediapipe as mp
+    from mediapipe.tasks import python as mp_python
+    from mediapipe.tasks.python import vision as mp_vision
+
+    if _MP_LANDMARKER is None:
+        opts = mp_vision.FaceLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(_MP_TASK_PATH)),
+            running_mode=mp_vision.RunningMode.IMAGE,
+            num_faces=1,
+            output_facial_transformation_matrixes=True,
+        )
+        _MP_LANDMARKER = mp_vision.FaceLandmarker.create_from_options(opts)
+        _MP_INIT_COUNT += 1
+
+    mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb_u8))
+    res = _MP_LANDMARKER.detect(mp_img)
+    if not res.face_landmarks or not res.facial_transformation_matrixes:
+        return {"pose_source": "mediapipe", "landmark_count": 0, "roll_deg": "UNKNOWN", "yaw_deg": "UNKNOWN", "pitch_deg": "UNKNOWN", "init_count": _MP_INIT_COUNT}
+
+    mat = np.array(res.facial_transformation_matrixes[0], dtype=np.float64)[:3, :3]
+    angles, _, _, _, _, _ = cv2.RQDecomp3x3(mat)
+    pitch_deg, yaw_deg, roll_deg = round(float(angles[0]), 2), round(float(angles[1]), 2), round(float(angles[2]), 2)
+    return {
+        "pose_source": "mediapipe",
+        "landmark_count": len(res.face_landmarks[0]),
+        "roll_deg": roll_deg,
+        "yaw_deg": yaw_deg,
+        "pitch_deg": pitch_deg,
+        "init_count": _MP_INIT_COUNT,
+    }
 
 
 def _detect_yunet_pose(rgb_u8: np.ndarray) -> dict[str, Any]:
