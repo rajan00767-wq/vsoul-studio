@@ -128,6 +128,9 @@ def fetch_missing() -> None:
             local_dir=str(vl_dir),
         )
 
+    if os.getenv("VSOUL_COMMERCIAL_STRICT", "1") == "1":
+        print("[SKIP] InsightFace buffalo_l & inswapper_128.onnx skipped (VSOUL_COMMERCIAL_STRICT=1)")
+        return
     buffalo_dir = DEST / "insightface" / "models" / "buffalo_l"
     buffalo_files = (
         "2d106det.onnx",

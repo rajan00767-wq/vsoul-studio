@@ -18,7 +18,8 @@ opencv-python>=4.10.0,<5.0
 Pillow>=11.0.0
 numpy>=2.0.0
 scikit-image>=0.24.0
-insightface>=0.7.3
+# insightface>=0.7.3  # Blocked under VSOUL_COMMERCIAL_STRICT=1 (non-commercial research-only)
+# ai-edge-litert==2.4.1  # Installed in isolated .venv_litert_v13_3_42 for DPRNet_512.tflite (BSD-2-Clause)
 # FaceAnalysis is intentionally CPU-only in the application to avoid taking
 # VRAM from Qwen and BiRefNet.
 onnxruntime>=1.19.0
