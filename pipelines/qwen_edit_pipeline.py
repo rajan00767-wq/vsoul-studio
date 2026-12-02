@@ -1184,7 +1184,7 @@ class QwenEditPipeline:
         rgb = np.asarray(generated.convert("RGB"))
         height, width = rgb.shape[:2]
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
             faces = _get_insight_app().get(
                 cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR),
             )
@@ -1446,7 +1446,7 @@ class QwenEditPipeline:
             # detector as identity verification before falling back to geometry;
             # never resize a full-body generation into a passport frame.
             try:
-                from pipelines.photo_restoration import _get_insight_app
+                from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
                 recognized = _get_insight_app().get(
                     cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -2381,7 +2381,7 @@ class QwenEditPipeline:
         eyes, uniform and the backdrop are never globally recoloured.
         """
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
             source_rgb = np.asarray(source.convert("RGB"), dtype=np.uint8)
             result = np.asarray(generated.convert("RGB"), dtype=np.uint8).copy()
@@ -2665,7 +2665,7 @@ class QwenEditPipeline:
 
         if face_bbox is None:
             try:
-                from pipelines.photo_restoration import _get_insight_app
+                from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
                 faces = _get_insight_app().get(cv2.cvtColor(source_rgb, cv2.COLOR_RGB2BGR))
                 if not faces:
                     return {
@@ -2941,7 +2941,7 @@ class QwenEditPipeline:
         hair_acc_desc = "none"
         acc_info = {"detected": False, "mask": None}
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
             faces = _get_insight_app().get(cv2.cvtColor(np.asarray(person_pil), cv2.COLOR_RGB2BGR))
             if faces:
                 from pipelines.schp_service import parse as parse_body_parts
@@ -3013,7 +3013,7 @@ class QwenEditPipeline:
         source: Image.Image, generated: Image.Image,
     ) -> Tuple[Image.Image, Dict[str, Any]]:
         """Correct excessive Qwen lip darkening without copying source pixels."""
-        from pipelines.photo_restoration import _get_insight_app
+        from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
         detector = _get_insight_app()
         source_rgb = np.asarray(source.convert("RGB"), dtype=np.uint8)
@@ -3078,7 +3078,7 @@ class QwenEditPipeline:
         """Align and blend source facial detail without changing Qwen's uniform or background."""
         source_rgb = np.array(source.convert("RGB"))
         generated_rgb = np.array(generated.convert("RGB"))
-        from pipelines.photo_restoration import _get_insight_app
+        from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
         detector = _get_insight_app()
         source_faces = detector.get(cv2.cvtColor(source_rgb, cv2.COLOR_RGB2BGR))
@@ -3194,7 +3194,7 @@ class QwenEditPipeline:
         """Landmark-align uploaded head detail to an accepted uniform portrait."""
         source_rgb = np.array(source.convert("RGB"))
         generated_rgb = np.array(generated.convert("RGB"))
-        from pipelines.photo_restoration import _get_insight_app
+        from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
         from pipelines.uniform_finishing import restore_uniform_hair_accessories
 
         detector = _get_insight_app()
@@ -3398,7 +3398,7 @@ class QwenEditPipeline:
         force_source_texture: bool = False,
     ) -> tuple[Image.Image, dict]:
         """Restore a changed Qwen hairstyle without altering face or uniform."""
-        from pipelines.photo_restoration import _get_insight_app
+        from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
         from pipelines.schp_service import parse as parse_body_parts
 
         source_rgb = np.asarray(source.convert("RGB"))
@@ -3590,7 +3590,7 @@ class QwenEditPipeline:
         redrawn head only, not the generated collar or garment, using dark-hair
         colour evidence to exclude foliage from outdoor source portraits.
         """
-        from pipelines.photo_restoration import _get_insight_app
+        from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
         from pipelines.schp_service import parse as parse_body_parts
 
         source_rgb = np.asarray(source.convert("RGB"))
@@ -4767,7 +4767,7 @@ class QwenEditPipeline:
         strict_head = np.zeros((height, width), dtype=bool)
         strict_faces = []
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
             strict_faces = _get_insight_app().get(
                 cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -5215,7 +5215,7 @@ class QwenEditPipeline:
     ) -> Image.Image:
         """Bridge any residual background gap between neck, shoulders, and uniform collar."""
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
             img_cv = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
             h, w = img_cv.shape[:2]
@@ -5295,7 +5295,7 @@ class QwenEditPipeline:
         surfaces.  Open backdrop beside the neck remains untouched.
         """
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
             h, w = rgb.shape[:2]
@@ -5643,7 +5643,7 @@ class QwenEditPipeline:
         uniform and backdrop pixels are not reconstructed or recoloured.
         """
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
             bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -5740,7 +5740,7 @@ class QwenEditPipeline:
         distinguished from silver glare by a dark-hair colour heuristic.
         """
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
             from pipelines.schp_service import parse as parse_body_parts
 
             strength = float(np.clip(strength, .35, 1.0))
@@ -6249,7 +6249,7 @@ class QwenEditPipeline:
             # an independent solid face guard before any GrabCut/scene cleanup.
             detected_face_guard = np.zeros(labels.shape, dtype=np.uint8)
             try:
-                from pipelines.photo_restoration import _get_insight_app
+                from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
                 matte_faces = _get_insight_app().get(
                     cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -7238,7 +7238,7 @@ class QwenEditPipeline:
             # the actual shoulder span in the Qwen portrait.
             target_top = int(generated.shape[0] * 0.54)
             try:
-                from pipelines.photo_restoration import _get_insight_app
+                from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
                 detector = _get_insight_app()
                 generated_faces = detector.get(cv2.cvtColor(generated, cv2.COLOR_RGB2BGR))
@@ -7748,7 +7748,7 @@ class QwenEditPipeline:
                 clothing = clothing & ~(np.asarray(hair_mask).astype(bool))
             else:
                 try:
-                    from pipelines.photo_restoration import _get_insight_app
+                    from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
                     from pipelines.uniform_hair_face_compositor import recover_hair_and_accessories
                     _app = _get_insight_app()
                     _faces = _app.get(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
@@ -8927,7 +8927,7 @@ class QwenEditPipeline:
         try:
             # Reuse the cached InsightFace service when the uniform face lock
             # has run, ensuring the palette adjustment cannot reach skin.
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
 
             faces = _get_insight_app().get(
                 cv2.cvtColor(portrait, cv2.COLOR_RGB2BGR)
@@ -10369,7 +10369,7 @@ class QwenEditPipeline:
         # was captured before cleanup and allowed the model to faithfully copy
         # the very badge the prompt asked it to remove.
         badge_reference = transparent_template.copy()
-        from pipelines.photo_restoration import _get_insight_app
+        from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
         from pipelines.schp_service import parse as parse_body_parts
         source_faces = _get_insight_app().get(
             cv2.cvtColor(np.array(person_pil), cv2.COLOR_RGB2BGR)
