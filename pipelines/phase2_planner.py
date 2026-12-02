@@ -264,6 +264,23 @@ def get_admitted_face_app() -> _AdmittedFaceApp:
     return _ADMITTED_FACE_APP
 
 
+def parse_body_parts_admitted(rgb_u8: np.ndarray) -> dict[str, Any]:
+    """Conservative geometric region estimate (face=13, hair=2, upper_clothes=5) using YuNet without SCHP."""
+    h, w = rgb_u8.shape[:2]
+    labels = np.zeros((h, w), dtype=np.uint8)
+    bgr = cv2.cvtColor(rgb_u8, cv2.COLOR_RGB2BGR)
+    faces = _ADMITTED_FACE_APP.get(bgr)
+    if faces:
+        x1, y1, x2, y2 = [int(v) for v in faces[0].bbox]
+        fw, fh = max(1, x2 - x1), max(1, y2 - y1)
+        fx1, fx2 = max(0, x1), min(w, x2)
+        fy1, fy2 = max(0, y1), min(h, y2)
+        labels[fy1:fy2, fx1:fx2] = 13  # Face
+        labels[max(0, y1 - int(fh * 0.45)):fy1, max(0, x1 - int(fw * 0.25)):min(w, x2 + int(fw * 0.25))] = 2  # Hair
+        labels[min(h, y2 + int(fh * 0.15)):h, max(0, x1 - int(fw * 0.8)):min(w, x2 + int(fw * 0.8))] = 5  # Upper clothes
+    return {"labels": labels, "approximate": True, "source": "yunet_geometric"}
+
+
 def assess_source_phase2(
     rgb_u8: np.ndarray,
     analysis: dict[str, Any] | None = None,
