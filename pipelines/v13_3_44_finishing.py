@@ -162,30 +162,45 @@ def _get_resident_dprnet_proc(litert_py: pathlib.Path, model_path: pathlib.Path)
     if _RESIDENT_DPRNET_PROC is not None and _RESIDENT_DPRNET_PROC.poll() is None:
         return _RESIDENT_DPRNET_PROC, True
 
-    worker_code = (
-        "import sys, json, time, cv2, numpy as np; from PIL import Image; "
-        "from ai_edge_litert.interpreter import Interpreter; "
-        "t0=time.perf_counter(); "
-        f"itp=Interpreter(model_path=r'{model_path}'); itp.allocate_tensors(); "
-        "cold_ms=(time.perf_counter()-t0)*1000.0; "
-        "id0=itp.get_input_details()[0]; od0=itp.get_output_details()[0]; "
-        "print(json.dumps({'ready':True,'cold_ms':cold_ms}), flush=True); "
-        "for line in sys.stdin:\n"
-        "    req=json.loads(line)\n"
-        "    t1=time.perf_counter()\n"
-        "    rgb=np.array(Image.open(req['in']).convert('RGB')); h,w=rgb.shape[:2]\n"
-        "    sm=cv2.resize(rgb,(512,512),interpolation=cv2.INTER_AREA).astype(np.float32)/255.0\n"
-        "    inp=np.transpose(sm,(2,0,1))[None,...] if id0['shape'][1]==3 else sm[None,...]\n"
-        "    itp.set_tensor(id0['index'],inp); itp.invoke(); out=itp.get_tensor(od0['index'])\n"
-        "    ohwc=np.clip(np.transpose(out[0],(1,2,0)) if out.shape[1]==3 else out[0],0,1)\n"
-        "    rf=cv2.resize((ohwc+1e-4)/(sm+1e-4),(w,h),interpolation=cv2.INTER_LINEAR)\n"
-        "    rgbf=rgb.astype(np.float32)/255.0; ls=float(req['ls'])\n"
-        "    bl=(1.0-ls)*rgbf+ls*np.clip(rgbf*rf,0,1)\n"
-        "    Image.fromarray(np.clip(np.round(bl*255),0,255).astype(np.uint8)).save(req['out'])\n"
-        "    print(json.dumps({'id':req['id'],'inf_ms':(time.perf_counter()-t1)*1000.0}), flush=True)\n"
-    )
+    worker_code = """\
+import json
+import sys
+import time
+
+import cv2
+import numpy as np
+from ai_edge_litert.interpreter import Interpreter
+from PIL import Image
+
+started = time.perf_counter()
+interpreter = Interpreter(model_path=sys.argv[1])
+interpreter.allocate_tensors()
+cold_ms = (time.perf_counter() - started) * 1000.0
+input_details = interpreter.get_input_details()[0]
+output_details = interpreter.get_output_details()[0]
+print(json.dumps({"ready": True, "cold_ms": cold_ms}), flush=True)
+
+for line in sys.stdin:
+    request = json.loads(line)
+    started = time.perf_counter()
+    with Image.open(request["in"]) as image:
+        rgb = np.array(image.convert("RGB"))
+    height, width = rgb.shape[:2]
+    resized = cv2.resize(rgb, (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+    tensor = resized.transpose(2, 0, 1) if input_details["shape"][1] == 3 else resized
+    interpreter.set_tensor(input_details["index"], tensor[None, ...])
+    interpreter.invoke()
+    output = interpreter.get_tensor(output_details["index"])
+    enhanced = np.clip(output[0].transpose(1, 2, 0) if output.shape[1] == 3 else output[0], 0, 1)
+    gain = cv2.resize((enhanced + 1e-4) / (resized + 1e-4), (width, height), interpolation=cv2.INTER_LINEAR)
+    source = rgb.astype(np.float32) / 255.0
+    strength = float(request["ls"])
+    blended = (1.0 - strength) * source + strength * np.clip(source * gain, 0, 1)
+    Image.fromarray(np.clip(np.round(blended * 255), 0, 255).astype(np.uint8)).save(request["out"])
+    print(json.dumps({"id": request["id"], "inf_ms": (time.perf_counter() - started) * 1000.0}), flush=True)
+"""
     proc = subprocess.Popen(
-        [str(litert_py), "-c", worker_code],
+        [str(litert_py), "-B", "-c", worker_code, str(model_path)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -193,7 +208,8 @@ def _get_resident_dprnet_proc(litert_py: pathlib.Path, model_path: pathlib.Path)
     )
     ready_line = proc.stdout.readline()
     if not ready_line:
-        raise RuntimeError("Resident DPRNet worker failed to start")
+        _, error = proc.communicate()
+        raise RuntimeError(f"Resident DPRNet worker failed to start: {error.strip()}")
     _RESIDENT_DPRNET_PROC = proc
     return proc, False
 
@@ -608,6 +624,6 @@ def build_dynamic_uniform_prompt(
         parts.append("Remove personal necklaces, chains, and unwanted neck accessories.")
     parts.append(
         "Avoid plastic skin, cartoon or CGI rendering, artificially sharpened hair, "
-        "facial beautification, skin smoothing, reconstructed eyes or teeth, or head pose changes."
+        "facial beautification, skin smoothing, enlarged eyes, reconstructed eyes or teeth, or head pose changes."
     )
     return " ".join(parts)
