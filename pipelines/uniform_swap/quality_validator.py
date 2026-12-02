@@ -2480,7 +2480,7 @@ class QualityValidator:
 
         c_fw_local = float(cand_box[2] - cand_box[0]) if cand_box is not None else float(w * 0.35)
 
-        if cand_faces and len(cand_faces) > 0:
+        if "cand_faces" in locals() and cand_faces and len(cand_faces) > 0:
             c_face = cand_faces[0]
             if hasattr(c_face, "kps") and c_face.kps is not None and len(c_face.kps) >= 2:
                 dx = float(c_face.kps[1][0] - c_face.kps[0][0])
