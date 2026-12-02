@@ -26,12 +26,6 @@ NEEDED = [
     "schp-lip-20/preprocessor_config.json",
     "schp-lip-20/model.safetensors",
     "realesrgan/RealESRGAN_x4plus.pth",
-    "insightface/models/buffalo_l/2d106det.onnx",
-    "insightface/models/buffalo_l/det_10g.onnx",
-    "insightface/models/buffalo_l/1k3d68.onnx",
-    "insightface/models/buffalo_l/genderage.onnx",
-    "insightface/models/buffalo_l/w600k_r50.onnx",
-    "insightface/inswapper_128.onnx",
 ]
 
 
