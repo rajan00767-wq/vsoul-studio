@@ -10238,6 +10238,9 @@ class QwenEditPipeline:
         if vl_plan.get("source") not in admitted_sources:
             try:
                 from pipelines import phase2_planner as _p2
+                extracted_uni, uni_info = _p2.extract_uniform_garment_only(np.array(template_pil.convert("RGB")))
+                if uni_info.get("extracted"):
+                    template_pil = Image.fromarray(extracted_uni)
                 vl_plan = _p2.build_phase2_uniform_fit_plan(
                     np.array(person_pil.convert("RGB")),
                     np.array(template_pil.convert("RGB")),
