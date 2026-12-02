@@ -9133,8 +9133,14 @@ class QwenEditPipeline:
             feat_s = rec.feature(rec.alignCrop(src_bgr, f_s[0]))
             feat_g = rec.feature(rec.alignCrop(gen_bgr, f_g[0]))
             sim = float(rec.match(feat_s, feat_g, cv2.FaceRecognizerSF_FR_COSINE))
-            accepted = sim >= 0.363
-            logger.info("[PORTRAIT_QA] SFace cosine=%.3f (threshold=0.363) accepted=%s", sim, accepted)
+            gh, gw = gen_rgb.shape[:2]
+            face_roi = gen_rgb[int(gh * 0.22):int(gh * 0.52), int(gw * 0.34):int(gw * 0.66)]
+            white_patch_pct = float(np.mean(np.all(face_roi >= 252, axis=2)) * 100.0) if face_roi.size else 0.0
+            if white_patch_pct > 1.5:
+                logger.warning("[PORTRAIT_QA] CRITICAL_FAILURE: facial_white_patch_defect (%.2f%%)", white_patch_pct)
+                return False
+            accepted = sim >= 0.75
+            logger.info("[PORTRAIT_QA] SFace cosine=%.3f (threshold=0.750) white_patch=%.2f%% accepted=%s", sim, white_patch_pct, accepted)
             return accepted
         except Exception as exc:
             logger.warning("[PORTRAIT_QA] Validation unavailable; rejecting Qwen result: %s", exc)
