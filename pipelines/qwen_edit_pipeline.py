@@ -8458,14 +8458,29 @@ class QwenEditPipeline:
         cutout = Image.open(io.BytesIO(cutout_bytes)).convert("RGBA")
         alpha = np.array(cutout.getchannel("A"))
         h, w = alpha.shape
-        # Fill enclosed interior holes (e.g., specular nose-tip highlights) without altering outer background.
+        # Fill enclosed interior holes ONLY inside the detected face interior (preserving hair/braid/ribbon gaps).
         fg_bin = (alpha >= 128).astype(np.uint8) * 255
-        flood = fg_bin.copy()
-        flood_mask = np.zeros((h + 2, w + 2), dtype=np.uint8)
-        cv2.floodFill(flood, flood_mask, (0, 0), 255)
-        holes = (flood == 0)
+        padded = np.pad(fg_bin, 1, mode="constant", constant_values=0)
+        flood_mask = np.zeros((h + 4, w + 4), dtype=np.uint8)
+        cv2.floodFill(padded, flood_mask, (0, 0), 255)
+        holes = (padded[1:-1, 1:-1] == 0)
         if np.any(holes):
-            alpha[holes] = 255
+            face_mask = np.zeros((h, w), dtype=bool)
+            try:
+                from pipelines import phase2_planner as _p2
+                _yn = _p2._detect_yunet_pose(np.asarray(source))
+                if isinstance(_yn.get("interocular_px"), (int, float)) and _yn["interocular_px"] > 5:
+                    # Conservative central face ellipse (covers nose, eyes, forehead, cheeks, lips; excludes hair/braid gaps)
+                    cx, cy = w // 2, int(h * 0.36)
+                    rx, ry = int(_yn["interocular_px"] * 1.15), int(_yn["interocular_px"] * 1.45)
+                    yy, xx = np.ogrid[:h, :w]
+                    face_mask = ((xx - cx) ** 2 / max(1, rx ** 2) + (yy - cy) ** 2 / max(1, ry ** 2)) <= 1.0
+            except Exception:
+                pass
+            if not np.any(face_mask):
+                yy, xx = np.ogrid[:h, :w]
+                face_mask = ((xx - w * 0.5) ** 2 / max(1.0, (w * 0.16) ** 2) + (yy - h * 0.36) ** 2 / max(1.0, (h * 0.18) ** 2)) <= 1.0
+            alpha[holes & face_mask] = 255
         lower_start = int(h * 0.82)
         for r in range(lower_start, h):
             fg_cols = np.where(alpha[r] > 48)[0]
