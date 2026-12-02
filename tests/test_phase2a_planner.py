@@ -88,6 +88,19 @@ def test_phase2b2_global_underexposure_routes_to_dprnet():
     assert "LOCALIZED_LIGHTING_CORRECTION_REQUIRED" not in plan
 
 
+def test_phase2c6_pose_planner_and_prompt_builder():
+    assert p2.plan_pose_phase2({"roll_deg": 0.5, "yaw_deg": 1.0, "pitch_deg": 2.0}) == "NO_POSE_CORRECTION"
+    assert p2.plan_pose_phase2({"roll_deg": 4.0, "yaw_deg": 1.0, "pitch_deg": 2.0}) == "DETERMINISTIC_ROLL_CORRECTION"
+    assert p2.plan_pose_phase2({"roll_deg": 0.5, "yaw_deg": 12.0, "pitch_deg": 2.0}) == "MODERATE_YAW_CORRECTION_CANDIDATE"
+    assert p2.plan_pose_phase2({"roll_deg": 0.5, "yaw_deg": 1.0, "pitch_deg": 12.0}) == "MODERATE_PITCH_CORRECTION_CANDIDATE"
+    assert p2.plan_pose_phase2({"roll_deg": 0.5, "yaw_deg": 30.0, "pitch_deg": 2.0}) == "SEVERE_POSE_REJECTED"
+    assert p2.plan_pose_phase2({"roll_deg": "UNKNOWN"}) == "MANUAL_REVIEW_REQUIRED"
+
+    assert p2.build_qwen_pose_instruction("NO_POSE_CORRECTION") == ""
+    prompt = p2.build_qwen_pose_instruction("MODERATE_PITCH_CORRECTION_CANDIDATE")
+    assert "Do not beautify" in prompt and "enlarge eyes" in prompt
+
+
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
     assert p2.is_phase2c_pose_enabled() is False
