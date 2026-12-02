@@ -87,8 +87,10 @@ def plan_phase2_processing(assessment: dict[str, Any]) -> list[str]:
     tilt = assessment.get("roll_deg")
     if isinstance(tilt, (int, float)) and abs(float(tilt)) >= 3.0:
         decisions.append("ROLL_CORRECTION_REQUIRED")
-    if assessment["face_luma_median"] < 115.0 or assessment["uneven_illumination_span"] > 110.0:
-        decisions.append("LIGHTING_CORRECTION_REQUIRED")
+    if assessment["lighting_class"] in ("GLOBAL_UNDEREXPOSED", "GLOBAL_OVEREXPOSED"):
+        decisions.append("GLOBAL_EXPOSURE_CORRECTION_REQUIRED")
+    if assessment["lighting_class"] in ("DIRECTIONAL_SUNLIGHT", "UNEVEN_ILLUMINATION"):
+        decisions.append("LOCALIZED_LIGHTING_CORRECTION_REQUIRED")
     if assessment.get("clipped_crown"):
         decisions.append("LIMITED_RECONSTRUCTION_REQUIRED")
     if assessment["noise_mad"] > 12.0:
@@ -118,18 +120,25 @@ def execute_phase2_plan(
     if "MILD_NOISE_CORRECTION_REQUIRED" in plan:
         out = cv2.fastNlMeansDenoisingColored(out, None, 3, 3, 7, 21)
         executed.append("mild_denoise")
-    if "LIGHTING_CORRECTION_REQUIRED" in plan:
+    run_dpr = "GLOBAL_EXPOSURE_CORRECTION_REQUIRED" in plan or "LIGHTING_CORRECTION_REQUIRED" in plan
+    if run_dpr:
         h, w = out.shape[:2]
         alpha = np.full((h, w), 65535, dtype=np.uint16)
         out, dpr_info = f44.enhance_foreground_dprnet_512(out, alpha)
         executed.append(f"dprnet:{dpr_info['status']}")
-        if is_phase2b_lighting_enabled():
-            out, loc_info = correct_localized_lighting(out)
-            executed.append(
-                "localized_lighting:bypass"
-                if loc_info.get("bypassed")
-                else ("localized_lighting:rollback" if loc_info.get("rolled_back") else "localized_lighting:applied")
-            )
+
+    run_loc = is_phase2b_lighting_enabled() and (
+        "LOCALIZED_LIGHTING_CORRECTION_REQUIRED" in plan
+        or "LIGHTING_CORRECTION_REQUIRED" in plan
+        or (run_dpr and assess_source_phase2(out)["norm_lr_imbalance"] >= 0.08)
+    )
+    if run_loc:
+        out, loc_info = correct_localized_lighting(out)
+        executed.append(
+            "localized_lighting:bypass"
+            if loc_info.get("bypassed")
+            else ("localized_lighting:rollback" if loc_info.get("rolled_back") else "localized_lighting:applied")
+        )
 
     return out, {"executed": executed, "qwen_calls": 0, "status": "ENHANCED"}
 
@@ -156,7 +165,8 @@ def correct_localized_lighting(
         }
 
     h, w = rgb_u8.shape[:2]
-    eff_sigma = float(sigma) if sigma is not None else max(12.0, min(64.0, round(min(h, w) * 0.06, 1)))
+    face_roi_w = max(32, int(w * 0.36))
+    eff_sigma = float(sigma) if sigma is not None else max(10.0, min(48.0, round(face_roi_w * 0.14, 1)))
     lab = cv2.cvtColor(rgb_u8, cv2.COLOR_RGB2LAB).astype(np.float32)
     l_ch = lab[:, :, 0]
     l_blur = cv2.GaussianBlur(l_ch, (0, 0), sigmaX=eff_sigma, sigmaY=eff_sigma)
