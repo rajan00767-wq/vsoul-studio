@@ -4968,6 +4968,9 @@ class QwenEditPipeline:
         ).astype(bool)
         if 'strict_subject' in locals():
             candidates[strict_subject | strict_head] = False
+        from pipelines import phase2_planner as _p2_bg
+        if _p2_bg.is_phase2_planner_enabled():
+            return self._normalize_qwen_raw_background(image, background_color)
         component_count, components = cv2.connectedComponents(
             candidates.astype(np.uint8), connectivity=8,
         )
