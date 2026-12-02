@@ -141,12 +141,69 @@ def canonical_composite_and_export(
     return {"crop_box": adj_box, "exported": exported}
 
 
+_RESIDENT_DPRNET_PROC: Any = None
+
+
+def shutdown_resident_dprnet() -> None:
+    """Cleanly terminate the persistent resident DPRNet-512 LiteRT worker."""
+    global _RESIDENT_DPRNET_PROC
+    if _RESIDENT_DPRNET_PROC is not None:
+        try:
+            _RESIDENT_DPRNET_PROC.terminate()
+        except Exception:
+            pass
+        _RESIDENT_DPRNET_PROC = None
+
+
+def _get_resident_dprnet_proc(litert_py: pathlib.Path, model_path: pathlib.Path):
+    """Start or reuse a persistent resident LiteRT CPU subprocess."""
+    global _RESIDENT_DPRNET_PROC
+    import subprocess
+    if _RESIDENT_DPRNET_PROC is not None and _RESIDENT_DPRNET_PROC.poll() is None:
+        return _RESIDENT_DPRNET_PROC, True
+
+    worker_code = (
+        "import sys, json, time, cv2, numpy as np; from PIL import Image; "
+        "from ai_edge_litert.interpreter import Interpreter; "
+        "t0=time.perf_counter(); "
+        f"itp=Interpreter(model_path=r'{model_path}'); itp.allocate_tensors(); "
+        "cold_ms=(time.perf_counter()-t0)*1000.0; "
+        "id0=itp.get_input_details()[0]; od0=itp.get_output_details()[0]; "
+        "print(json.dumps({'ready':True,'cold_ms':cold_ms}), flush=True); "
+        "for line in sys.stdin:\n"
+        "    req=json.loads(line)\n"
+        "    t1=time.perf_counter()\n"
+        "    rgb=np.array(Image.open(req['in']).convert('RGB')); h,w=rgb.shape[:2]\n"
+        "    sm=cv2.resize(rgb,(512,512),interpolation=cv2.INTER_AREA).astype(np.float32)/255.0\n"
+        "    inp=np.transpose(sm,(2,0,1))[None,...] if id0['shape'][1]==3 else sm[None,...]\n"
+        "    itp.set_tensor(id0['index'],inp); itp.invoke(); out=itp.get_tensor(od0['index'])\n"
+        "    ohwc=np.clip(np.transpose(out[0],(1,2,0)) if out.shape[1]==3 else out[0],0,1)\n"
+        "    rf=cv2.resize((ohwc+1e-4)/(sm+1e-4),(w,h),interpolation=cv2.INTER_LINEAR)\n"
+        "    rgbf=rgb.astype(np.float32)/255.0; ls=float(req['ls'])\n"
+        "    bl=(1.0-ls)*rgbf+ls*np.clip(rgbf*rf,0,1)\n"
+        "    Image.fromarray(np.clip(np.round(bl*255),0,255).astype(np.uint8)).save(req['out'])\n"
+        "    print(json.dumps({'id':req['id'],'inf_ms':(time.perf_counter()-t1)*1000.0}), flush=True)\n"
+    )
+    proc = subprocess.Popen(
+        [str(litert_py), "-c", worker_code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    ready_line = proc.stdout.readline()
+    if not ready_line:
+        raise RuntimeError("Resident DPRNet worker failed to start")
+    _RESIDENT_DPRNET_PROC = proc
+    return proc, False
+
+
 def enhance_foreground_dprnet_512(
     fg_rgb: np.ndarray,
     alpha_raw: np.ndarray,
     chroma_blend: float = 0.15,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Run conditional DPRNet-512 enhancement in isolated LiteRT CPU runtime with safe fallback."""
+    """Run conditional DPRNet-512 enhancement in persistent resident LiteRT CPU worker."""
     if not is_dprnet_enabled():
         return fg_rgb, {"status": "disabled", "dprnet_executed": False}
 
@@ -178,33 +235,25 @@ def enhance_foreground_dprnet_512(
             "face_luma_median": face_med,
         }
 
-    import subprocess
+    import json
     import tempfile
+    import uuid
 
     try:
+        proc, reused = _get_resident_dprnet_proc(litert_py, model_path)
         with tempfile.TemporaryDirectory() as td:
             td_p = pathlib.Path(td)
             in_p = td_p / "in.png"
             out_p = td_p / "out.png"
             Image.fromarray(fg_rgb).save(in_p)
-            code = (
-                "import cv2, numpy as np; from PIL import Image; "
-                "from ai_edge_litert.interpreter import Interpreter; "
-                f"itp=Interpreter(model_path=r'{model_path}'); itp.allocate_tensors(); "
-                "id0=itp.get_input_details()[0]; od0=itp.get_output_details()[0]; "
-                f"rgb=np.array(Image.open(r'{in_p}').convert('RGB')); h,w=rgb.shape[:2]; "
-                "sm=cv2.resize(rgb,(512,512),interpolation=cv2.INTER_AREA).astype(np.float32)/255.0; "
-                "inp=np.transpose(sm,(2,0,1))[None,...] if id0['shape'][1]==3 else sm[None,...]; "
-                "itp.set_tensor(id0['index'],inp); itp.invoke(); out=itp.get_tensor(od0['index']); "
-                "ohwc=np.clip(np.transpose(out[0],(1,2,0)) if out.shape[1]==3 else out[0],0,1); "
-                "rf=cv2.resize((ohwc+1e-4)/(sm+1e-4),(w,h),interpolation=cv2.INTER_LINEAR); "
-                "rgbf=rgb.astype(np.float32)/255.0; "
-                f"bl=(1.0-{local_strength})*rgbf+{local_strength}*np.clip(rgbf*rf,0,1); "
-                "Image.fromarray(np.clip(np.round(bl*255),0,255).astype(np.uint8)).save(r'" + str(out_p) + "')"
-            )
-            subprocess.run([str(litert_py), "-c", code], check=True, capture_output=True, timeout=30)
+            req_id = uuid.uuid4().hex
+            proc.stdin.write(json.dumps({"id": req_id, "in": str(in_p), "out": str(out_p), "ls": local_strength}) + "\n")
+            proc.stdin.flush()
+            resp = json.loads(proc.stdout.readline())
             enh_u8 = np.array(Image.open(out_p).convert("RGB"))
+            inf_ms = float(resp.get("inf_ms", 0.0))
     except Exception as exc:
+        shutdown_resident_dprnet()
         return fg_rgb, {
             "status": "fallback_error",
             "dprnet_executed": False,
@@ -230,6 +279,8 @@ def enhance_foreground_dprnet_512(
     return blended, {
         "status": f"applied_{route}",
         "dprnet_executed": True,
+        "resident_reused": reused,
+        "inf_ms": inf_ms,
         "local_strength": local_strength,
         "face_luma_median": face_med,
     }
