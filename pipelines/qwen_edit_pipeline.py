@@ -5008,7 +5008,7 @@ class QwenEditPipeline:
                 if isinstance(_yn.get("interocular_px"), (int, float)) and _yn["interocular_px"] > 5:
                     fh, fw = matte.shape
                     cx, cy = fw // 2, int(fh * 0.42)
-                    rx, ry = int(_yn["interocular_px"] * 1.6), int(_yn["interocular_px"] * 2.8)
+                    rx, ry = int(_yn["interocular_px"] * 1.95), int(_yn["interocular_px"] * 2.95)
                     yy, xx = np.ogrid[:fh, :fw]
                     face_neck_guard = ((xx - cx) ** 2 / max(1, rx ** 2) + (yy - cy) ** 2 / max(1, ry ** 2)) <= 1.0
             except Exception:
