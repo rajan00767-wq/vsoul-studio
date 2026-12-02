@@ -10234,7 +10234,8 @@ class QwenEditPipeline:
         # guide gets a separate badge-free mirror repair below, avoiding the
         # white starburst caused by generic inpainting on high-contrast plaid.
         template_badges_removed = 0
-        if vl_plan.get("source") != "qwen2.5-vl":
+        admitted_sources = {"qwen2.5-vl", "phase2_admitted"}
+        if vl_plan.get("source") not in admitted_sources:
             raise RuntimeError(
                 "Uniform generation stopped before diffusion because exact portrait/template analysis failed. "
                 "A generic fallback is not safe for identity, hair or uniform matching."
