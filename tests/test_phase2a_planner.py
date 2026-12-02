@@ -20,7 +20,7 @@ def test_phase2a_planner_decisions():
     a_dt = p2.assess_source_phase2(dark_tilted, {"faces_detected": 1, "is_blurry": False, "tilt_angle_deg": 5.0})
     d_dt = p2.plan_phase2_processing(a_dt)
     assert "ROLL_CORRECTION_REQUIRED" in d_dt
-    assert "LIGHTING_CORRECTION_REQUIRED" in d_dt
+    assert "GLOBAL_EXPOSURE_CORRECTION_REQUIRED" in d_dt
 
     small = np.full((150, 150, 3), 120, dtype=np.uint8)
     assert p2.plan_phase2_processing(p2.assess_source_phase2(small)) == ["REJECTED_INPUT"]
@@ -77,3 +77,12 @@ def test_phase2b1_directional_sunlight_improves_or_rolls_back():
     assert info["qwen_calls"] == 0
     assert info["bypassed"] is False
     assert post["norm_lr_imbalance"] <= pre["norm_lr_imbalance"]
+
+
+def test_phase2b2_global_underexposure_routes_to_dprnet():
+    dark = np.full((400, 400, 3), 80, dtype=np.uint8)
+    a = p2.assess_source_phase2(dark, {"faces_detected": 1, "is_blurry": False, "tilt_angle_deg": 0.0})
+    plan = p2.plan_phase2_processing(a)
+    assert a["lighting_class"] == "GLOBAL_UNDEREXPOSED"
+    assert "GLOBAL_EXPOSURE_CORRECTION_REQUIRED" in plan
+    assert "LOCALIZED_LIGHTING_CORRECTION_REQUIRED" not in plan
