@@ -149,6 +149,43 @@ def build_qwen_pose_instruction(pose_decision: str) -> str:
     )
 
 
+def route_shared_phase2_operation(
+    mode: str,
+    assessment: dict[str, Any],
+    mp_pose: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Shared Phase 2 routing for Enhance (auto/quick/advanced_ai), Bulk, and Uniform Swap."""
+    plan = plan_phase2_processing(assessment)
+    if "REJECTED_INPUT" in plan:
+        return {"disposition": "REJECTED_INPUT", "use_qwen": False, "max_qwen_calls": 0, "preserve_clothing": True, "plan": plan, "pose_instruction": ""}
+
+    pose_decision = plan_pose_phase2(mp_pose) if mp_pose else "NO_POSE_CORRECTION"
+    if pose_decision == "SEVERE_POSE_REJECTED":
+        return {"disposition": "REJECTED_INPUT", "use_qwen": False, "max_qwen_calls": 0, "preserve_clothing": True, "plan": plan, "pose_instruction": ""}
+
+    pose_instruction = build_qwen_pose_instruction(pose_decision)
+    needs_advanced = bool(pose_instruction) or ("LIMITED_RECONSTRUCTION_REQUIRED" in plan)
+    norm_mode = (mode or "auto").lower()
+
+    if norm_mode == "quick":
+        use_qwen = False
+    elif norm_mode in ("advanced_ai", "uniform_swap"):
+        use_qwen = True
+    else:  # auto / bulk
+        use_qwen = needs_advanced
+
+    return {
+        "disposition": "READY",
+        "mode": norm_mode,
+        "use_qwen": use_qwen,
+        "max_qwen_calls": 1 if use_qwen else 0,
+        "preserve_clothing": norm_mode != "uniform_swap",
+        "plan": plan,
+        "pose_decision": pose_decision,
+        "pose_instruction": pose_instruction,
+    }
+
+
 def assess_source_phase2(
     rgb_u8: np.ndarray,
     analysis: dict[str, Any] | None = None,

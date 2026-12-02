@@ -101,6 +101,20 @@ def test_phase2c6_pose_planner_and_prompt_builder():
     assert "Do not beautify" in prompt and "enlarge eyes" in prompt
 
 
+def test_shared_phase2_routing_modes():
+    ok = np.full((400, 400, 3), 180, dtype=np.uint8)
+    a_ok = p2.assess_source_phase2(ok, {"faces_detected": 1, "is_blurry": False, "tilt_angle_deg": 0.0})
+
+    r_quick = p2.route_shared_phase2_operation("quick", a_ok)
+    assert r_quick["use_qwen"] is False and r_quick["preserve_clothing"] is True
+
+    r_auto_pose = p2.route_shared_phase2_operation("auto", a_ok, {"roll_deg": 0.5, "yaw_deg": 12.0, "pitch_deg": 1.0})
+    assert r_auto_pose["use_qwen"] is True and r_auto_pose["max_qwen_calls"] == 1 and r_auto_pose["preserve_clothing"] is True
+
+    r_swap = p2.route_shared_phase2_operation("uniform_swap", a_ok, {"roll_deg": 0.5, "yaw_deg": 12.0, "pitch_deg": 1.0})
+    assert r_swap["use_qwen"] is True and r_swap["max_qwen_calls"] == 1 and r_swap["preserve_clothing"] is False
+
+
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
     assert p2.is_phase2c_pose_enabled() is False
