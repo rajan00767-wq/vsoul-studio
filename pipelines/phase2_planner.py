@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -13,6 +14,37 @@ from pipelines import v13_3_44_finishing as f44
 
 def is_phase2_planner_enabled() -> bool:
     return os.environ.get("VSOUL_PHASE2_PLANNER_ENABLED", "0") == "1"
+
+
+_YUNET_PATH = Path("outputs/production_acceptance/v13_3_23/provisioned/face_detection_yunet_2023mar.onnx")
+
+
+def _detect_yunet_pose(rgb_u8: np.ndarray) -> dict[str, Any]:
+    """Detect face & 5-point landmarks using commercially admitted YuNet ONNX."""
+    if not _YUNET_PATH.exists():
+        return {"pose_source": "none", "face_det_confidence": 0.0, "roll_deg": "UNKNOWN"}
+    h, w = rgb_u8.shape[:2]
+    det = cv2.FaceDetectorYN.create(str(_YUNET_PATH), "", (w, h), 0.6, 0.3, 5000)
+    bgr = cv2.cvtColor(rgb_u8, cv2.COLOR_RGB2BGR)
+    _, faces = det.detect(bgr)
+    if faces is None or len(faces) == 0:
+        return {"pose_source": "yunet", "face_det_confidence": 0.0, "roll_deg": "UNKNOWN"}
+    best = max(faces, key=lambda f: float(f[14]))
+    p1 = (float(best[4]), float(best[5]))
+    p2 = (float(best[6]), float(best[7]))
+    left_eye, right_eye = (p1, p2) if p1[0] <= p2[0] else (p2, p1)
+    dx = right_eye[0] - left_eye[0]
+    dy = right_eye[1] - left_eye[1]
+    if dx <= 1.0:
+        return {"pose_source": "yunet", "face_det_confidence": round(float(best[14]), 3), "roll_deg": "UNKNOWN"}
+    roll_deg = round(float(np.degrees(np.arctan2(dy, dx))), 2)
+    interocular_px = round(float(np.hypot(dx, dy)), 2)
+    return {
+        "pose_source": "yunet",
+        "face_det_confidence": round(float(best[14]), 3),
+        "interocular_px": interocular_px,
+        "roll_deg": roll_deg,
+    }
 
 
 def is_phase2c_pose_enabled() -> bool:
@@ -57,6 +89,12 @@ def assess_source_phase2(
     noise_est = float(np.median(np.abs(cv2.Laplacian(gray, cv2.CV_32F))))
 
     tilt = a.get("tilt_angle_deg", "UNKNOWN")
+    pose_info = (
+        {"pose_source": "upstream", "face_det_confidence": 1.0, "roll_deg": tilt}
+        if isinstance(tilt, (int, float))
+        else _detect_yunet_pose(rgb_u8)
+    )
+    tilt = pose_info.get("roll_deg", "UNKNOWN")
     mid_x = roi.shape[1] // 2
     left_med = float(np.median(gray[:, :mid_x]))
     right_med = float(np.median(gray[:, mid_x:]))
@@ -96,7 +134,9 @@ def assess_source_phase2(
         "noise_mad": round(noise_est, 2),
         "roll_deg": tilt,
         "pose_class": classify_pose_phase2(tilt),
-        "pose_confidence": 0.85 if isinstance(tilt, (int, float)) else 0.0,
+        "pose_confidence": pose_info.get("face_det_confidence", 0.0),
+        "pose_source": pose_info.get("pose_source", "none"),
+        "interocular_px": pose_info.get("interocular_px"),
         "yaw_pitch": "UNKNOWN",
         "gaze": "UNKNOWN",
         "clipped_crown": bool(comp.get("clipped_crown")),
@@ -139,7 +179,9 @@ def correct_roll_deterministic(
     m = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), float(roll_deg), 1.0)
     m[0, 2] += (new_w - w) / 2.0
     m[1, 2] += (new_h - h) / 2.0
-    rotated = cv2.warpAffine(rgb_u8, m, (new_w, new_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    border_px = np.concatenate([rgb_u8[0, :, :], rgb_u8[:, 0, :], rgb_u8[:, -1, :]], axis=0)
+    bg_val = tuple(int(x) for x in np.median(border_px, axis=0))
+    rotated = cv2.warpAffine(rgb_u8, m, (new_w, new_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=bg_val)
     return rotated, {"applied": True, "bypassed": False, "qwen_calls": 0, "canvas": [new_w, new_h]}
 
 
