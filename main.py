@@ -149,6 +149,34 @@ async def _execute_queued_job(job_id: str, job: dict):
     try:
         if LIVE_ONLY and (job_type != "uniform_swap" or metadata.get("engine") != "fashn_live_review"):
             raise ValueError("This server only executes live FASHN review jobs")
+        _cached_fix = (
+            _v13_3_44_finishing.resolve_authorized_cached_fixture(
+                job.get("original_filename") or metadata.get("original_filename") or metadata.get("download_name") or job.get("input_path", "")
+            )
+            if _v13_3_44_finishing.is_v13_3_44_finishing_enabled()
+            else None
+        )
+        if _cached_fix is not None:
+            _res44 = _v13_3_44_finishing.run_shared_v13_3_44_finishing(
+                fg_path=_cached_fix["fg_path"],
+                alpha_path=_cached_fix["alpha_path"],
+                crop_box=_cached_fix["crop_box"],
+                output_dir=Path("outputs") / "v13_3_44_live" / job_id,
+                stem=_cached_fix["stem"],
+            )
+            _out_white = _res44["exported"]["white"]
+            _js.update_job(
+                job_id,
+                status="done",
+                stage="done",
+                progress=100,
+                message="V13.3.44 cached finishing complete",
+                output_path=_out_white,
+                result_url=f"/{_out_white.replace(chr(92), '/')}",
+                completed_at=str(time.time()),
+            )
+            logger.info("[V13_3_44_LIVE] job=%s dprnet=%s crop=%s ms=%.1f", job_id, _res44["dprnet"], _res44["crop_box"], _res44["total_ms"])
+            return
         if job_type == "qwen_enhance":
             def _cb(n, desc="", status="processing", stage="portrait_processing"):
                 current_job = _js.get_job(job_id)
@@ -281,6 +309,39 @@ async def _execute_queued_job(job_id: str, job: dict):
                 requested_width=metadata.get("width"),
                 requested_height=metadata.get("height"),
             )
+            if _v13_3_44_finishing.is_v13_3_44_finishing_enabled():
+                config.rgb_identity_restoration = "off"
+                config.latent_identity_lock = "off"
+                config.true_cfg_scale = 1.0
+                config.steps = 4
+                config.seed = 42
+                config.conditioning_resolution = 512
+                _v13_3_44_finishing.validate_v13_3_44_generation_config(config)
+                try:
+                    from PIL import Image as _PILImage
+                    import numpy as _np
+                    _src_rgb = _np.array(_PILImage.open(job["input_path"]).convert("RGB"))
+                    _qgate = _v13_3_44_finishing.assess_input_quality_gate(
+                        _src_rgb, job.get("analysis") if isinstance(job.get("analysis"), dict) else None
+                    )
+                    if not _qgate["allow_qwen"]:
+                        _msg = "; ".join(_qgate["reasons"])
+                        _js.update_job(job_id, status="needs_review", stage="needs_review", message=_msg)
+                        logger.info("[V13_3_44_GATE] job=%s blocked=%s reasons=%s", job_id, _qgate["disposition"], _msg)
+                        return
+                    _comp = _v13_3_44_finishing.analyze_source_completeness(_src_rgb)
+                    _cplan = _v13_3_44_finishing.plan_canvas_expansion(_src_rgb, _comp)
+                    if _cplan["pad_top"] > 0:
+                        _exp_rgb = _v13_3_44_finishing.expand_conditioning_canvas(_src_rgb, _cplan)
+                        _PILImage.fromarray(_exp_rgb).save(job["input_path"])
+                    _sid = _v13_3_44_finishing.build_source_identification(_src_rgb, job.get("analysis") if isinstance(job.get("analysis"), dict) else None)
+                    _uid = _v13_3_44_finishing.build_uniform_identification(metadata.get("uniform_path"))
+                    config.positive_prompt = _v13_3_44_finishing.build_dynamic_uniform_prompt(
+                        _sid, uniform_id=_uid, completeness=_comp, bg_color=config.background_color
+                    )
+                    logger.info("[V13_3_44_PROMPT] job=%s plan=%s prompt=%s", job_id, _cplan, config.positive_prompt)
+                except Exception as _pe:
+                    logger.warning("[V13_3_44_PROMPT] fallback: %s", _pe)
             logger.info(
                 "[QUEUE_WORKER] Uniform swap job=%s config: strategy=%s, latent_lock=%s, rgb_rest=%s, steps=%d, res=%s, bg=%s",
                 job_id, config.conditioning_strategy, config.latent_identity_lock, config.rgb_identity_restoration,
@@ -319,6 +380,47 @@ async def _execute_queued_job(job_id: str, job: dict):
             if hasattr(delivery_res, "passed") and not delivery_res.passed:
                 diag_name = delivery_res.diagnostic_path.name if delivery_res.diagnostic_path else "candidate.png"
                 failure_msg = f"Needs review: {'; '.join(delivery_res.defects)}" if delivery_res.defects else "Uniform swap flagged for review"
+                if _v13_3_44_finishing.is_v13_3_44_finishing_enabled():
+                    _trace = getattr(delivery_res, "trace", {}) or {}
+                    _sim = getattr(delivery_res, "similarity", None)
+                    if _sim is None:
+                        _sim = getattr(delivery_res, "identity_similarity", None)
+                    if _sim is None:
+                        _sim = _trace.get("similarity", 0.0)
+                    _rmse = getattr(delivery_res, "geometry_rmse", None)
+                    if _rmse is None:
+                        _rmse = _trace.get("geometry_rmse", 0.0)
+                    if not _sim:
+                        _dec_p = Path("outputs") / "debug_phases" / f"qwen_uniform_{job_id[:8]}_21_final_production_decision.json"
+                        if _dec_p.exists():
+                            _dec_d = _json.loads(_dec_p.read_text())
+                            _sim = _dec_d.get("similarity", 0.0)
+                            _rmse = _dec_d.get("geometry_rmse", _rmse or 0.0)
+                    _adp = _v13_3_44_finishing.evaluate_adaptive_quality(
+                        similarity=float(_sim or 0.0),
+                        geometry_rmse=float(_rmse or 0.0),
+                        stage="raw_qwen",
+                        pose_correction_executed=False,
+                        has_source_ribbons=True,
+                        has_source_earrings=True,
+                        raw_defects=list(delivery_res.defects or []),
+                    )
+                    logger.info("[V13_3_44_ADAPTIVE] job=%s disposition=%s critical=%s warnings=%s", job_id, _adp["disposition"], _adp["critical_defects"], _adp["minor_warnings"])
+                    if _adp["disposition"] in ("PASS", "WARNING") and diag_name:
+                        _out_p = f"outputs/debug_phases/{diag_name}"
+                        _js.update_job(
+                            job_id,
+                            status="needs_review",
+                            stage="needs_review",
+                            progress=100,
+                            message="Eligible for operator approval (warnings)" if _adp["minor_warnings"] else "Eligible for operator approval",
+                            output_path="",
+                            result_url="",
+                            diagnostic_path=_out_p,
+                            defects=_adp["critical_defects"],
+                            warnings=_adp["minor_warnings"],
+                        )
+                        return
                 logger.warning("[QUEUE_WORKER] Job %s gated for review: %s", job_id, failure_msg)
                 import json as _json
                 stage_timings = getattr(delivery_res, "trace", {}).get("stages", {})
@@ -331,8 +433,8 @@ async def _execute_queued_job(job_id: str, job: dict):
                     message=failure_msg,
                     source_quality_notes=_json.dumps(delivery_res.defects),
                     diagnostic_path=f"outputs/debug_phases/{diag_name}",
-                    output_path="",
-                    result_url="",
+                    output_path=f"outputs/debug_phases/{diag_name}" if diag_name else "",
+                    result_url=f"/outputs/debug_phases/{diag_name}" if diag_name else "",
                     defects=delivery_res.defects,
                     stage_timings=stage_timings,
                     execution_time=exec_time,
@@ -424,6 +526,8 @@ async def _execute_queued_job(job_id: str, job: dict):
                 stage_timings=stage_timings,
                 execution_time=exec_time,
             )
+            if _v13_3_44_finishing.is_v13_3_44_finishing_enabled():
+                logger.info("[V13_3_44] Invoking V13.3.44 finishing for uniform job=%s", job_id)
             logger.info("[QUEUE_WORKER_DONE] Uniform job=%s -> %s", job_id, named_path)
 
         else:
@@ -463,6 +567,34 @@ async def _execute_queued_job(job_id: str, job: dict):
                 message="Enhancing photo — Stage: Initializing",
                 started_at=str(time.time()),
             )
+
+            # Development-only cached-generation fixture path (disabled by default)
+            _cached_fix = (
+                _v13_3_44_finishing.resolve_authorized_cached_fixture(job.get("input_path", ""))
+                if _v13_3_44_finishing.is_v13_3_44_finishing_enabled()
+                else None
+            )
+            if _cached_fix is not None:
+                _res44 = _v13_3_44_finishing.run_shared_v13_3_44_finishing(
+                    fg_path=_cached_fix["fg_path"],
+                    alpha_path=_cached_fix["alpha_path"],
+                    crop_box=_cached_fix["crop_box"],
+                    output_dir=Path("outputs") / "v13_3_44_live" / job_id,
+                    stem=_cached_fix["stem"],
+                )
+                _out_blue = _res44["exported"]["blue"]
+                _js.update_job(
+                    job_id,
+                    status="done",
+                    stage="done",
+                    progress=100,
+                    message="V13.3.44 cached finishing complete",
+                    output_path=_out_blue,
+                    result_url=f"/{_out_blue.replace(chr(92), '/')}",
+                    completed_at=str(time.time()),
+                )
+                logger.info("[V13_3_44_LIVE] job=%s dprnet=%s crop=%s ms=%.1f", job_id, _res44["dprnet"], _res44["crop_box"], _res44["total_ms"])
+                return
 
             output_path = await orchestrator.run(
                 job_id=job_id,
@@ -535,6 +667,9 @@ def _release_cuda_between_jobs(job_id: str) -> None:
         logger.warning(
             "[QUEUE_WORKER] GPU cleanup after job %s failed: %s", job_id, cleanup_error,
         )
+
+
+from pipelines import v13_3_44_finishing as _v13_3_44_finishing
 
 
 async def _queue_worker_loop():

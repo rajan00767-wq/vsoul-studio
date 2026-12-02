@@ -96,6 +96,8 @@ class PipelineOrchestrator:
     def _get_codeformer(self):
         """Returns (net, device) with net cached across jobs."""
         if "codeformer" not in self._lazy_models:
+            if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
+                raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: CodeFormer is non-commercial (S-Lab License 1.0)")
             with self._model_init_lock:
                 if "codeformer" not in self._lazy_models:
                     self._install_torchvision_compat()
@@ -150,6 +152,8 @@ class PipelineOrchestrator:
         300s job timeout. buffalo_l is small enough that plain CPU inference
         is fast (well under a second per face) and has no such stall risk."""
         if "face_analysis" not in self._lazy_models:
+            if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
+                raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: InsightFace buffalo_l is non-commercial research-only")
             with self._model_init_lock:
                 if "face_analysis" not in self._lazy_models:
                     from insightface.app import FaceAnalysis
@@ -313,6 +317,8 @@ class PipelineOrchestrator:
             logger.info("CodeFormer pre-warm skipped: %s", e)
 
         if "codeformer" not in self._lazy_models:
+            if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
+                raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: CodeFormer is non-commercial (S-Lab License 1.0)")
             try:
                 self._get_gfpgan()
             except Exception as e:

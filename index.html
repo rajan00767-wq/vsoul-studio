@@ -777,7 +777,7 @@
       <div class="workspace-header">
         <div>
           <h1 class="section-title">AI Portrait & Uniform Studio</h1>
-          <p class="section-sub">Local neural inference · Qwen Image Edit 2511 & Qwen2.5-VL</p>
+          <p class="section-sub">Local neural inference · Qwen Image Edit 2511 GGUF · BiRefNet HR · DPRNet-512 · Adaptive Framing</p>
         </div>
         <div class="tabs-nav">
           <button class="tab-btn active" id="tab-enhance" onclick="switchTab('enhance')">✦ Enhance</button>
@@ -810,16 +810,6 @@
             </div>
             <div style="font-size:0.68rem;color:var(--gold);margin-top:0.2rem;">Click to change photo</div>
           </div>
-        </div>
-
-        <!-- Prompt strategy -->
-        <div style="display:grid;grid-template-columns:minmax(0, 1fr);gap:0.55rem;background:var(--surface);padding:0.85rem 1rem;border:1px solid var(--border);border-radius:var(--radius);">
-          <label class="control-label" for="enhance-prompt-mode">Enhancement Prompt</label>
-          <select id="enhance-prompt-mode" class="backdrop-hex-input" style="width:100%;max-width:none;">
-            <option value="dynamic" selected>Dynamic VL Prompt (Recommended)</option>
-            <option value="static_test">Simple Static Prompt (Test)</option>
-          </select>
-          <div class="dz-sub">Dynamic mode uses the portrait analyser for targeted restoration. Static Test uses one short universal instruction while keeping the same uploaded-image identity checks, selected backdrop, and passport framing.</div>
         </div>
 
         <!-- Quick Controls -->
@@ -951,16 +941,6 @@
         </div>
 
         <div class="dz-sub">The person and uniform are analysed together by VL, then one image-edit generation fits the referenced uniform to that person.</div>
-
-        <!-- Performance / Quality Profile -->
-        <div style="display:grid;grid-template-columns:minmax(0, 1fr);gap:0.55rem;background:var(--surface);padding:0.85rem 1rem;border:1px solid var(--border);border-radius:var(--radius);">
-          <label class="control-label" for="uniform-generation-mode">Performance & Quality Mode</label>
-          <select id="uniform-generation-mode" class="backdrop-hex-input" style="width:100%;max-width:none;">
-            <option value="quality" selected>Studio Quality (1216px · Maximum Face Identity - Default)</option>
-            <option value="turbo">Turbo Speed (1024px · Saves ~5 Minutes for Quick Proofs)</option>
-          </select>
-          <div class="dz-sub">Studio Quality renders at 1216px for strict biometric facial & skin-tone fidelity. Turbo Speed renders at 1024px (~5 minutes faster) for rapid previews.</div>
-        </div>
 
         <!-- Backdrop -->
         <div style="display:grid;grid-template-columns:minmax(0, 1fr);gap:0.75rem;background:var(--surface);padding:0.85rem 1rem;border:1px solid var(--border);border-radius:var(--radius);">
@@ -1161,19 +1141,23 @@
         <div class="card-title">Active AI Pipelines</div>
         <div style="display:flex;flex-direction:column;gap:0.6rem;font-size:0.75rem;color:var(--text);">
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <span>✦ Qwen Image Edit 2511</span>
+            <span>✦ Qwen Image Edit 2511 GGUF</span>
             <span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--success);">● Active</span>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <span>◈ Qwen2.5-VL Visual Analysis</span>
+            <span>◈ BiRefNet HR Matting</span>
             <span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--success);">● Active</span>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <span>◉ Identity Quality Gate</span>
+            <span>◎ DPRNet-512 Enhancement</span>
+            <span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--text-muted);">○ Conditional</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span>◉ YuNet · DWPose · SFace Gate</span>
             <span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--success);">● Active</span>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <span>▣ Passport Crop & Framing</span>
+            <span>▣ Constrained Adaptive Framing</span>
             <span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--success);">● Active</span>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -1387,7 +1371,7 @@
         fd.append('width', 600);
         fd.append('height', 800);
         fd.append('steps', 20);
-        fd.append('prompt_mode', document.getElementById('enhance-prompt-mode').value);
+        fd.append('prompt_mode', 'dynamic');
 
         const resp = await fetch(`${API}/qwen/enhance`, {
           method: 'POST',
@@ -1685,8 +1669,7 @@
         fd.append('person_file', uniformState.personFile);
         fd.append('uniform_file', uniformState.uniformFile);
         fd.append('engine', 'qwen-image-edit');
-        let generationMode = (document.getElementById('uniform-generation-mode') || {}).value || 'quality';
-        fd.append('generation_mode', generationMode);
+        fd.append('generation_mode', 'quality');
         fd.append('bg_color', getBackdropRgb('uniform'));
 
         const resp = await fetch(`${API}/uniform`, {
@@ -1791,6 +1774,14 @@
             const diagPath = job.diagnostic_path || '';
             const diagUrl = diagPath ? (diagPath.startsWith('http') ? diagPath : `/${diagPath.replace(/^\/+/, '')}?t=${Date.now()}`) : '';
             if (diagUrl) {
+              const dlName = (job.original_filename || job.metadata?.download_name || (uniformState.personFile && uniformState.personFile.name) || 'portrait.png');
+              const dlBtn = document.getElementById('uniform-dl-btn');
+              if (dlBtn) {
+                dlBtn.href = diagUrl;
+                dlBtn.download = dlName;
+              }
+              const dlDisp = document.getElementById('uniform-dl-name-display');
+              if (dlDisp) dlDisp.textContent = dlName;
               const afterImg = document.getElementById('uniform-img-after');
               afterImg.onload = () => {
                 setUniformAfterState('complete');
