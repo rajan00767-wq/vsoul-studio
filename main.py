@@ -401,12 +401,14 @@ async def _execute_queued_job(job_id: str, job: dict):
                         bg_col = f"{int(bg_raw[0])},{int(bg_raw[1])},{int(bg_raw[2])}"
                     else:
                         bg_col = str(bg_raw or "white")
-                    prompt = (
-                        "Replace the clothing in image 1 with the exact school uniform from image 2, "
-                        "preserving its exact collar type, waistcoat, fabric pattern, placket, and buttons. "
-                        "Preserve image 1 exact facial proportions, expression, eyes, skin texture, bindi, "
-                        "earrings, hairline, and braids on a clean solid background. Remove badges and personal neck jewelry."
+                    collar_type = str(
+                        (
+                            config.get("collar_type")
+                            if isinstance(config, dict)
+                            else getattr(config, "collar_type", None)
+                        ) or "UNKNOWN"
                     )
+                    prompt = _p2.build_qwen_uniform_prompt(collar_type)
                     out_p = QwenEditPipeline().qwen_edit_enhancer(
                         image_input=person_path,
                         prompt=prompt,

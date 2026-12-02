@@ -197,6 +197,7 @@ def build_phase2_uniform_fit_plan(
     source_rgb: np.ndarray,
     uniform_rgb: np.ndarray,
     background_color: str = "white",
+    collar_type: str = "UNKNOWN",
 ) -> dict[str, Any]:
     """Construct a commercially admitted structured fit plan from MediaPipe, YuNet, and SHA-256 hashes."""
     import hashlib
@@ -215,6 +216,7 @@ def build_phase2_uniform_fit_plan(
         "pose_decision": pose_decision,
         "pose_instruction": build_qwen_pose_instruction(pose_decision, mp_pose),
         "garment_components": "UNKNOWN",
+        "collar_type": collar_type,
         "background_color": background_color,
         "badge_removal_policy": "remove_school_badges_and_logos",
         "neck_jewelry_policy": "remove_personal_neck_jewelry",
@@ -369,6 +371,28 @@ def build_qwen_reconstruction_instruction(comp_class: str) -> str:
         "Naturally complete only the slightly clipped outer hair crown or shoulder edges while preserving "
         "original hair direction, texture, facial appearance, expression, glasses, earrings, and accessories. "
         "Do not invent facial anatomy."
+    )
+
+
+def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
+    """Build reference-specific Uniform Swap prompt preserving exact collar geometry and facial details."""
+    if (collar_type or "").upper() == "MANDARIN":
+        return (
+            "Replace only the student's clothing with the exact garment shown in the reference image. "
+            "Reproduce the short upright Mandarin band collar, closed front neckline, original collar height, "
+            "central button placket, fine light-blue checked shirt fabric, and exact navy waistcoat geometry. "
+            "Preserve the reference collar construction and button placement. "
+            "Do not create a conventional folded shirt collar, pointed collar tips, open V-shaped shirt neckline, "
+            "spread collar, tie, or additional garment accessories. "
+            "Replace the original photograph's collar completely with the reference collar. "
+            "Preserve the student's existing facial features, expression, complexion, natural skin texture, "
+            "bindi, earrings, hairline and braids. Do not beautify or regenerate the face."
+        )
+    return (
+        "Replace only the student's clothing with the exact garment shown in image 2, preserving its exact "
+        "collar type, neckline, waistcoat, fabric pattern, placket, and buttons. "
+        "Preserve image 1 exact facial features, expression, complexion, natural skin texture, bindi, "
+        "earrings, hairline, and braids on a clean solid background. Remove badges and personal neck jewelry."
     )
 
 
