@@ -392,7 +392,13 @@ async def _execute_queued_job(job_id: str, job: dict):
                     uni_rgb = np.array(Image.open(uniform_path).convert("RGB"))
                     ext_uni, uni_info = _p2.extract_uniform_garment_only(uni_rgb)
                     garment_pil = Image.fromarray(ext_uni) if uni_info.get("extracted") else Image.open(uniform_path).convert("RGB")
-                    bg_col = str(getattr(config, "background_color", None) or (config.get("background_color") if isinstance(config, dict) else None) or "white")
+                    bg_col = str(
+                        (
+                            config.get("background_color")
+                            if isinstance(config, dict)
+                            else getattr(config, "background_color", None)
+                        ) or "white"
+                    )
                     prompt = (
                         "Replace the clothing in image 1 with the exact school uniform from image 2, "
                         "preserving its exact collar type, waistcoat, fabric pattern, placket, and buttons. "
