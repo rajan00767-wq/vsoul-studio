@@ -4986,6 +4986,20 @@ class QwenEditPipeline:
         if not border_components.size:
             return image.convert("RGB")
         matte = np.isin(components, border_components)
+        # Protect YuNet face/ears/neck and central white collar/shirt from strict border absorption
+        try:
+            from pipelines import phase2_planner as _p2
+            _yn_m = _p2._detect_yunet_pose(np.asarray(image.convert("RGB")))
+            if isinstance(_yn_m.get("interocular_px"), (int, float)) and _yn_m["interocular_px"] > 5:
+                mh, mw = matte.shape
+                mcx, mcy = mw // 2, int(mh * 0.42)
+                mrx, mry = int(_yn_m["interocular_px"] * 1.95), int(_yn_m["interocular_px"] * 2.95)
+                myy, mxx = np.ogrid[:mh, :mw]
+                matte &= ~(((mxx - mcx) ** 2 / max(1, mrx ** 2) + (myy - mcy) ** 2 / max(1, mry ** 2)) <= 1.0)
+                collar_y1 = min(mh, max(0, int(mh * 0.50)))
+                matte[collar_y1:mh, int(mw * 0.24):int(mw * 0.76)] = False
+        except Exception:
+            pass
         # Border connectivity alone leaves islands of backdrop stranded. On a
         # white studio field Qwen renders a faint cyan cast beside the
         # shoulders; the subject sits between those patches and the frame edge,
