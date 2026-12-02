@@ -8488,8 +8488,8 @@ class QwenEditPipeline:
                 _yn = _p2._detect_yunet_pose(np.asarray(source))
                 if isinstance(_yn.get("interocular_px"), (int, float)) and _yn["interocular_px"] > 5:
                     # Conservative central face ellipse (covers nose, eyes, forehead, cheeks, lips; excludes hair/braid gaps)
-                    cx, cy = w // 2, int(h * 0.36)
-                    rx, ry = int(_yn["interocular_px"] * 1.15), int(_yn["interocular_px"] * 1.45)
+                    cx, cy = w // 2, int(h * 0.34)
+                    rx, ry = int(_yn["interocular_px"] * 1.05), int(_yn["interocular_px"] * 1.05)
                     yy, xx = np.ogrid[:h, :w]
                     face_mask = ((xx - cx) ** 2 / max(1, rx ** 2) + (yy - cy) ** 2 / max(1, ry ** 2)) <= 1.0
             except Exception:
