@@ -78,9 +78,9 @@ class SemanticParser:
 
         logger.info("[SEMANTIC_PARSER] Running single-pass segmentation for source (job=%s)", job_id)
 
-        # 1. SCHP LIP-20 Parse (single pass with full probabilities)
-        from pipelines.schp_service import parse as parse_schp
-        schp_res = parse_schp(rgb_arr, return_probabilities=True)
+        # 1. Commercially admitted geometric region estimate (replaces removed SCHP)
+        from pipelines.phase2_planner import parse_body_parts_admitted
+        schp_res = parse_body_parts_admitted(rgb_arr)
         schp_labels = schp_res["labels"].astype(np.uint8)
         schp_probs = schp_res.get("probabilities")
 
