@@ -383,16 +383,42 @@ async def _execute_queued_job(job_id: str, job: dict):
                     _last_update=str(time.time()),
                 )
 
-            delivery_res = await loop.run_in_executor(
-                None,
-                lambda: uniform_swap_orchestrator.run(
+            def _run_uniform_job():
+                from pipelines import phase2_planner as _p2
+                if _p2.is_phase2_planner_enabled():
+                    import numpy as np
+                    from PIL import Image
+                    from pipelines.qwen_edit_pipeline import QwenEditPipeline
+                    uni_rgb = np.array(Image.open(uniform_path).convert("RGB"))
+                    ext_uni, uni_info = _p2.extract_uniform_garment_only(uni_rgb)
+                    garment_pil = Image.fromarray(ext_uni) if uni_info.get("extracted") else Image.open(uniform_path).convert("RGB")
+                    bg_col = str((config or {}).get("background_color") or "white")
+                    prompt = (
+                        "Replace the clothing in image 1 with the exact school uniform from image 2, "
+                        "preserving its exact collar type, waistcoat, fabric pattern, placket, and buttons. "
+                        "Preserve image 1 exact facial proportions, expression, eyes, skin texture, bindi, "
+                        "earrings, hairline, and braids on a clean solid background. Remove badges and personal neck jewelry."
+                    )
+                    out_p = QwenEditPipeline().qwen_edit_enhancer(
+                        image_input=person_path,
+                        prompt=prompt,
+                        job_id=f"qwen_uniform_{job_id}",
+                        background_color=bg_col,
+                        reference_images=[garment_pil],
+                        preserve_source_clothing=False,
+                        steps=4,
+                        progress_callback=_cb,
+                    )
+                    return {"output_path": str(out_p), "status": "completed"}
+                return uniform_swap_orchestrator.run(
                     person_path,
                     uniform_path,
                     config=config,
                     job_id=f"qwen_uniform_{job_id}",
                     progress_callback=_cb,
-                ),
-            )
+                )
+
+            delivery_res = await loop.run_in_executor(None, _run_uniform_job)
             if not delivery_res:
                 raise RuntimeError("Qwen Image Edit uniform swap failed")
 
