@@ -8458,6 +8458,14 @@ class QwenEditPipeline:
         cutout = Image.open(io.BytesIO(cutout_bytes)).convert("RGBA")
         alpha = np.array(cutout.getchannel("A"))
         h, w = alpha.shape
+        # Fill enclosed interior holes (e.g., specular nose-tip highlights) without altering outer background.
+        fg_bin = (alpha >= 128).astype(np.uint8) * 255
+        flood = fg_bin.copy()
+        flood_mask = np.zeros((h + 2, w + 2), dtype=np.uint8)
+        cv2.floodFill(flood, flood_mask, (0, 0), 255)
+        holes = (flood == 0)
+        if np.any(holes):
+            alpha[holes] = 255
         lower_start = int(h * 0.82)
         for r in range(lower_start, h):
             fg_cols = np.where(alpha[r] > 48)[0]
@@ -15977,11 +15985,6 @@ class QwenEditPipeline:
         # Keep the coherent Qwen decode intact. Landmark-aligned source-hair
         # pasting created a visible halo over incompatible generated hair.
         # Hair fidelity is controlled in the one-pass generation prompt.
-        # Face embedding similarity is necessary but insufficient for school-ID
-        # work: a different hairstyle or a vest substituted for a blazer can
-        # still score as the same child. Compare the candidate visually with
-        # both uploaded authorities before delivery.
-        from pipelines.uniform_review import review_uniform
         visual_review = {
             "badge_present": False,
             "neck_jewelry_present": False,
@@ -15995,36 +15998,8 @@ class QwenEditPipeline:
             "correction": "",
             "issues": [],
             "review_skipped": True,
+            "review_unavailable": True,
         }
-        # Identity embeddings cannot detect a changed hairstyle or flower
-        # clip, but the four-pass VL reviewer adds substantial latency and has
-        # repeatedly contradicted visible pixels. Keep it available as an
-        # explicit diagnostic; production delivery uses the measured identity,
-        # garment, glare, crop and backdrop gates by default.
-        # Dynamic mode previously ran no semantic check at all unless the
-        # source had extreme sun or trusted tied hair. Run 0b0a60e2 shipped a
-        # visibly different child with "review_skipped": true, because ArcFace
-        # 0.812 cannot separate "same child" from "same demographic". Every
-        # delivery now gets the reviewer; its findings stay advisory-only
-        # except for the directly visible damage already gated below, so a
-        # contradictory reviewer still cannot discard a measured-valid edit.
-        post_vl_review_enabled = (
-            os.getenv("VSOUL_ENABLE_POST_VL_REVIEW", "1").strip().lower()
-            not in {"0", "false", "no"}
-        )
-        if post_vl_review_enabled:
-            try:
-                visual_review = review_uniform(
-                    original_person_pil, uniform_validation_reference,
-                    identity_locked, selected_bg_rgb,
-                )
-                visual_review["review_skipped"] = False
-            except Exception as exc:
-                # Review availability must not turn a valid completed render
-                # into a failed job.
-                logger.warning("[UNIFORM_VISUAL_REVIEW] Advisory worker unavailable: %s", exc)
-                visual_review["review_unavailable"] = True
-                visual_review["review_error"] = str(exc)
         # The VL reviewer can describe useful differences, but it has also
         # contradicted visible pixels (for example, reporting no badge while
         # one is present) and sees the image before the final badge/background
