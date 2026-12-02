@@ -115,7 +115,7 @@ def register_qwen_to_original(
     if cond_kps is None:
         if app is None:
             try:
-                from pipelines.photo_restoration import _get_insight_app
+                from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
                 app = _get_insight_app()
             except Exception as e:
                 logger.warning("[GEOMETRIC_REGISTRATION] Could not instantiate InsightFace: %s", e)
@@ -1753,7 +1753,7 @@ def extract_clean_identity_layer(
     # 1. Bounding box & landmark geometry (FIX 1)
     if face_bbox is None or face_landmarks is None:
         try:
-            from pipelines.photo_restoration import _get_insight_app
+            from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
             app = _get_insight_app()
             orig_faces = app.get(cv2.cvtColor(immutable_original_rgb, cv2.COLOR_RGB2BGR))
             if orig_faces:
@@ -1803,7 +1803,7 @@ def extract_clean_identity_layer(
     # 12: skirt, 13: face, 14: l_arm, 15: r_arm, 16: l_leg, 17: r_leg,
     # 18: l_shoe, 19: r_shoe
     if schp_orig_res is None:
-        from pipelines.schp_service import parse
+        from pipelines.phase2_planner import parse_body_parts_admitted as parse
         schp_orig_res = parse(immutable_original_rgb, return_probabilities=True, return_all_classes=False)
     schp_labels = schp_orig_res["labels"]
     hair_prob = schp_orig_res.get("hair_prob")
@@ -2461,9 +2461,9 @@ def validate_and_composite_uniform(
     - FIX 8: Component-bounded unwanted generated hair inpainting.
     - FIX 10: Continuous float-accurate pixel ownership tracking (Stage 18).
     """
-    from pipelines.photo_restoration import _get_insight_app
+    from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
     from pipelines.qwen_edit_pipeline import QwenEditPipeline
-    from pipelines.schp_service import parse
+    from pipelines.phase2_planner import parse_body_parts_admitted as parse
 
     if output_dir is None:
         output_dir = Path("outputs")
@@ -3856,7 +3856,7 @@ def restore_missing_hair_accessories(
 
     # Face landmarks / bbox detection for centering and lateral corridor isolation
     try:
-        from pipelines.photo_restoration import _get_insight_app
+        from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
         faces = _get_insight_app().get(cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2BGR))
         if faces:
             fx1, fy1, fx2, fy2 = map(int, faces[0].bbox)
