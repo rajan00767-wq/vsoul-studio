@@ -100,4 +100,4 @@ SCHP startup warm-up, checkpoint loading, and inference were removed. Direct par
 - **Pretrained Bundle & Geometry Asset License**: Apache License 2.0 (per Google AI Edge / MediaPipe Tasks distribution; not licensed for biometric identification or surveillance)
 - **Commercial Rights**: Permitted (Apache 2.0, zero cost, offline CPU execution, Windows/Linux compatible)
 - **SHA-256 Hash**: `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` (`3,758,596` bytes, `outputs/production_acceptance/v13_3_23/provisioned/face_landmarker.task`)
-- **Status**: `APPROVED_CPU_DEV` (provisioned offline)
+- **Status**: `APPROVED_PRODUCTION_OFFLINE` (`mediapipe 1.2.3`, Apache 2.0, offline CPU)
