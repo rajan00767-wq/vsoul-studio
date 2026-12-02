@@ -416,7 +416,7 @@ class IdentityExtractor:
                     # This branch decides on a whole object. The optional
                     # experiment uses the existing component HSV predicate.
                     crown_vibrancy = is_vibrant_comp if experimental_scalar_crown_vibrancy else is_vibrant
-                    if np.sum(clean_comp) >= 25 and (sat_ratio > 0.35 or crown_vibrancy):
+                    if np.sum(clean_comp) >= 25 and (sat_ratio > 0.35 or bool(np.any(crown_vibrancy))):
                         accessory_mask |= clean_comp
                         obj_entry["mask"] = clean_comp
                         obj_entry["area"] = int(np.sum(clean_comp))

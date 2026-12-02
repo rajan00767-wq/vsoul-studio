@@ -1,0 +1,48 @@
+{
+  "policy": "Zero-cost commercial licensing (AGENTS.md)",
+  "admitted_models": [
+    {
+      "name": "Qwen-Image-Edit-2511-Q4_K_M.gguf",
+      "license": "Apache-2.0",
+      "commercial_rights": true,
+      "status": "ADMITTED",
+      "used_in": ["Uniform Swap"]
+    },
+    {
+      "name": "BiRefNet HR",
+      "license": "MIT",
+      "commercial_rights": true,
+      "status": "ADMITTED",
+      "used_in": ["Uniform Swap", "Enhance", "Bulk"]
+    },
+    {
+      "name": "DPRNet_512.tflite",
+      "sha256": "29af2c780093bc12aea9b43005c2780abc14dee6dfdb4e3ebd73479dffa459fd",
+      "license": "BSD-2-Clause",
+      "commercial_rights": true,
+      "status": "ADMITTED_ISOLATED_DEVELOPMENT",
+      "used_in": ["V13.3.44 Finishing"]
+    },
+    {
+      "name": "RealESRGAN_x4plus.pth",
+      "license": "BSD-3-Clause",
+      "commercial_rights": true,
+      "status": "ADMITTED_WITHOUT_GFPGAN_FALLBACK",
+      "used_in": ["Enhance", "Bulk"]
+    }
+  ],
+  "blocked_models": [
+    {
+      "name": "CodeFormer (codeformer.pth)",
+      "license": "S-Lab License 1.0 (Non-Commercial)",
+      "commercial_rights": false,
+      "status": "BLOCKED"
+    },
+    {
+      "name": "InsightFace (buffalo_l, inswapper_128.onnx)",
+      "license": "Non-Commercial Research Only",
+      "commercial_rights": false,
+      "status": "BLOCKED"
+    }
+  ]
+}
