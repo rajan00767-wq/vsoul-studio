@@ -110,6 +110,45 @@ def classify_pose_phase2(
     return "ROLL_ALIGNED"
 
 
+def plan_pose_phase2(mp_pose: dict[str, Any]) -> str:
+    """Return Phase 2C.6 pose decision from MediaPipe 3D pose measurements."""
+    roll, yaw, pitch = mp_pose.get("roll_deg"), mp_pose.get("yaw_deg"), mp_pose.get("pitch_deg")
+    if not all(isinstance(v, (int, float)) for v in (roll, yaw, pitch)):
+        return "MANUAL_REVIEW_REQUIRED"
+    r, y, p = abs(float(roll)), abs(float(yaw)), abs(float(pitch))
+    if y >= 28.0 or p >= 25.0 or r >= 25.0:
+        return "SEVERE_POSE_REJECTED"
+    need_yaw = y >= 10.0
+    need_pitch = p >= 10.0
+    need_roll = r >= 2.0
+    if need_yaw and need_pitch:
+        return "COMBINED_POSE_CORRECTION_CANDIDATE"
+    if need_yaw:
+        return "MODERATE_YAW_CORRECTION_CANDIDATE"
+    if need_pitch:
+        return "MODERATE_PITCH_CORRECTION_CANDIDATE"
+    if need_roll:
+        return "DETERMINISTIC_ROLL_CORRECTION"
+    return "NO_POSE_CORRECTION"
+
+
+def build_qwen_pose_instruction(pose_decision: str) -> str:
+    """Build dynamic Qwen pose instruction only when authorized by the pose planner."""
+    if pose_decision not in (
+        "MODERATE_YAW_CORRECTION_CANDIDATE",
+        "MODERATE_PITCH_CORRECTION_CANDIDATE",
+        "COMBINED_POSE_CORRECTION_CANDIDATE",
+    ):
+        return ""
+    return (
+        "Gently orient the head toward a natural camera-facing pose while preserving "
+        "original facial proportions, expression, eye shape, natural iris appearance, "
+        "nose, mouth, visible teeth, natural skin texture, glasses, hairstyle, ribbons, "
+        "earrings, and natural neck-to-shoulder connection. Do not beautify, smooth skin, "
+        "enlarge eyes, or invent facial details."
+    )
+
+
 def assess_source_phase2(
     rgb_u8: np.ndarray,
     analysis: dict[str, Any] | None = None,
