@@ -13,11 +13,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from utils.job_eta import estimate_job_time
 from fastapi.responses import FileResponse
+from api.commercial_release import (
+    RELEASE_BLOCK_REASON,
+    require_model_workflow_release,
+)
 
 # Transformers 5.x imports the optional `kernels` package whenever it is
 # installed. On this managed Windows machine its native kernels_data DLL is
@@ -46,8 +50,8 @@ if LIVE_ONLY:
     from api.delivery_routes import router as api_router
     from api.uniform_submission import uniform_batch, uniform_swap
 
-    api_router.post("/uniform")(uniform_swap)
-    api_router.post("/uniform/batch")(uniform_batch)
+    api_router.post("/uniform", dependencies=[Depends(require_model_workflow_release)])(uniform_swap)
+    api_router.post("/uniform/batch", dependencies=[Depends(require_model_workflow_release)])(uniform_batch)
     orchestrator = None
 else:
     from api.routes import router as api_router, orchestrator
@@ -144,11 +148,14 @@ async def _execute_queued_job(job_id: str, job: dict):
             metadata = {}
 
     job_type = metadata.get("type", "orchestrator")
-    loop = asyncio.get_event_loop()
 
     try:
         if LIVE_ONLY and (job_type != "uniform_swap" or metadata.get("engine") != "fashn_live_review"):
             raise ValueError("This server only executes live FASHN review jobs")
+        if not LIVE_ONLY and job_type not in ("qwen_enhance", "uniform_swap"):
+            raise RuntimeError(RELEASE_BLOCK_REASON)
+        await require_model_workflow_release()
+        loop = asyncio.get_running_loop()
         _cached_fix = (
             _v13_3_44_finishing.resolve_authorized_cached_fixture(
                 job.get("original_filename") or metadata.get("original_filename") or metadata.get("download_name") or job.get("input_path", "")
@@ -199,7 +206,20 @@ async def _execute_queued_job(job_id: str, job: dict):
 
             input_path = job.get("input_path")
             upscale_factor = int(metadata.get("upscale_factor", 1))
-            orig_filename = job.get("original_filename") or metadata.get("download_name") or "photo.png"
+            orig_filename = job.get("original_filename") or metadata.get("original_filename") or metadata.get("download_name") or "photo.png"
+
+            from pipelines import phase2_planner as _p2_planner
+            if _p2_planner.is_phase2_planner_enabled() and input_path and Path(input_path).exists():
+                from PIL import Image as _P2Image
+                import numpy as _p2np
+                _p2_rgb = _p2np.array(_P2Image.open(input_path).convert("RGB"))
+                _p2_assess = _p2_planner.assess_source_phase2(_p2_rgb, job.get("analysis") if isinstance(job.get("analysis"), dict) else None)
+                _p2_plan = _p2_planner.plan_phase2_processing(_p2_assess)
+                logger.info("[PHASE2A_ENHANCE_PLAN] job=%s plan=%s", job_id, _p2_plan)
+                if "REJECTED_INPUT" in _p2_plan:
+                    _msg = "; ".join(_p2_assess["gate"]["reasons"])
+                    _js.update_job(job_id, status="needs_review", stage="needs_review", progress=100, message=_msg)
+                    return
 
             from gradio_app import (
                 ENGINE_PORTRAIT_RECOMMENDED,
@@ -638,7 +658,7 @@ async def _execute_queued_job(job_id: str, job: dict):
             completed_at=str(time.time()),
         )
     finally:
-        if not LIVE_ONLY and metadata.get("engine") != "fashn_live_review":
+        if not LIVE_ONLY and job_type == "qwen_enhance":
             _release_cuda_between_jobs(job_id)
 
 
@@ -719,33 +739,6 @@ async def lifespan(app: FastAPI):
     logger.info("[STARTUP] Redis: %s", "OK" if _js.health_check() else "UNAVAILABLE")
     logger.info("[STARTUP] Queue length on start: %d", _js.queue_length())
 
-    # Pre-warm CPU/RAM models on startup so they are not loaded repeatedly
-    # during jobs. On memory-constrained launches this can be disabled without
-    # changing the pipeline; both services then initialize lazily on first use.
-    skip_cpu_prewarm = os.getenv("VSOUL_SKIP_CPU_PREWARM", "0").strip().lower() in {
-        "1", "true", "yes",
-    }
-    if LIVE_ONLY or skip_cpu_prewarm:
-        logger.info("[STARTUP] CPU model pre-warm disabled; models will load lazily")
-    else:
-        try:
-            import numpy as np
-            from pipelines.schp_service import parse as parse_schp
-            dummy = np.zeros((64, 64, 3), dtype=np.uint8)
-            parse_schp(dummy)
-            logger.info("[STARTUP] SCHP model pre-warmed in CPU RAM")
-        except Exception as exc:
-            logger.warning("[STARTUP] SCHP pre-warm skipped: %s", exc)
-
-        if os.getenv("VSOUL_COMMERCIAL_STRICT", "1") != "1":
-            try:
-                from pipelines.photo_restoration import _get_insight_app
-                _get_insight_app()
-                logger.info("[STARTUP] InsightFace buffalo_l pre-warmed in CPU RAM")
-            except Exception as exc:
-                logger.warning("[STARTUP] InsightFace pre-warm skipped: %s", exc)
-        else:
-            logger.info("[STARTUP] InsightFace buffalo_l blocked by VSOUL_COMMERCIAL_STRICT=1")
     cleanup_task = asyncio.create_task(_cleanup_loop())
     worker_task = asyncio.create_task(_queue_worker_loop())
     yield
@@ -873,6 +866,8 @@ async def health_check():
         "server_status": "healthy" if _js.health_check() else "degraded",
         "timestamp":    time.time(),
         "version":      "2.0.0",
+        "qwen_enhance_enabled": not LIVE_ONLY,
+        "offline_enhance_enabled": not LIVE_ONLY,
         "gpu_available": _check_gpu(),
         "models_loaded": _check_models(),
         "redis":        _js.health_check(),
