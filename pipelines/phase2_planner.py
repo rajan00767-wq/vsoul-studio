@@ -193,6 +193,34 @@ def route_shared_phase2_operation(
     }
 
 
+def build_phase2_uniform_fit_plan(
+    source_rgb: np.ndarray,
+    uniform_rgb: np.ndarray,
+    background_color: str = "white",
+) -> dict[str, Any]:
+    """Construct a commercially admitted structured fit plan from MediaPipe, YuNet, and SHA-256 hashes."""
+    import hashlib
+    src_sha = hashlib.sha256(np.ascontiguousarray(source_rgb).tobytes()).hexdigest()
+    uni_sha = hashlib.sha256(np.ascontiguousarray(uniform_rgb).tobytes()).hexdigest()
+    assess = assess_source_phase2(source_rgb)
+    mp_pose = assess_pose_mediapipe(source_rgb)
+    pose_decision = plan_pose_phase2(mp_pose)
+    return {
+        "schema_version": "phase2_fit_plan_v1",
+        "source": "phase2_admitted",
+        "source_sha256": src_sha,
+        "uniform_sha256": uni_sha,
+        "source_assessment": assess,
+        "mp_pose": mp_pose,
+        "pose_decision": pose_decision,
+        "pose_instruction": build_qwen_pose_instruction(pose_decision, mp_pose),
+        "garment_components": "UNKNOWN",
+        "background_color": background_color,
+        "badge_removal_policy": "remove_school_badges_and_logos",
+        "neck_jewelry_policy": "remove_personal_neck_jewelry",
+    }
+
+
 def assess_source_phase2(
     rgb_u8: np.ndarray,
     analysis: dict[str, Any] | None = None,

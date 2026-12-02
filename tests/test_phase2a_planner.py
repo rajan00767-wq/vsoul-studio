@@ -114,6 +114,11 @@ def test_shared_phase2_routing_modes():
     r_swap = p2.route_shared_phase2_operation("uniform_swap", a_ok, {"roll_deg": 0.5, "yaw_deg": 12.0, "pitch_deg": 1.0})
     assert r_swap["use_qwen"] is True and r_swap["max_qwen_calls"] == 1 and r_swap["preserve_clothing"] is False
 
+    fit = p2.build_phase2_uniform_fit_plan(ok, ok)
+    assert fit["source"] == "phase2_admitted"
+    assert fit["schema_version"] == "phase2_fit_plan_v1"
+    assert len(fit["source_sha256"]) == 64 and len(fit["uniform_sha256"]) == 64
+
 
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)

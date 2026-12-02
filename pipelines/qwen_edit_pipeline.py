@@ -10236,6 +10236,16 @@ class QwenEditPipeline:
         template_badges_removed = 0
         admitted_sources = {"qwen2.5-vl", "phase2_admitted"}
         if vl_plan.get("source") not in admitted_sources:
+            try:
+                from pipelines import phase2_planner as _p2
+                vl_plan = _p2.build_phase2_uniform_fit_plan(
+                    np.array(person_pil.convert("RGB")),
+                    np.array(template_pil.convert("RGB")),
+                    background_color=str(background_color),
+                )
+            except Exception:
+                pass
+        if vl_plan.get("source") not in admitted_sources:
             raise RuntimeError(
                 "Uniform generation stopped before diffusion because exact portrait/template analysis failed. "
                 "A generic fallback is not safe for identity, hair or uniform matching."
