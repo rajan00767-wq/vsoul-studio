@@ -1843,7 +1843,7 @@ class QwenEditPipeline:
         or ponytail gaps that Qwen must regenerate naturally.
         """
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
             labels = parse_body_parts(rgb)["labels"]
@@ -2692,7 +2692,7 @@ class QwenEditPipeline:
         centre_x = (x1 + x2) * .5
 
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
             labels = parse_body_parts(source_rgb)["labels"]
         except Exception:
             labels = None
@@ -2944,7 +2944,7 @@ class QwenEditPipeline:
             from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
             faces = _get_insight_app().get(cv2.cvtColor(np.asarray(person_pil), cv2.COLOR_RGB2BGR))
             if faces:
-                from pipelines.schp_service import parse as parse_body_parts
+                from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
                 person_labels = parse_body_parts(np.asarray(person_pil))["labels"]
                 if _has_visible_tied_hair_geometry(person_labels, faces[0].bbox):
                     hair_style_desc = "tied hair"
@@ -3399,7 +3399,7 @@ class QwenEditPipeline:
     ) -> tuple[Image.Image, dict]:
         """Restore a changed Qwen hairstyle without altering face or uniform."""
         from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
-        from pipelines.schp_service import parse as parse_body_parts
+        from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
         source_rgb = np.asarray(source.convert("RGB"))
         generated_rgb = np.asarray(generated.convert("RGB"))
@@ -3591,7 +3591,7 @@ class QwenEditPipeline:
         colour evidence to exclude foliage from outdoor source portraits.
         """
         from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
-        from pipelines.schp_service import parse as parse_body_parts
+        from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
         source_rgb = np.asarray(source.convert("RGB"))
         generated_rgb = np.asarray(generated.convert("RGB"))
@@ -4345,7 +4345,7 @@ class QwenEditPipeline:
         # both sides of dark hair. A tiny dilation keeps antialiased hair and
         # garment edges without turning nearby scenery into foreground.
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             labels = parse_body_parts(rgb)["labels"]
             subject = (labels != 0).astype(np.uint8)
@@ -4779,7 +4779,7 @@ class QwenEditPipeline:
             )
 
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             strict_labels = parse_body_parts(rgb)["labels"]
             strict_subject = (strict_labels != 0)
@@ -5383,7 +5383,7 @@ class QwenEditPipeline:
         neck and garment remain the coherent Qwen decode.
         """
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             generated = np.asarray(image.convert("RGB"), dtype=np.uint8)
             height, width = generated.shape[:2]
@@ -5650,7 +5650,7 @@ class QwenEditPipeline:
             faces = _get_insight_app().get(bgr)
             if len(faces) != 1:
                 return image.convert("RGB")
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             labels = parse_body_parts(rgb)["labels"]
             height, width = labels.shape
@@ -5741,7 +5741,7 @@ class QwenEditPipeline:
         """
         try:
             from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             strength = float(np.clip(strength, .35, 1.0))
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
@@ -5910,7 +5910,7 @@ class QwenEditPipeline:
         signals and is invoked only when the source itself had direct light.
         """
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
             height, width = rgb.shape[:2]
@@ -6013,7 +6013,7 @@ class QwenEditPipeline:
         rgb = np.asarray(image.convert("RGB"))
         height, width = rgb.shape[:2]
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             labels = parse_body_parts(rgb)["labels"]
             subject = (labels != 0).astype(np.uint8)
@@ -6239,7 +6239,7 @@ class QwenEditPipeline:
         silhouette and preserves the original Qwen RGB inside that silhouette.
         """
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             rgb = np.asarray(image.convert("RGB"))
             labels = parse_body_parts(rgb)["labels"]
@@ -6991,7 +6991,7 @@ class QwenEditPipeline:
     ) -> Image.Image:
         """Remove generated scenery without clipping the finished uniform."""
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             rgb = np.asarray(image.convert("RGB"))
             reference = np.asarray(
@@ -7117,7 +7117,7 @@ class QwenEditPipeline:
         the real outer backdrop never enters this mask.
         """
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             rgb = np.asarray(image.convert("RGB"))
             height, width = rgb.shape[:2]
@@ -7200,7 +7200,7 @@ class QwenEditPipeline:
         hair, hand, or background pixels can enter the final image.
         """
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             generated = np.asarray(image.convert("RGB"))
             reference = np.asarray(
@@ -7480,7 +7480,7 @@ class QwenEditPipeline:
         # otherwise an exact blue background is rejected simply because the
         # child fills the frame.
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             parsed_subject = parse_body_parts(rgb.astype(np.uint8))["labels"] != 0
             # A scene/text fragment can be misclassified as clothing or hair.
@@ -7735,7 +7735,7 @@ class QwenEditPipeline:
     ) -> bool:
         """Reject unchanged source clothing and incomplete garment edits."""
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
             labels = parse_body_parts(rgb)["labels"]
@@ -8623,7 +8623,7 @@ class QwenEditPipeline:
         blended, so flowers, hair strands, skin and plaid remain byte-for-byte.
         """
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8).copy()
             labels = parse_body_parts(rgb)["labels"]
@@ -8780,7 +8780,7 @@ class QwenEditPipeline:
             # colour, length, style or side is assumed, and flowers/earrings,
             # face and garment alpha remain unchanged.
             try:
-                from pipelines.schp_service import parse as parse_body_parts
+                from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
 
                 source_rgb = np.asarray(source, dtype=np.uint8)
                 labels = parse_body_parts(source_rgb)["labels"]
@@ -10370,7 +10370,7 @@ class QwenEditPipeline:
         # the very badge the prompt asked it to remove.
         badge_reference = transparent_template.copy()
         from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
-        from pipelines.schp_service import parse as parse_body_parts
+        from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
         source_faces = _get_insight_app().get(
             cv2.cvtColor(np.array(person_pil), cv2.COLOR_RGB2BGR)
         )
@@ -12032,7 +12032,7 @@ class QwenEditPipeline:
         primary_person_source = generation_source.copy()
         schp_foreground_alpha = None
         try:
-            from pipelines.schp_service import parse as parse_body_parts
+            from pipelines.phase2_planner import parse_body_parts_admitted as parse_body_parts
             source_rgb_arr = np.asarray(primary_person_source)
             schp_res = parse_body_parts(source_rgb_arr)
             schp_labels = schp_res["labels"]
