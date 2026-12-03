@@ -1,6 +1,7 @@
-"""Two-slot encoder input preparation for the internal portrait experiment."""
+"""Conditioning preparation for internal uniform qualification."""
 
 from dataclasses import dataclass
+import json
 
 from PIL import Image
 
@@ -24,3 +25,33 @@ class UniformEncoderLimits:
 
 
 QUALIFICATION_ENCODER_LIMITS = UniformEncoderLimits((384, 512), (192, 256))
+
+
+def fit_diffusion_portrait(source, size, padding_rgb):
+    """Center the complete source with the same continuous scale on both axes."""
+    width, height = size
+    scale = min(width / source.width, height / source.height)
+    left = (width - source.width * scale) / 2
+    top = (height - source.height * scale) / 2
+    inverse = (1 / scale, 0, -left / scale, 0, 1 / scale, -top / scale)
+    image = source.transform(size, Image.Transform.AFFINE, inverse, Image.Resampling.BICUBIC,
+                             fillcolor=padding_rgb)
+    return image, {
+        "source_size": source.size, "canvas_size": size, "uniform_scale": scale,
+        "offset_xy": (left, top), "inverse_affine": inverse, "padding_rgb": padding_rgb,
+        "resampling": "Pillow affine bicubic",
+    }
+
+
+def fit_vae_portrait_preprocess(preprocess, portrait_slot, source, padding_rgb, diagnostics):
+    """Keep the portrait uniform when Diffusers aligns the VAE canvas to its grid."""
+    def prepare(image, height=None, width=None, **kwargs):
+        if image is portrait_slot:
+            image, geometry = fit_diffusion_portrait(source, (width, height), padding_rgb)
+            image.save(diagnostics / "vae_portrait_conditioning.png")
+            (diagnostics / "vae_portrait_geometry.json").write_text(
+                json.dumps(geometry, indent=2), encoding="utf-8",
+            )
+        return preprocess(image, height, width, **kwargs)
+
+    return prepare

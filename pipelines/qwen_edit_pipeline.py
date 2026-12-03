@@ -9266,6 +9266,7 @@ class QwenEditPipeline:
         studio_transparent: bool = False,
         studio_encoder_limits=None,
         studio_artifact_directory: Optional[Path] = None,
+        studio_fit_diffusion_source: bool = False,
     ) -> Path:
         """
         Genuine Qwen-Image-Edit-2511 Decoupled Studio Portrait Enhancer:
@@ -9379,6 +9380,13 @@ class QwenEditPipeline:
             encoder_images = studio_encoder_limits.prepare(input_pil, conditioning_images[1])
             conditioning_max_dimension = 512
             conditioning_pixel_budget = None
+        diffusion_source_geometry = None
+        if studio_fit_diffusion_source:
+            if studio_encoder_limits is None or studio_artifact_directory is None or not bg_desc:
+                raise ValueError("Diffusion source fitting requires a private two-image qualification and solid background")
+            from pipelines.uniform_encoder_inputs import fit_diffusion_portrait, fit_vae_portrait_preprocess
+
+            conditioning_images[0], diffusion_source_geometry = fit_diffusion_portrait(input_pil, (w, h), bg_rgb)
         diagnostic_dir = None
         if studio_output_size is not None:
             diagnostic_dir = artifact_directory / "debug_phases" / job_id
@@ -9386,6 +9394,10 @@ class QwenEditPipeline:
             input_pil.save(diagnostic_dir / "source_rgb.png")
             for index, conditioning in enumerate(conditioning_images):
                 conditioning.save(diagnostic_dir / f"diffusion_conditioning_{index}.png")
+            if diffusion_source_geometry is not None:
+                (diagnostic_dir / "diffusion_portrait_geometry.json").write_text(
+                    json.dumps(diffusion_source_geometry, indent=2), encoding="utf-8",
+                )
             (diagnostic_dir / "consumed_prompt.json").write_text(
                 json.dumps({"prompts": prompts_to_encode, "true_cfg_scale": effective_true_cfg_scale},
                            ensure_ascii=False, indent=2),
@@ -9507,6 +9519,10 @@ class QwenEditPipeline:
             processor=processor,
         )
         pipe.set_progress_bar_config(disable=True)
+        if studio_fit_diffusion_source:
+            pipe.image_processor.preprocess = fit_vae_portrait_preprocess(
+                pipe.image_processor.preprocess, conditioning_images[0], input_pil, bg_rgb, diagnostic_dir,
+            )
         pipe._encode_vae_image = types.MethodType(_cpu_encode_vae_image, pipe)
 
         orig_prepare_latents = pipe.prepare_latents
