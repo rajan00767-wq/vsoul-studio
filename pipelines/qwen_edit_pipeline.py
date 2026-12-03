@@ -79,11 +79,18 @@ _PROMPT_TOKENIZER = None
 
 
 def _prompt_tokenizer():
-    """Lazy handle on the same tokenizer the prompt encoder uses."""
+    """Lazy handle on the same tokenizer the prompt encoder uses.
+
+    Every other loader on this path pins ``local_files_only``; this one did
+    not, so a missing or renamed local tokenizer would silently fall back to
+    a Hub fetch instead of failing. It runs inside the uniform swap via
+    fit_prompt_to_token_budget, so the admitted local weights must be the
+    only thing it can resolve.
+    """
     global _PROMPT_TOKENIZER
     if _PROMPT_TOKENIZER is None:
         _PROMPT_TOKENIZER = AutoTokenizer.from_pretrained(
-            (MODELS_DIR / "tokenizer").as_posix()
+            (MODELS_DIR / "tokenizer").resolve().as_posix(), local_files_only=True
         )
     return _PROMPT_TOKENIZER
 

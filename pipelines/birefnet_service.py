@@ -450,11 +450,14 @@ class BackgroundRemovalService:
                             local_files_only=True,
                         )
                     except Exception:
-                        logger.info("Local cache check failed, querying remote %s…", model_id)
-                        model = AutoModelForImageSegmentation.from_pretrained(
-                            model_id,
-                            trust_remote_code=True,
-                        )
+                        # No remote fallback. This matting model runs inside the
+                        # uniform swap, whose runtime is admitted against pinned
+                        # local hashes; silently fetching a different copy of
+                        # the weights would leave that manifest describing
+                        # something other than what ran. Try the next admitted
+                        # local ID instead.
+                        logger.info("Local cache unavailable for %s, trying next local ID", model_id)
+                        continue
                     model = model.float().eval().to(device)
                     self._model    = model
                     self._device   = device
