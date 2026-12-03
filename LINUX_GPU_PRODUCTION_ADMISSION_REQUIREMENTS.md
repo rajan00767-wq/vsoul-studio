@@ -8,6 +8,10 @@ Production will use a Linux GPU deployment on an approved provider, potentially 
 
 An approved release binds the immutable application/container digest, model weights and configurations by SHA-256, native and Python dependencies, supported GPU and driver configuration, and applicable local and hosted usage rights. A production evidence bundle includes verified provenance, notices, actual loader/dependency evidence, offline model provisioning, and product acceptance results. Production approval is reusable across identical deployments. Reassess changes outside the recorded configuration before enabling them.
 
+## Admitted model storage
+
+Configure an explicit, admitted model storage directory or persistent volume for each approved Linux deployment. Bind the mount and the files it serves to the release record, and verify their resolved paths and digests at worker startup. Identical GPU workers should share an admitted read-only model volume or equivalent storage where the provider supports it. Package-root containment, write isolation, and artifact integrity still apply. A separate model copy per worker is unnecessary when the approved deployment provides shared storage.
+
 ## Worker startup and Redis
 
 Every worker verifies its deployment against the approved release record before advertising readiness or claiming Redis work. Verification must fail closed on absent, mismatched, withdrawn, or unapproved artifacts or on an unsupported host configuration. Cold starts load admitted local artifacts and block remote model fallback. Limit network access to the application’s required service endpoints through deployment policy.
