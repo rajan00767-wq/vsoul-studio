@@ -853,6 +853,7 @@ def _encode_prompt_isolated(
     text_only_prompts: Optional[List[bool]] = None,
     diagnostic_dir: Optional[Path] = None,
     allow_encoder_retry: bool = True,
+    capture_processor: bool = False,
 ) -> Union[
     Tuple[torch.Tensor, Optional[torch.Tensor]],
     List[Tuple[torch.Tensor, Optional[torch.Tensor]]],
@@ -929,7 +930,7 @@ def _encode_prompt_isolated(
     prompt_cache_dir = CACHE_DIR / "prompt_embeddings"
     prompt_cache_dir.mkdir(parents=True, exist_ok=True)
     persistent_embeds_cache = prompt_cache_dir / f"{cache_hasher.hexdigest()}.pt"
-    if persistent_embeds_cache.exists():
+    if not capture_processor and persistent_embeds_cache.exists():
         try:
             loaded_cache = torch.load(str(persistent_embeds_cache), map_location="cpu")
             results = [(item["embeds"], item["mask"]) for item in loaded_cache["items"]]
@@ -944,6 +945,7 @@ def _encode_prompt_isolated(
     models_posix = MODELS_DIR.resolve().as_posix()
     temp_img_paths_posix = [p.resolve().as_posix() for p in temp_img_paths]
     embeds_cache_posix = embeds_cache_file.resolve().as_posix()
+    processor_trace = (diagnostic_dir / "processor_trace.jsonl").resolve().as_posix() if capture_processor else None
     def build_helper_code(*, quantized: bool) -> str:
         if quantized:
             encoder_import = ", BitsAndBytesConfig"
@@ -1015,6 +1017,33 @@ pipe = QwenImageEditPlusPipeline(
     processor=processor,
 )
 
+processor_trace = {processor_trace!r}
+if processor_trace:
+    import json
+    import math
+    import psutil
+
+    class RecordingProcessor:
+        def __getattr__(self, name):
+            return getattr(processor, name)
+
+        def __call__(self, *args, **kwargs):
+            result = processor(*args, **kwargs)
+            grid = result["image_grid_thw"].tolist()
+            merge = processor.image_processor.merge_size
+            with open(processor_trace, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps({{
+                    "image_grid_thw": grid,
+                    "visual_tokens": [math.prod(cell) // (merge * merge) for cell in grid],
+                    "pixel_values_shape": list(result["pixel_values"].shape),
+                    "input_ids_shape": list(result["input_ids"].shape),
+                    "wrapped_prompt": kwargs.get("text"),
+                    "encoder_rss_mib": psutil.Process().memory_info().rss / 2**20,
+                    "encoder_peak_allocated_mib": torch.cuda.max_memory_allocated() / 2**20 if torch.cuda.is_available() else None,
+                }}) + chr(10))
+            return result
+
+    pipe.processor = RecordingProcessor()
 images = [Image.open(path).convert("RGB") for path in {temp_img_paths_posix!r}]
 prompts = {prompts!r}
 text_only_flags = {text_only_flags!r}
@@ -1113,6 +1142,8 @@ print("SUCCESS")
             raise RuntimeError(f"Prompt encoding worker failed (code {ret.returncode}): {ret.stderr}")
         loaded_cache = torch.load(str(embeds_cache_file), map_location="cpu")
         results = [(item["embeds"], item["mask"]) for item in loaded_cache["items"]]
+        if capture_processor:
+            return results[0] if single_prompt else results
         try:
             torch.save(loaded_cache, str(persistent_embeds_cache))
             cached_entries = sorted(
@@ -9233,6 +9264,8 @@ class QwenEditPipeline:
         generation_profile: Optional[Path] = None,
         studio_output_size: Optional[Tuple[int, int]] = None,
         studio_transparent: bool = False,
+        studio_encoder_limits=None,
+        studio_artifact_directory: Optional[Path] = None,
     ) -> Path:
         """
         Genuine Qwen-Image-Edit-2511 Decoupled Studio Portrait Enhancer:
@@ -9338,9 +9371,17 @@ class QwenEditPipeline:
         prompts_to_encode = [effective_prompt]
         if effective_negative:
             prompts_to_encode.append(effective_negative)
+        artifact_directory = studio_artifact_directory or OUTPUTS_DIR
+        encoder_images = conditioning_images
+        if studio_encoder_limits is not None:
+            if len(conditioning_images) != 2 or studio_output_size is None:
+                raise ValueError("Separate encoder limits require a school uniform portrait and one garment.")
+            encoder_images = studio_encoder_limits.prepare(input_pil, conditioning_images[1])
+            conditioning_max_dimension = 512
+            conditioning_pixel_budget = None
         diagnostic_dir = None
         if studio_output_size is not None:
-            diagnostic_dir = OUTPUTS_DIR / "debug_phases" / job_id
+            diagnostic_dir = artifact_directory / "debug_phases" / job_id
             diagnostic_dir.mkdir(parents=True, exist_ok=True)
             input_pil.save(diagnostic_dir / "source_rgb.png")
             for index, conditioning in enumerate(conditioning_images):
@@ -9350,8 +9391,13 @@ class QwenEditPipeline:
                            ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+        from pipelines.uniform_swap.generation_protection import FlowProtection, event
+
+        if studio_encoder_limits is not None and torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+        encoder_start = time.perf_counter()
         encoded_prompts = _encode_prompt_isolated(
-            conditioning_images,
+            encoder_images,
             prompts_to_encode,
             max_sequence_length=max(64, min(max_sequence_length, 512)),
             timeout_seconds=encode_timeout,
@@ -9362,7 +9408,9 @@ class QwenEditPipeline:
             text_only_prompts=[False] + ([True] if effective_negative else []),
             diagnostic_dir=diagnostic_dir,
             allow_encoder_retry=studio_output_size is None,
+            capture_processor=studio_encoder_limits is not None,
         )
+        event(generation_profile, "isolated_encoder_total", encoder_start)
         check_deadline("prompt encoding")
         prompt_embeds, prompt_embeds_mask = encoded_prompts[0]
         prompt_embeds = prompt_embeds.to(device=self.device, dtype=self.dtype)
@@ -9448,7 +9496,6 @@ class QwenEditPipeline:
         transformer._qwen_deadline = deadline
         transformer._qwen_experimental_blocks = experimental_stream_blocks
         transformer._qwen_generation_profile = generation_profile
-        from pipelines.uniform_swap.generation_protection import FlowProtection, event
         initialization_start = time.perf_counter()
 
         pipe = QwenImageEditPlusPipeline(
@@ -9649,7 +9696,7 @@ class QwenEditPipeline:
         )
         event(generation_profile, "cpu_vae_decode", stamp)
         # Capture the decoder's native RGB before resizing or backdrop processing.
-        untouched_path = OUTPUTS_DIR / f"{job_id}_vae_decoded_rgb.png"
+        untouched_path = artifact_directory / f"{job_id}_vae_decoded_rgb.png"
         raw_diffused.convert("RGB").save(untouched_path, format="PNG")
         # The historical qwen_raw artifact can be background-normalized.
         # The separate vae_decoded_rgb file always contains the literal decode.
@@ -9666,9 +9713,11 @@ class QwenEditPipeline:
 
         # Keep the raw Qwen output with selected background for stage-by-stage inspection.
         try:
-            qwen_debug_path = OUTPUTS_DIR / f"{job_id}_qwen_raw.png"
+            qwen_debug_path = artifact_directory / f"{job_id}_qwen_raw.png"
             raw_diffused.save(qwen_debug_path, format="PNG")
         except Exception:
+            if studio_artifact_directory is not None:
+                raise
             fallback_dir = Path("C:/Users/rajan/.gemini/antigravity-cli/brain/1caaa53f-a55d-422e-a69c-a23239010d04")
             qwen_debug_path = fallback_dir / f"{job_id}_qwen_raw.png"
             raw_diffused.save(qwen_debug_path, format="PNG")
@@ -9731,6 +9780,7 @@ class QwenEditPipeline:
                 raw_diffused, qwen_debug_path, studio_output_size,
                 self._parse_bg_color(background_color), transparent=studio_transparent,
                 school_id=True,
+                save_foreground=studio_artifact_directory is not None,
             )
             if progress_callback:
                 progress_callback(100, "Studio portrait complete")

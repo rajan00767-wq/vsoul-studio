@@ -141,12 +141,15 @@ def finish_qwen_portrait(
     *,
     transparent: bool = False,
     school_id: bool = False,
+    save_foreground: bool = False,
 ) -> Path:
     """Write the native normalized diagnostic and the alpha-aware deliverable."""
     plate = separate_qwen_background(decoded)
     normalized_path = raw_path.with_name(f"{raw_path.stem.removesuffix('_qwen_raw')}_background_normalized_raw.png")
     normalize_qwen_background(plate, background).save(normalized_path)
     foreground = qwen_foreground(plate)
+    if save_foreground:
+        foreground.save(raw_path.with_name("normalized_foreground.png"))
     crop_box = None
     if school_id:
         import json
@@ -169,17 +172,30 @@ def finish_qwen_portrait(
     )
 
 
-def run_studio_uniform(person, reference, *, job_id, background, collar_type, size, progress_callback):
+def run_studio_uniform(person, reference, *, job_id, background, collar_type, size, progress_callback, qualification_id: str | None = None):
     """Use the controlled pilot's one-pass Qwen uniform generation."""
     from pipelines.phase2_planner import build_qwen_uniform_prompt, extract_uniform_garment_only
     from pipelines.qwen_studio_admission import require_studio_uniform_admission
+
+    if qualification_id is None:
+        generation_options = {}
+    else:
+        from pipelines.qwen_uniform_qualification import claim_qualification
+
+        if qualification_id != job_id:
+            raise ValueError("Qualification must match the job ID")
+        qualification = claim_qualification(qualification_id)
+        person = qualification.source
+        with Image.open(qualification.reference) as approved_reference:
+            reference = approved_reference.convert("RGB")
+        generation_options = qualification.generation_options()
 
     garment, info = extract_uniform_garment_only(np.asarray(reference.convert("RGB")))
     if info.get("ref_class") != "GARMENT_ONLY" and not info.get("extracted"):
         raise RuntimeError("UNIFORM_REFERENCE_REVIEW_REQUIRED: garment extraction failed")
     garment_reference = Image.fromarray(garment)
-    require_studio_uniform_admission()
-
+    if qualification_id is None:
+        require_studio_uniform_admission()
     from pipelines.qwen_edit_pipeline import QwenEditPipeline
     transparent = str(background).strip().lower() == "transparent"
     generation_background = "255,255,255" if transparent else background
@@ -196,4 +212,5 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
         reject_identity_failure=True,
         studio_output_size=size,
         studio_transparent=transparent,
+        **generation_options,
     )

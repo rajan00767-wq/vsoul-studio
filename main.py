@@ -152,6 +152,25 @@ async def _execute_queued_job(job_id: str, job: dict):
     try:
         if LIVE_ONLY and (job_type != "uniform_swap" or metadata.get("engine") != "fashn_live_review"):
             raise ValueError("This server only executes live FASHN review jobs")
+        if not LIVE_ONLY and job_type == "qwen_uniform_internal_qualification":
+            from pipelines.qwen_uniform_qualification import run_qualification
+
+            if (_js.get_job(job_id) or {}).get("status") == "cancelled":
+                return
+            def qualification_progress(percent, message):
+                if (_js.get_job(job_id) or {}).get("status") == "cancelled":
+                    raise JobCancelledError("Internal qualification cancelled")
+                _js.update_job(job_id, status="processing", stage="qualification",
+                               progress=min(99, percent), message=message)
+
+            await asyncio.to_thread(run_qualification, job_id, qualification_progress)
+            if (_js.get_job(job_id) or {}).get("status") != "cancelled":
+                _js.update_job(
+                    job_id, status="qualification_review", stage="qualification_review",
+                    progress=100, message="Internal qualification artifacts are ready for local review",
+                    output_path="", result_url="",
+                )
+            return
         if not LIVE_ONLY and job_type not in ("qwen_enhance", "uniform_swap"):
             raise RuntimeError(RELEASE_BLOCK_REASON)
         await require_model_workflow_release()
@@ -740,7 +759,7 @@ async def _queue_worker_loop():
             if not job:
                 continue
 
-            if job.get("status") in ("done", "failed", "cancelled"):
+            if job.get("status") in ("done", "failed", "cancelled", "qualification_review"):
                 _js.remove_from_queue(job_id)
                 continue
 
