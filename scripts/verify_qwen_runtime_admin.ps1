@@ -1,0 +1,83 @@
+param(
+    [string]$Operator = (Get-CimInstance Win32_ComputerSystem).UserName,
+    [ValidateRange(1024,65535)][int]$Port = 8093,
+    [ValidateRange(1,15)][int]$RedisDatabase = 12
+)
+$ErrorActionPreference = 'Stop'
+$p = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if (!$p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this script from Administrator PowerShell.' }
+if (!$Operator) { throw 'Specify the signed-in desktop account using -Operator DOMAIN\User.' }
+$root = Split-Path $PSScriptRoot -Parent
+$venvConfig = Join-Path $root '.venv\pyvenv.cfg'
+$homeLine = Get-Content -LiteralPath $venvConfig | Where-Object { $_ -match '^home\s*=' } | Select-Object -First 1
+if (!$homeLine) { throw 'The workspace Python home is missing.' }
+$base = Join-Path (($homeLine -split '=',2)[1].Trim()) 'python.exe'
+if (!(Test-Path -LiteralPath $base -PathType Leaf)) { throw 'Workspace Python is unavailable.' }
+if (@(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne 'True').Count) { throw 'A firewall profile is disabled.' }
+$edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Microsoft Edge is unavailable.' }
+$tag = 'VSoulQualification-' + [guid]::NewGuid().ToString('N')
+$run = Join-Path $root "scratch\runtime_verification\$tag"
+$hostDir = Join-Path $run 'Scripts'
+$browserDir = Join-Path $run 'Edge'
+$evidence = Join-Path $run 'evidence'
+$lib = Join-Path $run 'Lib'
+New-Item -ItemType Directory -Path $hostDir,$browserDir,$evidence,$lib | Out-Null
+$worker = Join-Path $hostDir 'vsoul-qualification-python.exe'
+$browser = Join-Path $browserDir 'msedge.exe'
+Copy-Item -LiteralPath $base -Destination $worker
+Copy-Item -LiteralPath (Join-Path $root '.venv\pyvenv.cfg') -Destination (Join-Path $run 'pyvenv.cfg')
+New-Item -ItemType Junction -Path (Join-Path $lib 'site-packages') -Target (Join-Path $root '.venv\Lib\site-packages') | Out-Null
+& robocopy.exe (Split-Path $edge -Parent) $browserDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
+if ($LASTEXITCODE -ge 8) { throw "Edge staging failed ($LASTEXITCODE)." }
+if ((Get-FileHash -LiteralPath $edge).Hash -ne (Get-FileHash -LiteralPath $browser).Hash) { throw 'Edge copy hash mismatch.' }
+$config = Join-Path $run 'request.json'
+[ordered]@{root=$root; base=(Split-Path $base -Parent); worker=$worker; browser=$browser
+    evidence=$evidence; port=$Port; redis_database=$RedisDatabase; operator=$Operator} |
+    ConvertTo-Json | Set-Content -LiteralPath $config -Encoding UTF8
+$rules = @()
+$registered = $false
+try {
+    foreach ($program in @($worker,$browser)) {
+        $name = "$tag-$([IO.Path]::GetFileNameWithoutExtension($program))"
+        $rules += $name
+        New-NetFirewallRule -Name $name -DisplayName $name -Direction Outbound -Action Block -Profile Any -Program $program -RemoteAddress @(
+            '0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+        ) | Out-Null
+        $active = Get-NetFirewallRule -Name $name -PolicyStore ActiveStore
+        if ($active.Action -ne 'Block' -or $active.Enabled -ne 'True' -or
+            ($active | Get-NetFirewallApplicationFilter).Program -ne $program) { throw "Rule inactive for $program." }
+    }
+    $rules | ForEach-Object {
+        $r = Get-NetFirewallRule -Name $_ -PolicyStore ActiveStore
+        [ordered]@{name=$_;program=($r | Get-NetFirewallApplicationFilter).Program
+            remote_addresses=@(($r | Get-NetFirewallAddressFilter).RemoteAddress)}
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'firewall_rules.json') -Encoding UTF8
+    $launch = Join-Path $PSScriptRoot 'verify_qwen_runtime_operator.ps1'
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -Config "{1}"' -f $launch,$config)
+    $taskPrincipal = New-ScheduledTaskPrincipal -UserId $Operator -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $tag -Action $action -Principal $taskPrincipal | Out-Null
+    $registered = $true
+    Start-ScheduledTask -TaskName $tag
+    $end = [DateTime]::UtcNow.AddMinutes(10)
+    $exitFile = Join-Path $evidence 'operator_exit.txt'
+    while (!(Test-Path -LiteralPath $exitFile) -and [DateTime]::UtcNow -lt $end) { Start-Sleep -Seconds 2 }
+    if (!(Test-Path -LiteralPath $exitFile)) { throw "Operator verification timed out. Inspect $evidence." }
+    if ((Get-Content -LiteralPath $exitFile -Raw).Trim() -ne '0') { throw "Operator verification failed. Inspect $evidence." }
+    Write-Host "Evidence: $evidence"
+} finally {
+    try {
+        if ($registered) {
+            Stop-ScheduledTask -TaskName $tag -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName $tag -Confirm:$false -ErrorAction SilentlyContinue
+        }
+        Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -in @($worker,$browser) } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } finally {
+        foreach ($name in $rules) { Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue }
+        $remaining = @($rules | Where-Object { Get-NetFirewallRule -Name $_ -PolicyStore ActiveStore -ErrorAction SilentlyContinue })
+        [ordered]@{ remaining_rules=$remaining; parent_environment_changed=$false; audit_policy_changed=$false } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'cleanup.json') -Encoding UTF8
+        if ($remaining.Count) { throw "Temporary rules remain active: $($remaining -join ', ')" }
+    }
+}
