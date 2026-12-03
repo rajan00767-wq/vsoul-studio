@@ -381,6 +381,10 @@ def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
         "and body proportions. Preserve the original hairstyle and any accessories already present "
         "in image 1. Do not introduce new features."
     )
+    # Applies to every collar type. Q02 reproduced the reference vest's school
+    # badge because this lived only on the generic branch below, which the
+    # MANDARIN branch returns before reaching.
+    remove_badges = " Remove badges from the replacement garment."
     if (collar_type or "").upper() == "MANDARIN":
         return (
             "In the photograph of the student in image 1, replace only the student's clothing "
@@ -392,17 +396,15 @@ def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
             "spread collar, tie, or additional garment accessories. "
             "Replace the original photograph's collar completely with the reference collar. "
             + preserve_portrait
-            # Q02 copied the reference vest's school badge onto the student.
-            # The badge instruction lived only on the generic branch below,
-            # and this branch returns before reaching it.
-            + " Remove badges from the replacement garment."
+            + remove_badges
         )
     return (
         "In the photograph of the student in image 1, replace only the student's clothing "
         "with the exact garment shown in image 2, preserving its exact "
         "collar type, neckline, waistcoat, fabric pattern, placket, and buttons. "
         + preserve_portrait
-        + " Keep the student on a clean solid background. Remove badges from the replacement garment."
+        + " Keep the student on a clean solid background."
+        + remove_badges
     )
 
 
