@@ -17,6 +17,7 @@ def is_phase2_planner_enabled() -> bool:
 
 
 _YUNET_PATH = Path("outputs/production_acceptance/v13_3_23/provisioned/face_detection_yunet_2023mar.onnx")
+_SFACE_PATH = Path("outputs/production_acceptance/v13_3_23/provisioned/face_recognition_sface_2021dec.onnx")
 _MP_TASK_PATH = Path("outputs/production_acceptance/v13_3_23/provisioned/face_landmarker.task")
 _MP_LANDMARKER = None
 _MP_INIT_COUNT = 0
@@ -237,15 +238,14 @@ class _AdmittedFaceApp:
     """Commercially admitted YuNet + SFace drop-in for .get(bgr) face detection."""
 
     def get(self, bgr: np.ndarray) -> list[_AdmittedFace]:
-        sface_path = Path("outputs/production_acceptance/v13_3_23/provisioned/face_recognition_sface_2021dec.onnx")
-        if not (_YUNET_PATH.exists() and sface_path.exists()) or bgr is None or bgr.size == 0:
+        if not (_YUNET_PATH.exists() and _SFACE_PATH.exists()) or bgr is None or bgr.size == 0:
             return []
         h, w = bgr.shape[:2]
         det = cv2.FaceDetectorYN.create(str(_YUNET_PATH), "", (w, h), 0.6, 0.3, 5000)
         _, faces = det.detect(bgr)
         if faces is None or len(faces) == 0:
             return []
-        rec = cv2.FaceRecognizerSF.create(str(sface_path), "")
+        rec = cv2.FaceRecognizerSF.create(str(_SFACE_PATH), "")
         out: list[_AdmittedFace] = []
         for f in faces:
             x, y, bw, bh = float(f[0]), float(f[1]), float(f[2]), float(f[3])
@@ -429,16 +429,23 @@ def classify_uniform_reference(uniform_rgb: np.ndarray) -> dict[str, Any]:
 
 def extract_uniform_garment_only(uniform_rgb: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
     """Exclude face/head/hair from PERSON_WEARING_UNIFORM references; pass GARMENT_ONLY through."""
+    if not (_YUNET_PATH.is_file() and _SFACE_PATH.is_file()):
+        raise RuntimeError("UNIFORM_REFERENCE_REVIEW_REQUIRED: face detector unavailable")
     info = classify_uniform_reference(uniform_rgb)
     rc = info["ref_class"]
     if rc == "GARMENT_ONLY":
         return uniform_rgb, {"ref_class": rc, "extracted": False}
     if rc == "PERSON_WEARING_UNIFORM":
-        h, w = uniform_rgb.shape[:2]
+        h = uniform_rgb.shape[0]
         _, y1, _, y2 = info["bbox"]
         fh = max(1.0, y2 - y1)
-        y_start = max(0, min(h - 32, int(y2 + fh * 0.08)))
-        return uniform_rgb[y_start:h, 0:w].copy(), {"ref_class": rc, "extracted": True, "crop_y_start": y_start}
+        y_start = int(np.ceil(y2 + fh * 0.08))
+        if y_start < 0 or h - y_start < 32:
+            raise RuntimeError("UNIFORM_REFERENCE_REVIEW_REQUIRED: insufficient garment below face")
+        garment = uniform_rgb[y_start:].copy()
+        if classify_uniform_reference(garment)["ref_class"] != "GARMENT_ONLY":
+            raise RuntimeError("UNIFORM_REFERENCE_REVIEW_REQUIRED: face remains in garment crop")
+        return garment, {"ref_class": rc, "extracted": True, "crop_y_start": y_start}
     raise RuntimeError(f"UNIFORM_REFERENCE_REVIEW_REQUIRED: {rc}")
 
 

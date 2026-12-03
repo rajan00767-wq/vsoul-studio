@@ -38,7 +38,7 @@ def test_export_preserves_matte_and_dpi(tmp_path, size):
 
 
 def test_finish_uses_one_matte_and_keeps_distinct_native_artifacts(tmp_path, monkeypatch):
-    from pipelines.birefnet_service import background_removal
+    from pipelines.birefnet_service import admitted_background_removal
 
     rgb = np.full((80, 60, 3), (230, 230, 230), dtype=np.uint8)
     rgb[10:75, 5:55] = (25, 40, 63)
@@ -46,13 +46,14 @@ def test_finish_uses_one_matte_and_keeps_distinct_native_artifacts(tmp_path, mon
     alpha[10:75, 5:55] = 255
     calls = []
 
-    def matte(payload):
+    def matte(payload, *, use_schp):
+        assert use_schp is False
         calls.append(np.asarray(Image.open(io.BytesIO(payload))).copy())
         output = io.BytesIO()
         Image.fromarray(np.dstack([rgb, alpha])).save(output, format="PNG")
         return output.getvalue()
 
-    monkeypatch.setattr(background_removal, "remove_background", matte)
+    monkeypatch.setattr(admitted_background_removal, "remove_background", matte)
     decoded = Image.fromarray(rgb)
     raw = tmp_path / "job_qwen_raw.png"
     decoded.save(raw)

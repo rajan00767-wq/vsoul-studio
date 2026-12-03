@@ -350,10 +350,11 @@ class UniformMatteTests(unittest.TestCase):
             cutout_bytes = buffer.getvalue()
         remover = SimpleNamespace(remove_background=Mock(return_value=cutout_bytes))
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.birefnet_service": SimpleNamespace(background_removal=remover)}):
+        with patch.dict(sys.modules, {"pipelines.birefnet_service": SimpleNamespace(admitted_background_removal=remover)}):
             result = np.asarray(self.raw_background_helper()(
                 owner, Image.fromarray(pixels), (4, 126, 246),
             ))
+        self.assertIs(remover.remove_background.call_args.kwargs["use_schp"], False)
         self.assertTrue(np.array_equal(result[0, 0], (4, 126, 246)))
         self.assertTrue(np.array_equal(result[12, 12], (20, 20, 20)))
         self.assertLess(int(result[7, 12, 0]), 20)
@@ -373,10 +374,11 @@ class UniformMatteTests(unittest.TestCase):
             cutout_bytes = buffer.getvalue()
         remover = SimpleNamespace(remove_background=Mock(return_value=cutout_bytes))
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.birefnet_service": SimpleNamespace(background_removal=remover)}):
+        with patch.dict(sys.modules, {"pipelines.birefnet_service": SimpleNamespace(admitted_background_removal=remover)}):
             result = np.asarray(self.raw_background_helper()(
                 owner, Image.fromarray(pixels), (4, 126, 246),
             ))
+        self.assertIs(remover.remove_background.call_args.kwargs["use_schp"], False)
         self.assertLess(int(result[7, 12, 0]), 90)
         self.assertGreater(int(result[7, 12, 2]), 200)
         self.assertTrue(np.array_equal(result[12, 12], (20, 20, 20)))
