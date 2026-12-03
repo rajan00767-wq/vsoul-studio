@@ -1,7 +1,8 @@
 param(
     [string]$Operator = (Get-CimInstance Win32_ComputerSystem).UserName,
     [ValidateRange(1024,65535)][int]$Port = 8093,
-    [ValidateRange(1,15)][int]$RedisDatabase = 12
+    [ValidateRange(1,15)][int]$RedisDatabase = 12,
+    [string]$GpuLocalUseReview
 )
 $ErrorActionPreference = 'Stop'
 $p = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -15,7 +16,11 @@ $base = Join-Path (($homeLine -split '=',2)[1].Trim()) 'python.exe'
 if (!(Test-Path -LiteralPath $base -PathType Leaf)) { throw 'Workspace Python is unavailable.' }
 if (@(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne 'True').Count) { throw 'A firewall profile is disabled.' }
 $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
-if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Microsoft Edge is unavailable.' }
+if ($GpuLocalUseReview) {
+    $GpuLocalUseReview = (Resolve-Path -LiteralPath $GpuLocalUseReview).Path
+} elseif (!(Test-Path -LiteralPath $edge -PathType Leaf)) {
+    throw 'Microsoft Edge is unavailable.'
+}
 $tag = 'VSoulQualification-' + [guid]::NewGuid().ToString('N')
 $run = Join-Path $root "scratch\runtime_verification\$tag"
 $hostDir = Join-Path $run 'Scripts'
@@ -28,17 +33,22 @@ $browser = Join-Path $browserDir 'msedge.exe'
 Copy-Item -LiteralPath $base -Destination $worker
 Copy-Item -LiteralPath (Join-Path $root '.venv\pyvenv.cfg') -Destination (Join-Path $run 'pyvenv.cfg')
 New-Item -ItemType Junction -Path (Join-Path $lib 'site-packages') -Target (Join-Path $root '.venv\Lib\site-packages') | Out-Null
-& robocopy.exe (Split-Path $edge -Parent) $browserDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
-if ($LASTEXITCODE -ge 8) { throw "Edge staging failed ($LASTEXITCODE)." }
-if ((Get-FileHash -LiteralPath $edge).Hash -ne (Get-FileHash -LiteralPath $browser).Hash) { throw 'Edge copy hash mismatch.' }
+$programs = @($worker)
+if (!$GpuLocalUseReview) {
+    & robocopy.exe (Split-Path $edge -Parent) $browserDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
+    if ($LASTEXITCODE -ge 8) { throw "Edge staging failed ($LASTEXITCODE)." }
+    if ((Get-FileHash -LiteralPath $edge).Hash -ne (Get-FileHash -LiteralPath $browser).Hash) { throw 'Edge copy hash mismatch.' }
+    $programs += $browser
+}
 $config = Join-Path $run 'request.json'
 [ordered]@{root=$root; base=(Split-Path $base -Parent); worker=$worker; browser=$browser
-    evidence=$evidence; port=$Port; redis_database=$RedisDatabase; operator=$Operator} |
+    evidence=$evidence; port=$Port; redis_database=$RedisDatabase; operator=$Operator; gpu_local_use_review=$GpuLocalUseReview} |
     ConvertTo-Json | Set-Content -LiteralPath $config -Encoding UTF8
 $rules = @()
 $registered = $false
+$ruleStart = Get-Date
 try {
-    foreach ($program in @($worker,$browser)) {
+    foreach ($program in $programs) {
         $name = "$tag-$([IO.Path]::GetFileNameWithoutExtension($program))"
         $rules += $name
         New-NetFirewallRule -Name $name -DisplayName $name -Direction Outbound -Action Block -Profile Any -Program $program -RemoteAddress @(
@@ -67,11 +77,23 @@ try {
     Write-Host "Evidence: $evidence"
 } finally {
     try {
+        if ($GpuLocalUseReview) {
+            try {
+                $scopedEvents = @(Get-WinEvent -FilterHashtable @{LogName='Security';Id=5157;StartTime=$ruleStart} -ErrorAction Stop |
+                    Where-Object { $_.Message -match [regex]::Escape($tag) } |
+                    Select-Object TimeCreated,Id,RecordId,Message)
+                [ordered]@{status='queried';events=$scopedEvents} |
+                    ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'wfp_block_events.json') -Encoding UTF8
+            } catch {
+                [ordered]@{status='unavailable_or_no_matching_events';detail=$_.Exception.Message} |
+                    ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'wfp_block_events.json') -Encoding UTF8
+            }
+        }
         if ($registered) {
             Stop-ScheduledTask -TaskName $tag -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -TaskName $tag -Confirm:$false -ErrorAction SilentlyContinue
         }
-        Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -in @($worker,$browser) } |
+        Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -in $programs } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     } finally {
         foreach ($name in $rules) { Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue }

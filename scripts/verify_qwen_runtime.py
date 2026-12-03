@@ -97,6 +97,11 @@ def run(config_path):
         [sys.executable, __file__, "--denial"], check=True, capture_output=True, text=True, timeout=15,
     )
     write(evidence, "python_egress.json", {"parent": denial, "actual_child": json.loads(subprocess_denial.stdout)})
+    if config.get("gpu_local_use_review"):
+        from scripts.qwen_gpu_load_preflight import preflight
+
+        preflight(Path(config["gpu_local_use_review"]), evidence)
+        return
     db = redis.Redis(host="127.0.0.1", port=6379, db=config["redis_database"], socket_timeout=2)
     if not db.ping() or db.dbsize():
         raise RuntimeError("Start local Redis and select an empty nonzero database")

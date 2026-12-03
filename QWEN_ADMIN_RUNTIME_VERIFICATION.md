@@ -40,3 +40,17 @@ Six focused qualification and operator-delivery tests passed. The inference and 
 - [Official PyPI tokenizers 0.22.2 release](https://pypi.org/project/tokenizers/0.22.2/)
 - [Official PyTorch CUDA 12.8 wheel index](https://download.pytorch.org/whl/cu128/torch/)
 - [Official TorchVision CUDA 12.8 wheel index](https://download.pytorch.org/whl/cu128/torchvision/)
+
+## GPU load-only mode
+
+The application-start verification above is complete. The same administrator harness supports a separate GPU load-only run. It applies a fresh scoped outbound rule to its dedicated Python executable and verifies external denial in the parent and child. The limited-token executor uses the application-generated Windows encoder loader. It stops before encoder forward execution, waits for that subprocess to exit, then uses the application's regular tokenizer, processor, GGUF, VAE, scheduler and Lightning loaders. Diffusion is intercepted independently. The existing CPU VAE placement and Windows encoder GPU/CPU split are retained.
+
+The intended input `scratch/uniform_qualification/gpu_local_use_review.json` must be supplied by the authorized local-use reviewer. It must have scope `qwen_gpu_local_load_only`, a named reviewer, explicit operator authorization, a `runtime_rights` record bound by relative path and SHA-256, and the existing admission `Artifact` fields per exact model/config path. Each artifact needs its digest, local commercial-use license evidence and notice digest. This authorizes a load test, with public release and photographic qualification governed separately. No approval record was created by the verification scripts. Once the reviewed input exists, use Administrator PowerShell:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "C:\AI\vsoul-studio\scripts\verify_qwen_runtime_admin.ps1" -GpuLocalUseReview "C:\AI\vsoul-studio\scratch\uniform_qualification\gpu_local_use_review.json"
+```
+
+The run records CUDA initialization, elapsed stage times, RSS and peak-memory samples, OS process module maps, observed weight opens, restricted and network attempts, and artifact hashes. The administrator wrapper reads scoped Windows Filtering Platform events when present without changing audit policy. The loader refuses a successful receipt if any of the seven verified weights has no observed open event. Blank test inputs reach loader setup only. A successful load-only report supplies evidence for the local-runtime review. A separate single-use grant remains necessary for a photograph.
+
+The generated preload script compiled in a subprocess-intercepted test with its forward section absent. The missing review failed before model loading. Six focused regression tests passed. Live GPU verification awaits the reviewed local-use record and the administrator run.
