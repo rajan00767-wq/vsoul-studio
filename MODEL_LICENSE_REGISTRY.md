@@ -101,3 +101,8 @@ SCHP startup warm-up, checkpoint loading, and inference were removed. Direct par
 - **Commercial Rights**: Permitted (Apache 2.0, zero cost, offline CPU execution, Windows/Linux compatible)
 - **SHA-256 Hash**: `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` (`3,758,596` bytes, `outputs/production_acceptance/v13_3_23/provisioned/face_landmarker.task`)
 - **Status**: `APPROVED_PRODUCTION_OFFLINE` (`mediapipe 1.2.3`, Apache 2.0, offline CPU)
+
+
+## Internal Qwen uniform qualification
+
+The public runtime and redistribution decisions remain held. The internal path now requires separate, run-specific local execution admission and operator authorization. The local inventory records tokenizer/configuration hashes, package versions, notices and native PE import links. The tokenizers 0.22.2 source release publishes Apache-2.0, while the installed wheel's exact native provenance and transitive notices remain open. The CUDA 12.8 execution terms and binary-specific redistribution terms are reviewed separately. [Qualification report](QWEN_INTERNAL_QUALIFICATION_REPORT.md) · [Tokenizers upstream notice](https://github.com/huggingface/tokenizers/blob/v0.22.2/LICENSE) · [CUDA 12.8 license](https://docs.nvidia.com/cuda/archive/12.8.0/eula/index.html)
