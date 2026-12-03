@@ -135,3 +135,10 @@ def test_clear_sides_do_not_raise_review(fake_face):
     result = plan_school_id_crop(image, SIZE)
     assert result["status"] == "framed"
     assert result["subject_meets_canvas_edge_below_nose"] is False
+
+
+def test_framing_module_is_bound_by_the_admitted_application_bundle():
+    """A change to final crop geometry must invalidate the runtime admission."""
+    from pipelines.qwen_uniform_qualification import _APP_FILES
+
+    assert "pipelines/school_id_framing.py" in _APP_FILES

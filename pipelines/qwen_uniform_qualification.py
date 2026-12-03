@@ -21,6 +21,11 @@ _APP_FILES = {
     "main.py", "job_store.py", "index.html", "api/routes.py",
     "pipelines/qwen_edit_pipeline.py", "pipelines/qwen_studio_background.py",
     "pipelines/qwen_uniform_qualification.py", "pipelines/uniform_encoder_inputs.py",
+    # Decides the final crop geometry of every delivered photograph, so a
+    # change to it must invalidate the admitted bundle like any other
+    # application file. It was missing while adaptive wide-hair framing
+    # changed that geometry.
+    "pipelines/school_id_framing.py",
 }
 
 
