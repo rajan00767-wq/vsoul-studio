@@ -804,6 +804,20 @@ async def api_qwen_enhance(
         "_ts": time.time(),
     }
 
+    from pipelines import adaptive_lighting
+
+    if str(mode or "").strip().lower() == "offline" and adaptive_lighting.enabled():
+        # Use the shared worker for private Quick reviews. The ordinary offline
+        # route remains synchronous to its existing background task.
+        _js.create_job(job_id, job_data)
+        position = _js.push_to_queue_priority(job_id, "normal")
+        return {
+            "job_id": job_id, "status": "queued", "mode": "offline",
+            "queue_position": position, "message": job_data["message"],
+            "poll_url": f"/api/job/{job_id}", "original_filename": orig_filename,
+            "download_name": f"{orig_stem}.png",
+        }
+
     _js.create_job(job_id, job_data)
     queue_pos = _js.push_to_queue_priority(job_id, priority if priority in ("high", "normal", "bulk") else "normal")
 
