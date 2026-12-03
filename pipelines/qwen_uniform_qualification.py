@@ -16,6 +16,7 @@ from scripts.commercial_model_admission import Artifact, admit, checked_file
 _ROOT = Path(__file__).resolve().parents[1]
 _PRIVATE = _ROOT / "scratch" / "uniform_qualification"
 _EVIDENCE_KEYS = {"offline_cold_start", "missing_artifact", "native_runtime_inventory"}
+_EIGHT_STEP_ADAPTER = "models/loras/Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors"
 _APP_FILES = {
     "main.py", "job_store.py", "index.html", "api/routes.py",
     "pipelines/qwen_edit_pipeline.py", "pipelines/qwen_studio_background.py",
@@ -31,6 +32,7 @@ class Qualification:
     collar_type: str = "MANDARIN"
     seed: int | None = None
     fit_diffusion_source: bool = False
+    steps: int = 4
 
     def generation_options(self):
         return {
@@ -63,6 +65,9 @@ def _read_permit(job_id: str) -> Qualification:
     fit_diffusion_source = grant.get("fit_diffusion_source", False)
     if type(fit_diffusion_source) is not bool:
         raise ValueError("Diffusion source fitting must be authorized as a boolean")
+    steps = grant.get("steps", 4)
+    if type(steps) is not int or steps not in (4, 8):
+        raise ValueError("Qualification requires a four- or eight-step Lightning schedule")
     runtime_file = checked_file(
         _ROOT, "scratch/uniform_qualification/runtime_admission.json", grant["runtime_sha256"],
     )
@@ -92,6 +97,8 @@ def _read_permit(job_id: str) -> Qualification:
             raise ValueError(f"Qualification manifest does not bind reviewed weight {name}")
     model_root = _ROOT / "models" / "qwen_image_edit"
     required = {"config/qwen_image_edit_2511_transformer.json", *prior}
+    if steps == 8:
+        required.add(_EIGHT_STEP_ADAPTER)
     required.update(
         f"outputs/production_acceptance/v13_3_23/provisioned/{name}" for name in (
             "face_detection_yunet_2023mar.onnx", "face_recognition_sface_2021dec.onnx", "face_landmarker.task",
@@ -121,6 +128,7 @@ def _read_permit(job_id: str) -> Qualification:
         collar_type,
         seed,
         fit_diffusion_source,
+        steps,
     )
 
 

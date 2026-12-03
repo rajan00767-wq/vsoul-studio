@@ -179,6 +179,7 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
 
     if qualification_id is None:
         generation_options = {}
+        steps = 4
     else:
         from pipelines.qwen_uniform_qualification import claim_qualification
 
@@ -186,6 +187,7 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
             raise ValueError("Qualification must match the job ID")
         qualification = claim_qualification(qualification_id)
         collar_type = qualification.collar_type
+        steps = qualification.steps
         person = qualification.source
         with Image.open(qualification.reference) as approved_reference:
             reference = approved_reference.convert("RGB")
@@ -207,7 +209,7 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
         background_color=generation_background,
         reference_images=[garment_reference],
         preserve_source_clothing=False,
-        steps=4,
+        steps=steps,
         progress_callback=progress_callback,
         normalize_decoded_background=False,
         reject_identity_failure=True,
