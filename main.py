@@ -181,17 +181,40 @@ async def _execute_queued_job(job_id: str, job: dict):
             if job_type == "orchestrator":
                 workflow = "bulk" if metadata.get("batch") else "auto"
             if workflow and adaptive_lighting.enabled():
-                lighting_preview = True
                 if (_js.get_job(job_id) or {}).get("status") == "cancelled":
                     return
-                decision, reason = await asyncio.to_thread(
+                decision, reason, corrected = await asyncio.to_thread(
                     adaptive_lighting.private_preview, job["input_path"], job_id, workflow,
                 )
-                if (_js.get_job(job_id) or {}).get("status") != "cancelled":
+                if (_js.get_job(job_id) or {}).get("status") == "cancelled":
+                    return
+                # A terminal decision stops at operator review and never reaches
+                # generation. A cleared decision is recorded and falls through,
+                # so one eligible job still runs exactly one primary inference.
+                if decision in adaptive_lighting.TERMINAL_DECISIONS:
+                    lighting_preview = True
                     _js.update_job(job_id, status="qualification_review", stage="qualification_review",
                                    progress=100, message=f"{decision}: {reason}",
                                    output_path="", result_url="")
-                return
+                    return
+                _js.update_job(job_id, stage="lighting_cleared", progress=5,
+                               message=f"{decision}: {reason}",
+                               lighting_decision=decision, lighting_reason=reason)
+                if corrected:
+                    job = {**job, "input_path": corrected}
+        if job_type == "offline_enhance":
+            # Offline Enhance is CPU-only over already-cleared artifacts and
+            # never touches Qwen. The direct BackgroundTasks route runs the
+            # identical function, so both paths produce the same deliverable.
+            from api.routes import _run_offline_enhance
+            from pipelines.offline_enhance import backdrop_rgb
+
+            await asyncio.to_thread(
+                _run_offline_enhance, job_id, Path(job["input_path"]),
+                backdrop_rgb(str(metadata.get("background_color") or "white")),
+                int(metadata.get("upscale_factor") or 1),
+            )
+            return
         if not LIVE_ONLY and job_type not in ("qwen_enhance", "uniform_swap"):
             raise RuntimeError(RELEASE_BLOCK_REASON)
         await require_model_workflow_release()

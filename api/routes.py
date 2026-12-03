@@ -741,12 +741,34 @@ async def _run_sdxl_img2img(job_id, input_path, prompt, negative_prompt, strengt
 
 # ─── Qwen Studio Enhancer & Uniform Swap ──────────────────────────────────────
 
-from pipelines.qwen_edit_pipeline import QwenEditPipeline
-_qwen_pipe = QwenEditPipeline()
+
+def _run_offline_enhance(job_id: str, source: Path, background: tuple[int, int, int], scale: int) -> None:
+    from pipelines.offline_enhance import render_offline_portrait
+
+    destination = OUTPUTS_DIR / f"{job_id}.png"
+    if (_js.get_job(job_id) or {}).get("status") == "cancelled":
+        return
+    try:
+        _js.update_job(job_id, status="processing", stage="portrait_processing",
+                       progress=10, message="Enhancing locally with optical restoration")
+        render_offline_portrait(source, destination, background, scale)
+        if (_js.get_job(job_id) or {}).get("status") == "cancelled":
+            destination.unlink(missing_ok=True)
+            return
+        _js.update_job(job_id, status="done", stage="done", progress=100,
+                       message="Offline optical enhancement complete", output_path=str(destination),
+                       result_url=f"/outputs/{destination.name}", completed_at=str(time.time()))
+    except Exception as exc:
+        logger.exception("Offline Enhance failed for job %s", job_id)
+        destination.unlink(missing_ok=True)
+        if (_js.get_job(job_id) or {}).get("status") != "cancelled":
+            _js.update_job(job_id, status="failed", stage="failed", progress=0,
+                           message="Offline enhancement failed", error_message=str(exc))
 
 
 @router.post("/qwen/enhance")
 async def api_qwen_enhance(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     prompt: Optional[str] = Form(None),
     negative_prompt: Optional[str] = Form(None),
@@ -754,7 +776,7 @@ async def api_qwen_enhance(
     upscale_factor: int = Form(1),
     width: int = Form(600),
     height: int = Form(800),
-    mode: str = Form("qwen"),
+    mode: Optional[str] = Form(None),
     prompt_mode: str = Form("dynamic"),
     steps: int = Form(20),
     priority: str = Form("normal"),
@@ -764,17 +786,37 @@ async def api_qwen_enhance(
     Qwen Studio Portrait Enhancer with FIFO / Priority Queue:
     - Enqueues job and executes strictly 1-by-1 sequentially.
     """
-    job_id = f"qwen_enh_{uuid.uuid4().hex[:8]}"
-    content = await file.read()
+    selected_mode = (mode or "qwen").strip().lower()
+    if selected_mode not in {"qwen", "offline"}:
+        raise HTTPException(400, "Enhance mode must be either offline or qwen.")
+    offline = selected_mode == "offline"
+
+    content = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(content) > _MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File exceeds 20MB limit")
 
-    upload_path = UPLOADS_DIR / f"{job_id}_{file.filename}"
-    with open(upload_path, "wb") as f:
-        f.write(content)
+    if offline:
+        from PIL import Image, UnidentifiedImageError
+        from pipelines.offline_enhance import backdrop_rgb
 
-    orig_filename = file.filename or "photo.png"
+        try:
+            background = backdrop_rgb(background_color)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if upscale_factor not in {1, 2, 4}:
+            raise HTTPException(400, "Upscale factor must be 1, 2, or 4.")
+        try:
+            with Image.open(io.BytesIO(content)) as image:
+                image.verify()
+        except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+            raise HTTPException(400, "Upload a valid image for offline enhancement.") from exc
+
+    prefix = "offline_enh" if offline else "qwen_enh"
+    job_id = f"{prefix}_{uuid.uuid4().hex}"
+    orig_filename = Path((file.filename or "photo.png").replace("\\", "/")).name or "photo.png"
     orig_stem = Path(orig_filename).stem
+    upload_path = UPLOADS_DIR / f"{job_id}_{orig_filename}"
+    upload_path.write_bytes(content)
 
     job_data = {
         "job_id": job_id,
@@ -786,14 +828,14 @@ async def api_qwen_enhance(
         "output_path": None,
         "original_filename": orig_filename,
         "metadata": {
-            "type": "qwen_enhance",
+            "type": "offline_enhance" if offline else "qwen_enhance",
             "prompt": prompt,
             "negative_prompt": negative_prompt,
             "background_color": background_color,
             "upscale_factor": upscale_factor,
             "width": width,
             "height": height,
-            "mode": mode,
+            "mode": selected_mode,
             "prompt_mode": (
                 "static_test" if str(prompt_mode).strip().lower() == "static_test"
                 else "dynamic"
@@ -815,6 +857,20 @@ async def api_qwen_enhance(
             "job_id": job_id, "status": "queued", "mode": "offline",
             "queue_position": position, "message": job_data["message"],
             "poll_url": f"/api/job/{job_id}", "original_filename": orig_filename,
+            "download_name": f"{orig_stem}.png",
+        }
+
+    if offline:
+        job_data.update(status="processing", stage="portrait_processing", message="Starting offline optical enhancement")
+        _js.create_job(job_id, job_data)
+        background_tasks.add_task(_run_offline_enhance, job_id, upload_path, background, upscale_factor)
+        return {
+            "job_id": job_id,
+            "status": "processing",
+            "mode": "offline",
+            "message": job_data["message"],
+            "poll_url": f"/api/job/{job_id}",
+            "original_filename": orig_filename,
             "download_name": f"{orig_stem}.png",
         }
 
