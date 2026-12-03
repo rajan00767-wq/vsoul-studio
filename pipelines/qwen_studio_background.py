@@ -192,6 +192,29 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
         with Image.open(qualification.reference) as approved_reference:
             reference = approved_reference.convert("RGB")
         generation_options = qualification.generation_options()
+        if qualification.adaptive_lighting:
+            import json
+            from pipelines import adaptive_lighting
+
+            if not adaptive_lighting.enabled():
+                raise RuntimeError("Private adaptive lighting is disabled")
+            with Image.open(person) as source:
+                lighting = adaptive_lighting.enhance(
+                    np.asarray(source.convert("RGB")), workflow="uniform",
+                    exposure_evidence=qualification.lighting_evidence,
+                )
+            (qualification.directory / "lighting_assessment.json").write_text(json.dumps({
+                "decision": lighting.decision, "reason": lighting.reason, "applied": lighting.applied,
+                "measurements": lighting.measurements,
+            }, indent=2), encoding="utf-8")
+            if lighting.applied:
+                Image.fromarray(lighting.rgb).save(qualification.directory / "lighting_preview.png")
+            if lighting.review_required or lighting.decision in {
+                "QWEN_REQUIRED", "REVIEW_REQUIRED", "RECAPTURE_REQUIRED",
+            }:
+                raise RuntimeError(f"UNIFORM_LIGHTING_{lighting.decision}: {lighting.reason}")
+            if lighting.applied:
+                person = Image.fromarray(lighting.rgb)
 
     garment, info = extract_uniform_garment_only(np.asarray(reference.convert("RGB")))
     if info.get("ref_class") != "GARMENT_ONLY" and not info.get("extracted"):

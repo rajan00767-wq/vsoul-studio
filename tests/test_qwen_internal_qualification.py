@@ -126,6 +126,17 @@ def test_alternating_uniform_jobs_keep_portrait_and_garment_roles(monkeypatch, t
     assert requests[-1]["reject_identity_failure"] is True
     assert qwen_edit_pipeline.LORA_FILE_8.as_posix() == qualification._EIGHT_STEP_ADAPTER
 
+    from pipelines import adaptive_lighting
+
+    permit = qualification.Qualification(source, reference, tmp_path, "POINTED", 365006046, True, 4, True)
+    monkeypatch.setenv("VSOUL_ADAPTIVE_LIGHTING_ENABLED", "1")
+    monkeypatch.setattr(adaptive_lighting, "enhance", lambda rgb, **_:
+                        adaptive_lighting.LightingResult("PRESERVE", rgb, "normal"))
+    run_studio_uniform(None, None, job_id="lighting", qualification_id="lighting",
+                       background="4,126,246", collar_type=None, size=(600, 800), progress_callback=None)
+    assert [request["steps"] for request in requests] == [4, 4, 4, 8, 4]
+    assert requests[-1]["studio_fit_diffusion_source"] is True
+
 
 @pytest.mark.parametrize("collar", ["POINTED", "MANDARIN"])
 @pytest.mark.parametrize("fit", [False, True])
