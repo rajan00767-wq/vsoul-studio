@@ -377,15 +377,14 @@ def build_qwen_reconstruction_instruction(comp_class: str) -> str:
 def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
     """Build reference-specific Uniform Swap prompt preserving exact collar geometry and facial details."""
     preserve_portrait = (
-        "Use image 1 as the sole reference for the person's facial features, proportions, expression, "
-        "complexion, natural skin texture, hairline, hairstyle and personal accessories. "
-        "Keep these unchanged and preserve only features and accessories already visible in image 1. "
-        "Do not add accessories or hair elements, or beautify, smooth or reconstruct the face. "
-        "Use image 2 solely for clothing."
+        "Preserve image 1's exact facial features, expression, complexion, natural skin texture, hairline, "
+        "and body proportions. Preserve the original hairstyle and any accessories already present "
+        "in image 1. Do not introduce new features."
     )
     if (collar_type or "").upper() == "MANDARIN":
         return (
-            "Replace only the student's clothing with the exact garment shown in the reference image. "
+            "In the photograph of the student in image 1, replace only the student's clothing "
+            "with the exact garment shown in image 2. "
             "Reproduce the short upright Mandarin band collar, closed front neckline, original collar height, "
             "central button placket, fine light-blue checked shirt fabric, and exact navy waistcoat geometry. "
             "Preserve the reference collar construction and button placement. "
@@ -395,10 +394,11 @@ def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
             + preserve_portrait
         )
     return (
-        "Replace only the student's clothing with the exact garment shown in image 2, preserving its exact "
+        "In the photograph of the student in image 1, replace only the student's clothing "
+        "with the exact garment shown in image 2, preserving its exact "
         "collar type, neckline, waistcoat, fabric pattern, placket, and buttons. "
-        "Omit badges from the replacement garment. "
         + preserve_portrait
+        + " Keep the student on a clean solid background. Remove badges from the replacement garment."
     )
 
 

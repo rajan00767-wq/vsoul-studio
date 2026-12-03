@@ -79,9 +79,52 @@ def test_alternating_uniform_jobs_keep_portrait_and_garment_roles(monkeypatch, t
     assert "Mandarin" not in requests[1]["prompt"]
     for request in requests:
         prompt = request["prompt"].lower()
-        assert "use image 2 solely for clothing" in prompt
-        assert "already visible in image 1" in prompt
+        assert "photograph of the student in image 1" in prompt
+        assert "exact garment shown in image 2" in prompt
+        assert "accessories already present in image 1" in prompt
         assert not any(feature in prompt for feature in ("bindi", "earrings", "braids", "ribbons", "ponytails"))
+
+
+@pytest.mark.parametrize("collar", ["POINTED", "MANDARIN"])
+def test_uniform_encoder_receives_person_wearing_reference_objective(monkeypatch, tmp_path, collar):
+    import json
+
+    from pipelines import phase2_planner, qwen_edit_pipeline as qwen
+
+    class CapturedEncoderInput(Exception):
+        pass
+
+    def capture(images, prompts, **options):
+        assert [image.getpixel((0, 0)) for image in images] == [(0, 0, 255), (255, 0, 0)]
+        assert len(prompts) == 1 and options["text_only_prompts"] == [False]
+        assert options["capture_processor"] and not options["allow_encoder_retry"]
+        actual = prompts[0]
+        assert actual.startswith("BACKGROUND: Generate selected flat solid light blue #047EF6")
+        assert "In the photograph of the student in image 1, replace only the student's clothing" in actual
+        assert "with the exact garment shown in image 2" in actual
+        assert "image 1's exact facial features, expression" in actual
+        assert "accessories already present in image 1. Do not introduce new features." in actual
+        assert not any(word in actual.lower() for word in ("standalone", "bindi", "earrings", "braids"))
+        if collar == "MANDARIN":
+            assert "short upright Mandarin band collar, closed front neckline" in actual
+        else:
+            assert "collar type, neckline, waistcoat, fabric pattern, placket, and buttons" in actual
+        consumed = json.loads((options["diagnostic_dir"] / "consumed_prompt.json").read_bytes())
+        assert consumed == {"prompts": prompts, "true_cfg_scale": 1.0}
+        raise CapturedEncoderInput
+
+    monkeypatch.setattr(qwen.torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(qwen, "_encode_prompt_isolated", capture)
+    pipeline = object.__new__(qwen.QwenEditPipeline)
+    with pytest.raises(CapturedEncoderInput):
+        pipeline.qwen_edit_enhancer(
+            image_input=Image.new("RGB", (60, 80), "blue"),
+            reference_images=[Image.new("RGB", (48, 64), "red")],
+            prompt=phase2_planner.build_qwen_uniform_prompt(collar),
+            job_id="contract", background_color="4,126,246", seed=365006046, steps=4,
+            studio_output_size=(600, 800), studio_encoder_limits=QUALIFICATION_ENCODER_LIMITS,
+            studio_artifact_directory=tmp_path,
+        )
 
 
 def test_rendered_encoder_worker_compiles_without_launching(monkeypatch, tmp_path):
