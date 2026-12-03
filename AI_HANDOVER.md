@@ -23,3 +23,8 @@
 - **Experimental / Deferred**: Severe directional sunlight removal, generative yaw/pitch/gaze correction, and missing-region reconstruction.
 - **Unresolved Blocker**: Faint horizontal white collar band on white-shirt-on-white-background Uniform Swap (`phase2c31_78990_navy_tie_qwen_enhanced.png`); operator review remains mandatory.
 - **Release Decision**: `CONTROLLED_PILOT_READY` (explicit operator approval & approved-only ZIP delivery enforced; production GPU benchmarking for `< 60s/photo` / `750 photos/hr` remains a separate deployment gate).
+
+## Frozen Halo & Background Separation Configuration (`2026-12-03`)
+- **Active Path**: `VSOUL_PHASE2_PLANNER_ENABLED=1` bypasses legacy strict border correction (`c9b9a90`) and routes directly to BiRefNet `_normalize_qwen_raw_background()` with jawline-tightened `face_mask` (`df7b0f4`), eliminating `#6DBEE7` halos, rectangular patches, and braid-to-neck gap residue.
+- **Verified Mandarin Collar**: `build_qwen_uniform_prompt("MANDARIN")` (`b542da3`) + `UniformSwapConfig.collar_type` (`f4f9c60`) produced `SFace=0.830`, `white_patch=0.00%`, `0` `#6DBEE7` pixels in `halo_diag_19590`.
+- **Remaining Acceptance Items**: Natural facial texture (excessive smoothing) and insufficient headroom remain open for the next refinement cycle.
