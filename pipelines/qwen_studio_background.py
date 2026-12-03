@@ -185,6 +185,7 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
         if qualification_id != job_id:
             raise ValueError("Qualification must match the job ID")
         qualification = claim_qualification(qualification_id)
+        collar_type = qualification.collar_type
         person = qualification.source
         with Image.open(qualification.reference) as approved_reference:
             reference = approved_reference.convert("RGB")

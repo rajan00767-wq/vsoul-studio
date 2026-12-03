@@ -376,6 +376,13 @@ def build_qwen_reconstruction_instruction(comp_class: str) -> str:
 
 def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
     """Build reference-specific Uniform Swap prompt preserving exact collar geometry and facial details."""
+    preserve_portrait = (
+        "Use image 1 as the sole reference for the person's facial features, proportions, expression, "
+        "complexion, natural skin texture, hairline, hairstyle and personal accessories. "
+        "Keep these unchanged and preserve only features and accessories already visible in image 1. "
+        "Do not add accessories or hair elements, or beautify, smooth or reconstruct the face. "
+        "Use image 2 solely for clothing."
+    )
     if (collar_type or "").upper() == "MANDARIN":
         return (
             "Replace only the student's clothing with the exact garment shown in the reference image. "
@@ -385,14 +392,13 @@ def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
             "Do not create a conventional folded shirt collar, pointed collar tips, open V-shaped shirt neckline, "
             "spread collar, tie, or additional garment accessories. "
             "Replace the original photograph's collar completely with the reference collar. "
-            "Preserve the student's existing facial features, expression, complexion, natural skin texture, "
-            "bindi, earrings, hairline and braids. Do not beautify or regenerate the face."
+            + preserve_portrait
         )
     return (
         "Replace only the student's clothing with the exact garment shown in image 2, preserving its exact "
         "collar type, neckline, waistcoat, fabric pattern, placket, and buttons. "
-        "Preserve image 1 exact facial features, expression, complexion, natural skin texture, bindi, "
-        "earrings, hairline, and braids on a clean solid background. Remove badges and personal neck jewelry."
+        "Omit badges from the replacement garment. "
+        + preserve_portrait
     )
 
 

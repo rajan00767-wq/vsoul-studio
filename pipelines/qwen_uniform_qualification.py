@@ -28,12 +28,15 @@ class Qualification:
     source: Path
     reference: Path
     directory: Path
+    collar_type: str = "MANDARIN"
+    seed: int | None = None
 
     def generation_options(self):
         return {
             "studio_encoder_limits": QUALIFICATION_ENCODER_LIMITS,
             "studio_artifact_directory": self.directory,
             "generation_profile": self.directory / "stages.jsonl",
+            "seed": self.seed,
         }
 
 
@@ -49,6 +52,12 @@ def _read_permit(job_id: str) -> Qualification:
             or grant.get("job_id") != job_id
             or not time.time() < grant.get("expires_at", 0)):
         raise ValueError("No valid run-specific operator authorization")
+    collar_type = grant.get("collar_type")
+    if collar_type not in ("POINTED", "MANDARIN"):
+        raise ValueError("A supported reference collar must be authorized")
+    seed = grant.get("seed")
+    if seed is not None and (type(seed) is not int or not 0 <= seed < 2**63):
+        raise ValueError("The qualification seed must be a nonnegative 63-bit integer")
     runtime_file = checked_file(
         _ROOT, "scratch/uniform_qualification/runtime_admission.json", grant["runtime_sha256"],
     )
@@ -104,6 +113,8 @@ def _read_permit(job_id: str) -> Qualification:
         checked_file(directory, "source.png", grant["source_sha256"]),
         checked_file(directory, "reference.png", grant["reference_sha256"]),
         directory,
+        collar_type,
+        seed,
     )
 
 
@@ -130,7 +141,7 @@ def run_qualification(job_id, progress_callback=None):
     started = time.perf_counter()
     path = run_studio_uniform(
         None, None, job_id=job_id, background="4,126,246",
-        collar_type="MANDARIN", size=(600, 800),
+        collar_type=None, size=(600, 800),
         progress_callback=progress_callback, qualification_id=job_id,
     )
     (path.parent / "qualification_summary.json").write_text(
