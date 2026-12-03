@@ -37,6 +37,17 @@ os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(tempfile.gettempdir(), "ul
 # isolated prompt-encoder worker already sets this; the server that actually
 # runs diffusion did not. It must be set before torch is first imported.
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+# Every model this server loads is an admitted local artifact, and the private
+# qualification runtime is verified under OS egress denial. The loaders were
+# relying on per-call local_files_only to stay offline, so one unpinned call
+# was enough to reach the Hub. Deny it at the loader level for the whole
+# process, before transformers/diffusers read their constants. These are set
+# unconditionally, not with setdefault: an inherited HF_HUB_OFFLINE=0 would
+# otherwise silently re-enable remote fetches.
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+os.environ["HF_DATASETS_OFFLINE"] = "1"
+os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 LIVE_ONLY = os.getenv("VSOUL_LIVE_ONLY") == "1"
 
 if not LIVE_ONLY:
