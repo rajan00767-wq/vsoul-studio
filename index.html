@@ -1792,17 +1792,10 @@
             const diagPath = job.diagnostic_path || '';
             const diagUrl = diagPath ? (diagPath.startsWith('http') ? diagPath : `/${diagPath.replace(/^\/+/, '')}?t=${Date.now()}`) : '';
             if (diagUrl) {
-              const dlName = (job.original_filename || job.metadata?.download_name || (uniformState.personFile && uniformState.personFile.name) || 'portrait.png');
-              const dlBtn = document.getElementById('uniform-dl-btn');
-              if (dlBtn) {
-                dlBtn.href = diagUrl;
-                dlBtn.download = dlName;
-              }
-              const dlDisp = document.getElementById('uniform-dl-name-display');
-              if (dlDisp) dlDisp.textContent = dlName;
               const afterImg = document.getElementById('uniform-img-after');
               afterImg.onload = () => {
                 setUniformAfterState('complete');
+                document.getElementById('uniform-download-row').style.display = 'none';
                 const stage = document.getElementById('uniform-after-stage');
                 stage.classList.remove('is-revealing');
                 requestAnimationFrame(() => stage.classList.add('is-revealing'));

@@ -472,7 +472,7 @@ async def download_result(job_id: str):
     if not output_path.exists():
         raise HTTPException(404, "Output file not found")
 
-    original_name = job.get("metadata", {}).get("original_filename", "")
+    original_name = job.get("original_filename") or job.get("metadata", {}).get("original_filename", "")
     stem = Path(original_name).stem if original_name else job_id[:8]
     return FileResponse(path=str(output_path), media_type="image/png",
                         filename=f"{stem}.png")

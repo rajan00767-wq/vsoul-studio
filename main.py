@@ -163,7 +163,7 @@ async def _execute_queued_job(job_id: str, job: dict):
             if _v13_3_44_finishing.is_v13_3_44_finishing_enabled()
             else None
         )
-        if _cached_fix is not None:
+        if _cached_fix is not None and job_type != "uniform_swap":
             _res44 = _v13_3_44_finishing.run_shared_v13_3_44_finishing(
                 fg_path=_cached_fix["fg_path"],
                 alpha_path=_cached_fix["alpha_path"],
@@ -382,9 +382,12 @@ async def _execute_queued_job(job_id: str, job: dict):
                     _last_update=str(time.time()),
                 )
 
+            from pipelines import phase2_planner as _p2
+
+            studio_uniform = _p2.is_phase2_planner_enabled() or metadata.get("engine") == "qwen-image-edit"
+
             def _run_uniform_job():
-                from pipelines import phase2_planner as _p2
-                if _p2.is_phase2_planner_enabled() or metadata.get("engine") == "qwen-image-edit":
+                if studio_uniform:
                     from PIL import Image
                     from pipelines.qwen_studio_background import run_studio_uniform
 
@@ -410,6 +413,12 @@ async def _execute_queued_job(job_id: str, job: dict):
             delivery_res = await loop.run_in_executor(None, _run_uniform_job)
             if not delivery_res:
                 raise RuntimeError("Qwen Image Edit uniform swap failed")
+
+            if studio_uniform:
+                from api.school_id_review import record_uniform_review_candidate
+
+                record_uniform_review_candidate(_js, job_id, delivery_res, orig_name)
+                return
 
             # Task 7: Correct production delivery gating
             if hasattr(delivery_res, "passed") and not delivery_res.passed:
