@@ -392,6 +392,10 @@ def build_qwen_uniform_prompt(collar_type: str = "UNKNOWN") -> str:
             "spread collar, tie, or additional garment accessories. "
             "Replace the original photograph's collar completely with the reference collar. "
             + preserve_portrait
+            # Q02 copied the reference vest's school badge onto the student.
+            # The badge instruction lived only on the generic branch below,
+            # and this branch returns before reaching it.
+            + " Remove badges from the replacement garment."
         )
     return (
         "In the photograph of the student in image 1, replace only the student's clothing "
