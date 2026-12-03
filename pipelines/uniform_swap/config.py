@@ -299,6 +299,7 @@ class UniformSwapConfig:
             conditioning_resolution=cond_res,
             output_resolution=(w, h),
             background_color=bg_rgb,
+            collar_type=str(metadata.get("collar_type") or "UNKNOWN"),
             conditioning_strategy=strategy,
             latent_identity_lock=latent_lock,
             rgb_identity_restoration=rgb_rest,

@@ -127,6 +127,8 @@ def map_client_background(value: str) -> Tuple[str, str]:
         "128,128,128": ("Off-White / Light Grey", "#808080"),
         "keep": ("Light Blue (School / Visa ID)", "#047EF6"),
     }
+    if key == "transparent":
+        return "Transparent", ""
     if key in table:
         return table[key]
     if "," in raw:
@@ -1353,36 +1355,22 @@ def process_bulk_restoration(
                     res_pil = Image.fromarray(cv2.cvtColor(framed_bgr, cv2.COLOR_BGR2RGB))
                     res_pil.save(res_path, dpi=(300, 300))
             else:
-                # Studio AI Portrait Mode (Qwen Neural Diffusion + InsightFace 106-Point Identity Lock)
-                bg_desc = custom_hex if bg_color_name == "Custom Hex Color" and custom_hex else bg_color_name
-                prompt = build_dynamic_identity_prompt(pil_img, bg_desc)
-                res_path = gusuq_pipeline.edit_image(
-                    image=pil_img,
-                    prompt=prompt,
-                    negative_prompt=STUDIO_NEGATIVE_PROMPT,
-                    background_color=bg_desc,
-                    true_cfg_scale=1.2,
-                    steps=4,
-                    progress_cb=bridge,
+                result = process_single_enhance(
+                    file_path, engine_mode, passport_format, restore_old_photo,
+                    studio_relight, bg_color_name, custom_hex, exposure_gamma,
+                    polish_dress, polish_jewels, upscale_factor, "",
+                    progress=lambda value, desc="": bridge(value, desc),
                 )
-                res_pil = Image.open(str(res_path)).convert("RGB")
-
-                # Apply passport framing if requested
-                if passport_format and passport_format != "Original Dimensions (Enhanced)":
-                    qwen_bgr = cv2.cvtColor(np.array(res_pil), cv2.COLOR_RGB2BGR)
-                    framed_bgr = photo_restorer.frame_passport_photo(
-                        qwen_bgr,
-                        target_format=passport_format,
-                        bg_color_bgr=(255, 255, 255),
-                        headroom_ratio=0.14,
-                        head_height_ratio=0.48,
-                    )
-                    res_pil = Image.fromarray(cv2.cvtColor(framed_bgr, cv2.COLOR_BGR2RGB))
-                    res_pil.save(res_path, dpi=(300, 300))
+                if not result[0]:
+                    raise RuntimeError(result[1])
+                named_path = Path(result[0])
+                processed_images.append(str(named_path))
+                output_filepaths.append((named_path, Path(source_name).with_suffix(".png").name))
+                continue
 
             named_path = _save_matching_input(res_pil, source_name, fallback=source_name)
             processed_images.append(str(named_path))
-            output_filepaths.append(named_path)
+            output_filepaths.append((named_path, named_path.name))
         except Exception as e:
             logger.exception("Failed to process bulk image %s: %s", file_path, e)
 
@@ -1395,8 +1383,8 @@ def process_bulk_restoration(
     zip_path = OUTPUTS_DIR / zip_id
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zip_file:
-        for p in output_filepaths:
-            zip_file.write(p, arcname=p.name)
+        for path, download_name in output_filepaths:
+            zip_file.write(path, arcname=download_name)
 
     elapsed = time.time() - t0
     progress(1.0, desc="Batch complete!")
@@ -1464,23 +1452,18 @@ def process_uniform_swap(
     t0 = time.time()
 
     try:
-        # Uniform Swap is intentionally a two-model route only: Qwen VL plans
-        # the template fit and Qwen Image Edit produces the final portrait.
-        # No matting, parsing, VTON, compositing, or restoration is applied.
-        from pipelines.qwen_edit_pipeline import qwen_service
-        progress(0.08, desc="Analyzing person and template with Qwen VL...")
-        out_path = qwen_service.qwen_vl_image_edit_uniform_swap(
-            person_image,
-            uniform_image,
-            job_id=f"qwen_uniform_{int(time.time())}",
-            background_color="4,126,246",
-            width=560,
-            height=720,
-            steps=20,
+        from pipelines.qwen_studio_background import run_studio_uniform
+
+        out_path = run_studio_uniform(
+            person_image, uniform_image,
+            job_id=f"qwen_uniform_{time.time_ns()}",
+            background="4,126,246",
+            collar_type="MANDARIN" if "mandarin" in uniform_type.lower() else "UNKNOWN",
+            size=(600, 800),
             progress_callback=lambda pct, desc: progress(min(1.0, pct / 100.0), desc=desc),
         )
-        progress(1.0, desc="Completed Qwen Image Edit uniform portrait!")
-        return str(out_path), f"✅ Qwen VL + 20-step Qwen Image Edit complete in {time.time() - t0:.1f}s."
+        progress(1.0, desc="Completed Qwen uniform portrait")
+        return str(out_path), f"✅ Uniform portrait completed in {time.time() - t0:.1f}s."
 
         already_studio_matted = False
         progress(0.08, desc="Measuring the uploaded person for the uniform fit…")
@@ -1644,6 +1627,7 @@ def process_single_enhance(
     progress=None,
     qwen_steps: int = 20,
     prompt_mode: str = "dynamic",
+    output_size: Tuple[int, int] = (600, 800),
 ):
     """Processes one uploaded photo with Indian passport dimensions."""
     progress = _as_progress(progress)
@@ -1709,17 +1693,11 @@ def process_single_enhance(
             named_path = _save_matching_input(res_pil, image_source, fallback=Path(res_path).name)
             return str(named_path), f"✅ Studio portrait completed in {elapsed:.2f}s. Saved as {named_path.name}"
         else:
-            # Studio AI Portrait Mode (Qwen Diffusion + InsightFace 106-Point Identity Lock)
-            # Generate the selected backdrop inside Qwen's single portrait
-            # pass. Post-generation rematting damaged fine hair and shoulders.
+            from pipelines.qwen_edit_pipeline import QwenEditPipeline
+            from pipelines.qwen_studio_background import finish_qwen_portrait
+
             selected_hex = resolve_background_hex(bg_color_name, custom_hex)
-            try:
-                raw_hex = selected_hex.lstrip("#")
-                selected_rgb = (int(raw_hex[0:2], 16), int(raw_hex[2:4], 16), int(raw_hex[4:6], 16))
-                frame_bg_bgr = tuple(reversed(selected_rgb))
-            except (TypeError, ValueError):
-                selected_rgb = (255, 255, 255)
-                frame_bg_bgr = (255, 255, 255)
+            selected_rgb = QwenEditPipeline._parse_bg_color(selected_hex)
             qwen_bg_desc = f"solid {selected_hex.upper()} RGB{selected_rgb}"
 
             if normalized_prompt_mode == "static_test":
@@ -2016,6 +1994,7 @@ def process_single_enhance(
                 # Identity review remains visible as QA metadata but must not
                 # silently substitute the uploaded source photograph.
                 return_raw_candidate=True,
+                normalize_decoded_background=False,
                 progress_cb=bridge,
             )
             qwen_pil = Image.open(str(res_path)).convert("RGB")
@@ -2156,40 +2135,6 @@ def process_single_enhance(
                         "similarity=%.3f geometry_rmse=%.4f",
                         float(similarity), float(geometry_rmse),
                     )
-                repairable = (
-                    not qwen_accepted
-                    and isinstance(similarity, (int, float))
-                    and isinstance(geometry_rmse, (int, float))
-                    and .45 <= float(similarity) < .75
-                    and float(geometry_rmse) <= float(geometry_limit)
-                )
-                if repairable:
-                    # Use the weakest correction that crosses the identity
-                    # threshold. A fixed 58% blend visibly over-processed an
-                    # otherwise clean Qwen portrait even when its raw score
-                    # missed acceptance by only a few thousandths.
-                    for repair_strength in (.12, .20, .32, .44, .58, .68, .72):
-                        repaired_portrait = qwen_service._lock_uniform_identity(
-                            image.convert("RGB"), qwen_pil,
-                            strength=repair_strength,
-                        )
-                        repaired_review = check_uniform_identity(
-                            image.convert("RGB"), repaired_portrait,
-                            minimum_similarity=.75,
-                            maximum_geometry_rmse=.035,
-                        )
-                        logger.info(
-                            "[QWEN_ENHANCE_IDENTITY_REPAIR] raw=%s strength=%.2f "
-                            "repaired=%s accepted=%s",
-                            similarity, repair_strength,
-                            repaired_review.get("similarity"),
-                            repaired_review.get("accepted"),
-                        )
-                        if repaired_review.get("accepted"):
-                            qwen_pil = repaired_portrait
-                            qwen_identity_review = repaired_review
-                            qwen_accepted = True
-                            break
             if not qwen_accepted:
                 score = (
                     qwen_identity_review.get("similarity")
@@ -2217,54 +2162,13 @@ def process_single_enhance(
                 "no post-generation face/hair/skin tone pass"
             )
             progress(0.93, desc="Finalizing the Qwen studio portrait...")
-            background_verified = qwen_service._has_selected_solid_background(
-                qwen_pil, selected_rgb
+            named_path = finish_qwen_portrait(
+                qwen_pil, Path(res_path),
+                tuple(dimension * upscale_factor for dimension in output_size),
+                selected_rgb, transparent=bg_color_name == "Transparent",
             )
-            if not background_verified and qwen_service._has_flat_border_background(qwen_pil):
-                # Qwen already produced a clean, featureless backdrop.  A
-                # second colour key creates grey halos around fine hair when
-                # the generated blue is a few RGB values away from the chosen
-                # hex. Keep the model's seamless backdrop instead of rematting
-                # an otherwise valid portrait.
-                logger.info(
-                    "[QWEN_ENHANCE_BACKGROUND] Keeping Qwen's clean generated "
-                    "backdrop to protect fine hair (selected=%s)", selected_hex,
-                )
-            elif not background_verified:
-                # Diffusion often produces a clean but approximate white/gray
-                # backdrop even when an exact hex is requested. Replace only
-                # the smooth border-connected backdrop; Qwen's face, hair,
-                # glasses and clothing pixels remain untouched.
-                qwen_pil = qwen_service._replace_flat_border_background_strict(
-                    qwen_pil, selected_hex
-                )
-                background_verified = qwen_service._has_selected_solid_background(
-                    qwen_pil, selected_rgb
-                )
-            logger.info(
-                "[QWEN_ENHANCE_BACKGROUND] Exporting Qwen portrait with %s RGB%s (verified=%s, identity_accepted=%s); exact correction is backdrop-only",
-                selected_hex, selected_rgb, background_verified, qwen_accepted,
-            )
-
-            # Keep the real subject unchanged apart from local highlight
-            # compression, the selected backdrop, and passport framing.
-            if passport_format and passport_format != "Original Dimensions (Enhanced)":
-                qwen_bgr = cv2.cvtColor(np.array(qwen_pil), cv2.COLOR_RGB2BGR)
-                framed_bgr = photo_restorer.frame_passport_photo(
-                    qwen_bgr,
-                    target_format=passport_format,
-                    bg_color_bgr=frame_bg_bgr,
-                    # Keep a natural head-to-upper-chest composition.  The
-                    # pixel dimensions are Indian passport size; forcing an
-                    # 80% head crop on every phone source was visibly harsh.
-                    headroom_ratio=0.26,
-                    head_height_ratio=0.56,
-                )
-                qwen_pil = Image.fromarray(cv2.cvtColor(framed_bgr, cv2.COLOR_BGR2RGB))
-
             elapsed = time.time() - t0
             progress(1.0, desc="Completed!")
-            named_path = _save_matching_input(qwen_pil, image_source, fallback=Path(res_path).name)
             completion_message = (
                 f"✅ Qwen studio portrait completed in {elapsed:.2f}s. Saved as {named_path.name}"
                 if qwen_accepted

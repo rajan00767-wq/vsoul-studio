@@ -100,6 +100,7 @@ def canonical_composite_and_export(
     stem: str,
     target_size: tuple[int, int] = (384, 480),
     dpi: tuple[int, int] = (240, 240),
+    variants: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Canonical single-pass premultiplied resampling and quantized-alpha export."""
     if fg_rgb.shape[:2] != alpha_raw.shape[:2]:
@@ -125,6 +126,8 @@ def canonical_composite_and_export(
     output_dir.mkdir(parents=True, exist_ok=True)
     exported: dict[str, str] = {}
     for bg_name, bg_col in bg_colors.items():
+        if variants is not None and bg_name not in variants:
+            continue
         bg = np.full((target_size[1], target_size[0], 3), bg_col, dtype=np.float32)
         comp = np.clip(
             np.round(a_q[..., None] * straight_rgb.astype(np.float32) + (1.0 - a_q[..., None]) * bg),
@@ -135,9 +138,10 @@ def canonical_composite_and_export(
         Image.fromarray(comp).save(out_p, dpi=dpi)
         exported[bg_name] = str(out_p)
 
-    trans_p = output_dir / f"{stem}_transparent.png"
-    Image.fromarray(np.dstack([straight_rgb, a_u8])).save(trans_p, dpi=dpi)
-    exported["transparent"] = str(trans_p)
+    if variants is None or "transparent" in variants:
+        trans_p = output_dir / f"{stem}_transparent.png"
+        Image.fromarray(np.dstack([straight_rgb, a_u8])).save(trans_p, dpi=dpi)
+        exported["transparent"] = str(trans_p)
     return {"crop_box": adj_box, "exported": exported}
 
 

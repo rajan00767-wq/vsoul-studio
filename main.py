@@ -227,8 +227,6 @@ async def _execute_queued_job(job_id: str, job: dict):
                 process_single_enhance,
             )
 
-            # Physical output dimensions are fixed in the enhancement route;
-            # the user-selected studio backdrop remains available.
             background_color = metadata.get("background_color", "white")
             bg_name, custom_hex = map_client_background(str(background_color))
 
@@ -252,6 +250,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                     _cb,
                     int(metadata.get("steps", 20)),
                     prompt_mode=str(metadata.get("prompt_mode") or "dynamic"),
+                    output_size=(int(metadata.get("width") or 600), int(metadata.get("height") or 800)),
                 ),
             )
             named_path, msg, _candidate_path = (*result, None)[:3]
@@ -385,41 +384,21 @@ async def _execute_queued_job(job_id: str, job: dict):
 
             def _run_uniform_job():
                 from pipelines import phase2_planner as _p2
-                if _p2.is_phase2_planner_enabled():
-                    import numpy as np
+                if _p2.is_phase2_planner_enabled() or metadata.get("engine") == "qwen-image-edit":
                     from PIL import Image
-                    from pipelines.qwen_edit_pipeline import QwenEditPipeline
-                    uni_rgb = np.array(Image.open(uniform_path).convert("RGB"))
-                    ext_uni, uni_info = _p2.extract_uniform_garment_only(uni_rgb)
-                    garment_pil = Image.fromarray(ext_uni) if uni_info.get("extracted") else Image.open(uniform_path).convert("RGB")
-                    bg_raw = (
-                        config.get("background_color")
-                        if isinstance(config, dict)
-                        else getattr(config, "background_color", None)
-                    )
-                    if isinstance(bg_raw, (tuple, list)) and len(bg_raw) == 3:
-                        bg_col = f"{int(bg_raw[0])},{int(bg_raw[1])},{int(bg_raw[2])}"
-                    else:
-                        bg_col = str(bg_raw or "white")
-                    collar_type = str(
-                        (
-                            config.get("collar_type")
-                            if isinstance(config, dict)
-                            else getattr(config, "collar_type", None)
-                        ) or "UNKNOWN"
-                    )
-                    prompt = _p2.build_qwen_uniform_prompt(collar_type)
-                    out_p = QwenEditPipeline().qwen_edit_enhancer(
-                        image_input=person_path,
-                        prompt=prompt,
-                        job_id=f"qwen_uniform_{job_id}",
-                        background_color=bg_col,
-                        reference_images=[garment_pil],
-                        preserve_source_clothing=False,
-                        steps=4,
-                        progress_callback=_cb,
-                    )
-                    return out_p
+                    from pipelines.qwen_studio_background import run_studio_uniform
+
+                    generation_background = ",".join(str(value) for value in config.background_color)
+                    if str(bg_color).strip().lower() == "transparent":
+                        generation_background = "transparent"
+                    with Image.open(uniform_path) as reference:
+                        return run_studio_uniform(
+                            person_path, reference, job_id=f"qwen_uniform_{job_id}",
+                            background=generation_background,
+                            collar_type=config.collar_type,
+                            size=(int(metadata.get("width") or 600), int(metadata.get("height") or 800)),
+                            progress_callback=_cb,
+                        )
                 return uniform_swap_orchestrator.run(
                     person_path,
                     uniform_path,
