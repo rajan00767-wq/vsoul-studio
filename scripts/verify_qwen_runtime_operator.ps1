@@ -14,8 +14,15 @@ try {
     $env:VSOUL_PHASE2E_RECONSTRUCTION_ENABLED = '0'
     $env:VSOUL_PHASE2D_GAZE_ENABLED = '0'
     Set-Location -LiteralPath $c.root
-    & $c.worker (Join-Path $c.root 'scripts\verify_qwen_runtime.py') $Config *> (Join-Path $c.evidence 'operator.log')
-    $code = $LASTEXITCODE
+    $scriptPath = Join-Path $c.root 'scripts\verify_qwen_runtime.py'
+    $arguments = '"{0}" "{1}"' -f $scriptPath, $Config
+    # Windows PowerShell can turn native stderr into a terminating error.
+    # Keep stderr as evidence and use the native process exit code.
+    $worker = Start-Process -FilePath $c.worker -ArgumentList $arguments -WorkingDirectory $c.root `
+        -RedirectStandardOutput (Join-Path $c.evidence 'operator.log') `
+        -RedirectStandardError (Join-Path $c.evidence 'operator.stderr.log') `
+        -WindowStyle Hidden -Wait -PassThru
+    $code = $worker.ExitCode
 } catch {
     $_ | Out-File -LiteralPath (Join-Path $c.evidence 'operator.log') -Append
 } finally {
