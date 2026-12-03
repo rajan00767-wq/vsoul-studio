@@ -828,14 +828,15 @@ async def api_qwen_uniform_swap(
     file: UploadFile = File(..., description="Student / Person portrait photo (Required)"),
     uniform_template: UploadFile = File(..., description="School uniform template image (Required)"),
     bg_color: str = Form("4,126,246"),
-    width: int = Form(800),
-    height: int = Form(1024),
+    width: int = Form(600),
+    height: int = Form(800),
     priority: str = Form("normal"),
     generation_mode: str = Form("quality"),
     strategy: Optional[str] = Form(None),
     latent_lock: Optional[str] = Form(None),
     rgb_restoration: Optional[str] = Form(None),
     seed: Optional[int] = Form(None),
+    collar_type: str = Form("UNKNOWN"),
     request: Request = None,
 ):
     """
@@ -874,6 +875,8 @@ async def api_qwen_uniform_swap(
         "original_filename": file.filename or "photo.png",
         "metadata": {
             "type": "uniform_swap",
+            "engine": "qwen-image-edit",
+            "collar_type": collar_type if isinstance(collar_type, str) else "UNKNOWN",
             "uniform_path": str(u_path),
             "bg_color": bg_color,
             "generation_mode": generation_mode,

@@ -234,8 +234,8 @@ def _cleanup_successful_uniform_artifacts(
     """Remove only this successful job's diagnostic raster images.
 
     Failed jobs retain their artifacts for diagnosis.  Successful jobs keep
-    the delivered portrait and JSON audit records, while rough fits, masks,
-    native decodes and reference previews for the same exact job prefix are
+    the delivered portrait, native VAE RGB and JSON audit records, while rough fits, masks,
+    reference previews for the same exact job prefix are
     removed.  The non-recursive, prefix-scoped cleanup cannot touch historical
     portraits from another job.
     """
@@ -262,6 +262,7 @@ def _cleanup_successful_uniform_artifacts(
                 if (
                     artifact.is_file()
                     and artifact.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+                    and artifact.name != f"{safe_job_id}_vae_decoded_rgb.png"
                     and artifact.resolve() != final_resolved
                 ):
                     artifact.unlink()
@@ -8466,91 +8467,14 @@ class QwenEditPipeline:
         background_color: Union[str, Tuple[int, int, int]],
     ) -> Image.Image:
         """Keep Qwen's subject pixels and apply the selected flat backdrop."""
-        from pipelines.birefnet_service import background_removal
+        from pipelines.qwen_studio_background import (
+            normalize_qwen_background,
+            separate_qwen_background,
+        )
 
-        source = image.convert("RGB")
-        with io.BytesIO() as buffer:
-            source.save(buffer, format="PNG")
-            cutout_bytes = background_removal.remove_background(buffer.getvalue())
-        cutout = Image.open(io.BytesIO(cutout_bytes)).convert("RGBA")
-        alpha = np.array(cutout.getchannel("A"))
-        h, w = alpha.shape
-        # Fill enclosed interior holes ONLY inside the detected face interior (preserving hair/braid/ribbon gaps).
-        fg_bin = (alpha >= 128).astype(np.uint8) * 255
-        padded = np.pad(fg_bin, 1, mode="constant", constant_values=0)
-        flood_mask = np.zeros((h + 4, w + 4), dtype=np.uint8)
-        cv2.floodFill(padded, flood_mask, (0, 0), 255)
-        holes = (padded[1:-1, 1:-1] == 0)
-        if np.any(holes):
-            face_mask = np.zeros((h, w), dtype=bool)
-            try:
-                from pipelines import phase2_planner as _p2
-                _yn = _p2._detect_yunet_pose(np.asarray(source))
-                if isinstance(_yn.get("interocular_px"), (int, float)) and _yn["interocular_px"] > 5:
-                    # Conservative central face ellipse (covers nose, eyes, forehead, cheeks, lips; excludes hair/braid gaps)
-                    cx, cy = w // 2, int(h * 0.34)
-                    rx, ry = int(_yn["interocular_px"] * 1.05), int(_yn["interocular_px"] * 1.05)
-                    yy, xx = np.ogrid[:h, :w]
-                    face_mask = ((xx - cx) ** 2 / max(1, rx ** 2) + (yy - cy) ** 2 / max(1, ry ** 2)) <= 1.0
-            except Exception:
-                pass
-            if not np.any(face_mask):
-                yy, xx = np.ogrid[:h, :w]
-                face_mask = ((xx - w * 0.5) ** 2 / max(1.0, (w * 0.16) ** 2) + (yy - h * 0.36) ** 2 / max(1.0, (h * 0.18) ** 2)) <= 1.0
-            alpha[holes & face_mask] = 255
-        lower_start = int(h * 0.82)
-        for r in range(lower_start, h):
-            fg_cols = np.where(alpha[r] > 48)[0]
-            if fg_cols.size > int(w * 0.3):
-                alpha[r, fg_cols.min():fg_cols.max() + 1] = 255
-        target_rgb = self._parse_bg_color(background_color)
-        source_rgb = np.asarray(source, dtype=np.float32)
-        target = np.asarray(target_rgb, dtype=np.float32)
-        edge = max(4, min(20, h // 20, w // 20))
-        old_background = np.median(np.concatenate((
-            source_rgb[:edge, :edge].reshape(-1, 3),
-            source_rgb[:edge, -edge:].reshape(-1, 3),
-        )), axis=0)
-        foreground_alpha = alpha.astype(np.float32) / 255.0
-        old_distance = np.linalg.norm(
-            source_rgb - old_background[None, None, :], axis=2,
+        return normalize_qwen_background(
+            separate_qwen_background(image), self._parse_bg_color(background_color),
         )
-        # Matting occasionally assigns alpha near 1.0 to pale pixels that are
-        # still mostly the old backdrop, leaving a white contour on saturated
-        # delivery colours. Reduce only non-opaque pixels whose RGB remains
-        # close to that sampled backdrop. Dark hair and coloured fabric are far
-        # outside this range; fully opaque white uniform pixels are untouched.
-        backdrop_separation = np.clip((old_distance - 8.0) / 72.0, 0.0, 1.0)
-        # BiRefNet can label a one-pixel pale fringe as fully opaque. Detect
-        # only the outside contour of its subject mask and decontaminate those
-        # pixels too; the eroded core (including white checks in the uniform)
-        # remains byte-for-byte unchanged.
-        subject_mask = (alpha > 4).astype(np.uint8)
-        subject_core = cv2.erode(
-            subject_mask,
-            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
-            iterations=1,
-        ).astype(bool)
-        soft_or_outer_edge = (alpha < 254) | ~subject_core
-        foreground_alpha = np.where(
-            soft_or_outer_edge,
-            foreground_alpha * backdrop_separation,
-            foreground_alpha,
-        )
-        # Fully remove only the outer two-pixel contour when it is still close
-        # to the sampled pale backdrop. This clears opaque white/gray halos but
-        # retains dark hair strands, skin, and coloured garment boundaries.
-        foreground_alpha[(~subject_core) & (old_distance < 120.0)] = 0.0
-        foreground_alpha = foreground_alpha[:, :, None]
-        # The decoded portrait is already composited over Qwen's pale backdrop.
-        # Alpha-compositing that RGB again carries white into every soft hair and
-        # shoulder edge. Remove the old backdrop contribution first, then add
-        # the selected one; fully opaque subject pixels remain byte-for-byte.
-        composed = source_rgb + (1.0 - foreground_alpha) * (
-            target[None, None, :] - old_background[None, None, :]
-        )
-        composed[alpha <= 4] = target
-        return Image.fromarray(np.rint(composed).clip(0, 255).astype(np.uint8), "RGB")
 
     @staticmethod
     def _clear_detached_flat_background_artifacts(
@@ -9301,6 +9225,8 @@ class QwenEditPipeline:
         source_portrait_image: Optional[Union[Image.Image, np.ndarray, Path, str]] = None,
         experimental_stream_blocks: Optional[int] = None,
         generation_profile: Optional[Path] = None,
+        studio_output_size: Optional[Tuple[int, int]] = None,
+        studio_transparent: bool = False,
     ) -> Path:
         """
         Genuine Qwen-Image-Edit-2511 Decoupled Studio Portrait Enhancer:
@@ -9701,12 +9627,14 @@ class QwenEditPipeline:
             vae, output_latents, height=h, width=w,
         )
         event(generation_profile, "cpu_vae_decode", stamp)
-        # Enhancement may normalize a decoded backdrop. Uniform Swap disables
-        # this: its selected colour is already present in image 1 and protected
-        # by the latent hold, so the raw artifact must remain the literal Qwen
-        # decode rather than a post-generation background replacement.
+        # Capture the decoder's native RGB before resizing or backdrop processing.
+        untouched_path = OUTPUTS_DIR / f"{job_id}_vae_decoded_rgb.png"
+        raw_diffused.convert("RGB").save(untouched_path, format="PNG")
+        # The historical qwen_raw artifact can be background-normalized.
+        # The separate vae_decoded_rgb file always contains the literal decode.
         if (
             normalize_decoded_background
+            and studio_output_size is None
             and background_color
             and str(background_color).lower() not in ("none", "keep", "original")
         ):
@@ -9724,7 +9652,7 @@ class QwenEditPipeline:
             qwen_debug_path = fallback_dir / f"{job_id}_qwen_raw.png"
             raw_diffused.save(qwen_debug_path, format="PNG")
         self.last_qwen_candidate_path = qwen_debug_path
-        logger.info("[QWEN_EDIT_ENHANCER] Saved pre-validation Qwen output with selected background -> %s", qwen_debug_path)
+        logger.info("[QWEN_EDIT_ENHANCER] Saved pre-validation candidate -> %s", qwen_debug_path)
         if return_raw_candidate:
             # Explicit uniform-preview policy: never replace the generated
             # candidate with source pixels or reject it on a quality score.
@@ -9775,6 +9703,17 @@ class QwenEditPipeline:
                 "Uniform generation changed the person's identity and was rejected. "
                 "No completed uniform image was produced; the original photo has not been substituted."
             )
+        if studio_output_size is not None:
+            from pipelines.qwen_studio_background import finish_qwen_portrait
+
+            final_path = finish_qwen_portrait(
+                raw_diffused, qwen_debug_path, studio_output_size,
+                self._parse_bg_color(background_color), transparent=studio_transparent,
+            )
+            if progress_callback:
+                progress_callback(100, "Studio portrait complete")
+            return final_path
+
         # The enhancement UI is a Qwen Image Edit workflow.  Its final must be
         # the model's decoded image, followed only by passport framing in the
         # caller.  A QA fallback here used to replace a raw Qwen result with a
@@ -15157,11 +15096,7 @@ class QwenEditPipeline:
         # diffusion had already succeeded.
         with Image.open(output_path) as _decoded_candidate:
             _decoded_candidate.load()
-            raw_untouched_decoder = _decoded_candidate.convert("RGB")
-            raw_untouched_decoder.save(OUTPUTS_DIR / f"{job_id}_raw_untouched_decoder.png")
-            (OUTPUTS_DIR / "debug_phases").mkdir(parents=True, exist_ok=True)
-            raw_untouched_decoder.save(OUTPUTS_DIR / "debug_phases" / f"{job_id}_00_raw_untouched_decoder.png")
-            generated_candidate = raw_untouched_decoder.resize(
+            generated_candidate = _decoded_candidate.convert("RGB").resize(
                 generation_input.size, Image.LANCZOS,
             )
         allow_uniform_background_postprocess = True

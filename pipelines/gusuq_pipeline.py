@@ -202,6 +202,7 @@ class GUSUQPipeline:
         conditioning_max_dimension: int = 256,
         conditioning_pixel_budget: Optional[int] = None,
         progress_cb: Optional[Callable[[float, str], None]] = None,
+        normalize_decoded_background: bool = True,
     ) -> Path:
         """
         Executes genuine decoupled Qwen-Image-Edit Neural Diffusion with studio quality restoration.
@@ -224,7 +225,7 @@ class GUSUQPipeline:
             minimum_generation_dimension=minimum_generation_dimension,
             keep_generation_resolution=keep_generation_resolution,
             seed=seed,
-            job_id=f"gusuq_edit_{int(time.time())}",
+            job_id=f"gusuq_edit_{time.time_ns()}",
             width=w,
             height=h,
             steps=steps,
@@ -235,6 +236,7 @@ class GUSUQPipeline:
             preserve_reference_aspect=preserve_reference_aspect,
             face_detail_refine=face_detail_refine,
             return_raw_candidate=return_raw_candidate,
+            normalize_decoded_background=normalize_decoded_background,
             conditioning_max_dimension=conditioning_max_dimension,
             conditioning_pixel_budget=conditioning_pixel_budget,
             progress_callback=adapter_progress,

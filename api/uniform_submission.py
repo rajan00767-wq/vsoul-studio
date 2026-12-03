@@ -28,6 +28,7 @@ async def uniform_swap(
     latent_lock: Optional[str] = Form(None),
     rgb_restoration: Optional[str] = Form(None),
     school_id_profile: Optional[str] = Form(None),
+    collar_type: str = Form("UNKNOWN"),
     request: Request = None,
 ):
     if os.getenv("VSOUL_LIVE_ONLY") == "1" and engine != "fashn_live_review":
@@ -70,8 +71,9 @@ async def uniform_swap(
             "bg_color": bg_color,
             "engine": engine,
             "generation_mode": generation_mode,
-            "width": width or 800,
-            "height": height or 1024,
+            "width": width or (600 if engine == "qwen-image-edit" else 800),
+            "height": height or (800 if engine == "qwen-image-edit" else 1024),
+            "collar_type": collar_type if isinstance(collar_type, str) else "UNKNOWN",
             "conditioning_strategy": strategy or "original_baseline",
             "latent_identity_lock": latent_lock or "off",
             "rgb_identity_restoration": rgb_restoration or "adaptive",

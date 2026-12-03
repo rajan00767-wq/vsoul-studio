@@ -821,6 +821,7 @@
               <button class="backdrop-preset" type="button" data-color="#77BF91" aria-label="Green backdrop"><span class="backdrop-swatch" style="background:#77BF91"></span><span>GREEN</span></button>
               <button class="backdrop-preset" type="button" data-color="#047EF6" aria-label="Blue backdrop"><span class="backdrop-swatch" style="background:#047EF6"></span><span>BLUE</span></button>
               <button class="backdrop-preset is-selected" type="button" data-color="#FFFFFF" aria-label="White backdrop" aria-pressed="true"><span class="backdrop-swatch" style="background:#FFFFFF"></span><span>WHITE</span></button>
+              <button class="backdrop-preset" type="button" data-color="transparent" aria-pressed="false">Transparent</button>
             </div>
             <div class="backdrop-custom">
               <label class="backdrop-custom-swatch" for="enhance-bg-color" title="Custom backdrop color"><input id="enhance-bg-color" type="color" value="#FFFFFF" aria-label="Custom passport backdrop color" /></label>
@@ -959,6 +960,7 @@
               <button class="backdrop-preset" type="button" data-color="#FFFFFF" aria-label="White backdrop">
                 <span class="backdrop-swatch" style="background:#FFFFFF"></span><span>WHITE</span>
               </button>
+              <button class="backdrop-preset" type="button" data-color="transparent" aria-pressed="false">Transparent</button>
             </div>
             <div class="backdrop-custom">
               <label class="backdrop-custom-swatch" for="uniform-bg-color" title="Custom backdrop color">
@@ -968,6 +970,13 @@
             </div>
           </div>
         </div>
+
+        <label for="uniform-collar-type" class="control-label">Reference collar
+          <select id="uniform-collar-type">
+            <option value="UNKNOWN">Match uploaded uniform</option>
+            <option value="MANDARIN">Mandarin</option>
+          </select>
+        </label>
 
         <button class="btn-primary" id="uniform-run-btn" disabled onclick="startUniformSwap()">
           👔 Swap School Uniform
@@ -1049,6 +1058,7 @@
               <button class="backdrop-preset" type="button" data-color="#77BF91" aria-label="Green backdrop"><span class="backdrop-swatch" style="background:#77BF91"></span><span>GREEN</span></button>
               <button class="backdrop-preset is-selected" type="button" data-color="#047EF6" aria-label="Blue backdrop" aria-pressed="true"><span class="backdrop-swatch" style="background:#047EF6"></span><span>BLUE</span></button>
               <button class="backdrop-preset" type="button" data-color="#FFFFFF" aria-label="White backdrop"><span class="backdrop-swatch" style="background:#FFFFFF"></span><span>WHITE</span></button>
+              <button class="backdrop-preset" type="button" data-color="transparent" aria-pressed="false">Transparent</button>
             </div>
             <div class="backdrop-custom">
               <label class="backdrop-custom-swatch" for="bulk-bg-color" title="Custom backdrop color"><input id="bulk-bg-color" type="color" value="#047EF6" aria-label="Custom batch backdrop color" /></label>
@@ -1460,7 +1470,7 @@
             enhanceState.resultUrl = outUrl;
             renderEnhanceResult(outUrl, outUrl);
 
-            const downloadName = (job.metadata && job.metadata.download_name) || job.original_filename || enhanceState.origName || 'enhanced.png';
+            const downloadName = pngDownloadName((job.metadata && job.metadata.download_name) || job.original_filename || enhanceState.origName || 'enhanced.png');
             const dlBtn = document.getElementById('enhance-dl-btn');
             dlBtn.download = downloadName;
             document.getElementById('enhance-dl-name-display').textContent = downloadName;
@@ -1578,18 +1588,23 @@
       else copy.textContent = 'Aligning uniform';
     }
 
+    function pngDownloadName(name) {
+      return name.replace(/\.[^.]+$/, '') + '.png';
+    }
+
     function normalizeBackdropHex(value) {
       const hex = String(value || '').trim();
       return /^#[0-9a-f]{6}$/i.test(hex) ? hex.toUpperCase() : null;
     }
 
     function setBackdropColor(group, value) {
-      const hex = normalizeBackdropHex(value);
+      const transparent = String(value).toLowerCase() === 'transparent';
+      const hex = transparent ? 'transparent' : normalizeBackdropHex(value);
       if (!hex) return false;
-      document.getElementById(`${group}-bg-color`).value = hex;
-      document.getElementById(`${group}-bg-hex`).value = hex;
+      if (!transparent) document.getElementById(`${group}-bg-color`).value = hex;
+      document.getElementById(`${group}-bg-hex`).value = transparent ? '' : hex;
       document.querySelectorAll(`.backdrop-presets[data-backdrop-group="${group}"] .backdrop-preset`).forEach((button) => {
-        const selected = button.dataset.color.toUpperCase() === hex;
+        const selected = button.dataset.color.toLowerCase() === hex.toLowerCase();
         button.classList.toggle('is-selected', selected);
         button.setAttribute('aria-pressed', selected ? 'true' : 'false');
       });
@@ -1598,6 +1613,8 @@
 
     function getBackdropRgb(group, fallback = '#047EF6') {
       const hex = document.getElementById(`${group}-bg-hex`).value;
+      const selected = document.querySelector(`.backdrop-presets[data-backdrop-group="${group}"] [data-color="transparent"].is-selected`);
+      if (selected && !hex) return 'transparent';
       const normalized = (normalizeBackdropHex(hex) || fallback).replace('#', '');
       return [0, 2, 4].map(offset => parseInt(normalized.slice(offset, offset + 2), 16)).join(',');
     }
@@ -1669,6 +1686,7 @@
         fd.append('person_file', uniformState.personFile);
         fd.append('uniform_file', uniformState.uniformFile);
         fd.append('engine', 'qwen-image-edit');
+        fd.append('collar_type', document.getElementById('uniform-collar-type').value);
         fd.append('generation_mode', 'quality');
         fd.append('bg_color', getBackdropRgb('uniform'));
 
@@ -1755,7 +1773,7 @@
             afterImg.src = url;
 
             // Preserve student photo filename
-            const dlName = (job.original_filename || job.metadata?.download_name || (uniformState.personFile && uniformState.personFile.name) || 'portrait.png');
+            const dlName = pngDownloadName(job.original_filename || job.metadata?.download_name || (uniformState.personFile && uniformState.personFile.name) || 'portrait.png');
             const dlBtn = document.getElementById('uniform-dl-btn');
             dlBtn.href = url;
             dlBtn.download = dlName;
@@ -2017,7 +2035,7 @@
                 const rawOut = (job && (job.output_path || job.result_url)) || '';
                 const outUrl = (typeof rawOut === 'string' && rawOut.startsWith('http')) ? rawOut : `/${String(rawOut).replace(/^\/+/, '')}?t=${Date.now()}`;
                 item.resultUrl = outUrl;
-                item.downloadName = (job.metadata && job.metadata.download_name) || item.name;
+                item.downloadName = pngDownloadName((job.metadata && job.metadata.download_name) || item.name);
 
                 const thumb = document.getElementById(`thumb_${item.id}`);
                 if (thumb && rawOut) thumb.src = outUrl;
