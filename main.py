@@ -148,6 +148,7 @@ async def _execute_queued_job(job_id: str, job: dict):
             metadata = {}
 
     job_type = metadata.get("type", "orchestrator")
+    lighting_preview = False
 
     try:
         if LIVE_ONLY and (job_type != "uniform_swap" or metadata.get("engine") != "fashn_live_review"):
@@ -171,6 +172,26 @@ async def _execute_queued_job(job_id: str, job: dict):
                     output_path="", result_url="",
                 )
             return
+        if not LIVE_ONLY:
+            from pipelines import adaptive_lighting
+
+            workflow = {"qwen_enhance": "advanced", "offline_enhance": "quick", "uniform_swap": "uniform"}.get(job_type)
+            if job_type == "qwen_enhance" and metadata.get("mode") in ("quick", "offline"):
+                workflow = "quick"
+            if job_type == "orchestrator":
+                workflow = "bulk" if metadata.get("batch") else "auto"
+            if workflow and adaptive_lighting.enabled():
+                lighting_preview = True
+                if (_js.get_job(job_id) or {}).get("status") == "cancelled":
+                    return
+                decision, reason = await asyncio.to_thread(
+                    adaptive_lighting.private_preview, job["input_path"], job_id, workflow,
+                )
+                if (_js.get_job(job_id) or {}).get("status") != "cancelled":
+                    _js.update_job(job_id, status="qualification_review", stage="qualification_review",
+                                   progress=100, message=f"{decision}: {reason}",
+                                   output_path="", result_url="")
+                return
         if not LIVE_ONLY and job_type not in ("qwen_enhance", "uniform_swap"):
             raise RuntimeError(RELEASE_BLOCK_REASON)
         await require_model_workflow_release()
@@ -701,7 +722,7 @@ async def _execute_queued_job(job_id: str, job: dict):
             completed_at=str(time.time()),
         )
     finally:
-        if not LIVE_ONLY and job_type == "qwen_enhance":
+        if not LIVE_ONLY and job_type == "qwen_enhance" and not lighting_preview:
             _release_cuda_between_jobs(job_id)
 
 

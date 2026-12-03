@@ -33,6 +33,8 @@ class Qualification:
     seed: int | None = None
     fit_diffusion_source: bool = False
     steps: int = 4
+    adaptive_lighting: bool = False
+    lighting_evidence: str | None = None
 
     def generation_options(self):
         return {
@@ -68,6 +70,13 @@ def _read_permit(job_id: str) -> Qualification:
     steps = grant.get("steps", 4)
     if type(steps) is not int or steps not in (4, 8):
         raise ValueError("Qualification requires a four- or eight-step Lightning schedule")
+    adaptive_lighting = grant.get("adaptive_lighting", False)
+    lighting_evidence = grant.get("lighting_evidence")
+    if (type(adaptive_lighting) is not bool
+            or (adaptive_lighting and (steps != 4 or not fit_diffusion_source))
+            or lighting_evidence not in (None, "mild", "moderate", "significant", "lost_detail")
+            or (lighting_evidence is not None and not adaptive_lighting)):
+        raise ValueError("Invalid private lighting qualification settings")
     runtime_file = checked_file(
         _ROOT, "scratch/uniform_qualification/runtime_admission.json", grant["runtime_sha256"],
     )
@@ -82,7 +91,14 @@ def _read_permit(job_id: str) -> Qualification:
         if hashlib.file_digest(executable, "sha256").hexdigest() != runtime.get("python_sha256"):
             raise ValueError("The current interpreter differs from the admitted runtime")
     application = runtime["application_sha256"]
-    if not _APP_FILES <= application.keys():
+    required_application = _APP_FILES
+    if adaptive_lighting:
+        required_application = required_application | {
+            "pipelines/adaptive_lighting.py", "pipelines/v13_3_44_finishing.py",
+            "scripts/school_id_shadow.py", "scripts/v13_3_23_face.py",
+            "config/v13_3_23_face_admission.json",
+        }
+    if not required_application <= application.keys():
         raise ValueError("The browser and worker application bundle is incomplete")
     for name, digest in application.items():
         checked_file(_ROOT, name, digest)
@@ -129,6 +145,8 @@ def _read_permit(job_id: str) -> Qualification:
         seed,
         fit_diffusion_source,
         steps,
+        adaptive_lighting,
+        lighting_evidence,
     )
 
 

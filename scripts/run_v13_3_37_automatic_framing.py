@@ -5,6 +5,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 from PIL import Image
+from pipelines.adaptive_lighting import mild_exposure
 
 from run_v13_3_36_cached_diagnostics import panel
 from run_v13_3_37_framing import DEST, digest
@@ -46,16 +47,6 @@ def automatic_candidate(alpha, face, source_size, profile):
         return baseline, {"route": "review_required", "reason": "head_band_support_would_be_cut",
                           "estimated_head_stop": stop}
     return candidate, {"route": "experimental_landmark_fallback", "estimated_head_stop": stop}
-
-
-def mild_exposure(rgb):
-    """Apply a shared per-pixel RGB gain, tapered on highlights."""
-    values = np.asarray(rgb, dtype=np.float32)
-    luminance = cv2.cvtColor(values, cv2.COLOR_RGB2GRAY)
-    gain = 1 + .16 * np.maximum(0, 1 - luminance / 220)
-    maximum = values.max(axis=2)
-    gain = np.minimum(gain, 255 / np.maximum(maximum, 1))
-    return np.rint(values * gain[..., None]).astype(np.uint8)
 
 
 def run():
