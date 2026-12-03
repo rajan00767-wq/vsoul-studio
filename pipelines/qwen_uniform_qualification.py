@@ -30,6 +30,7 @@ class Qualification:
     directory: Path
     collar_type: str = "MANDARIN"
     seed: int | None = None
+    fit_diffusion_source: bool = False
 
     def generation_options(self):
         return {
@@ -37,6 +38,7 @@ class Qualification:
             "studio_artifact_directory": self.directory,
             "generation_profile": self.directory / "stages.jsonl",
             "seed": self.seed,
+            "studio_fit_diffusion_source": self.fit_diffusion_source,
         }
 
 
@@ -58,6 +60,9 @@ def _read_permit(job_id: str) -> Qualification:
     seed = grant.get("seed")
     if seed is not None and (type(seed) is not int or not 0 <= seed < 2**63):
         raise ValueError("The qualification seed must be a nonnegative 63-bit integer")
+    fit_diffusion_source = grant.get("fit_diffusion_source", False)
+    if type(fit_diffusion_source) is not bool:
+        raise ValueError("Diffusion source fitting must be authorized as a boolean")
     runtime_file = checked_file(
         _ROOT, "scratch/uniform_qualification/runtime_admission.json", grant["runtime_sha256"],
     )
@@ -115,6 +120,7 @@ def _read_permit(job_id: str) -> Qualification:
         directory,
         collar_type,
         seed,
+        fit_diffusion_source,
     )
 
 

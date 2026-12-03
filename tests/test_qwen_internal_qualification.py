@@ -34,6 +34,34 @@ def test_qualification_generation_options_pin_seed(tmp_path):
     options = permit.generation_options()
     assert options["seed"] == 365006046
     assert options["studio_encoder_limits"] == QUALIFICATION_ENCODER_LIMITS
+    assert options["studio_fit_diffusion_source"] is False
+
+
+def test_diffusion_fit_survives_vae_grid_alignment(tmp_path):
+    import json
+
+    from diffusers.image_processor import VaeImageProcessor
+    from pipelines.uniform_encoder_inputs import fit_diffusion_portrait, fit_vae_portrait_preprocess
+
+    source = Image.new("RGB", (1076, 1580), "white")
+    pad = (4, 126, 246)
+    portrait, transform = fit_diffusion_portrait(source, (432, 576), pad)
+    assert transform["inverse_affine"][0] == transform["inverse_affine"][4]
+    assert transform["offset_xy"][1] == pytest.approx(0)
+    assert portrait.size == (432, 576)
+    assert portrait.getpixel((0, 288)) == pad
+    assert portrait.getpixel((216, 0)) == (255, 255, 255)
+    assert portrait.getpixel((216, 575)) == (255, 255, 255)
+
+    processor = VaeImageProcessor(vae_scale_factor=16)
+    prepare = fit_vae_portrait_preprocess(processor.preprocess, portrait, source, pad, tmp_path)
+    garment = Image.new("RGB", (432, 576), "red")
+    assert prepare(garment, 576, 448).equal(processor.preprocess(garment, 576, 448))
+    fitted, _ = fit_diffusion_portrait(source, (448, 576), pad)
+    assert prepare(portrait, 576, 448).equal(processor.preprocess(fitted, 576, 448))
+    geometry = json.loads((tmp_path / "vae_portrait_geometry.json").read_bytes())
+    assert geometry["canvas_size"] == [448, 576]
+    assert geometry["uniform_scale"] == transform["uniform_scale"]
 
 
 def test_missing_operator_record_blocks_before_any_generation(monkeypatch, tmp_path):
@@ -86,7 +114,8 @@ def test_alternating_uniform_jobs_keep_portrait_and_garment_roles(monkeypatch, t
 
 
 @pytest.mark.parametrize("collar", ["POINTED", "MANDARIN"])
-def test_uniform_encoder_receives_person_wearing_reference_objective(monkeypatch, tmp_path, collar):
+@pytest.mark.parametrize("fit", [False, True])
+def test_uniform_encoder_receives_person_wearing_reference_objective(monkeypatch, tmp_path, collar, fit):
     import json
 
     from pipelines import phase2_planner, qwen_edit_pipeline as qwen
@@ -96,6 +125,7 @@ def test_uniform_encoder_receives_person_wearing_reference_objective(monkeypatch
 
     def capture(images, prompts, **options):
         assert [image.getpixel((0, 0)) for image in images] == [(0, 0, 255), (255, 0, 0)]
+        assert (options["diagnostic_dir"] / "diffusion_portrait_geometry.json").exists() is fit
         assert len(prompts) == 1 and options["text_only_prompts"] == [False]
         assert options["capture_processor"] and not options["allow_encoder_retry"]
         actual = prompts[0]
@@ -124,6 +154,7 @@ def test_uniform_encoder_receives_person_wearing_reference_objective(monkeypatch
             job_id="contract", background_color="4,126,246", seed=365006046, steps=4,
             studio_output_size=(600, 800), studio_encoder_limits=QUALIFICATION_ENCODER_LIMITS,
             studio_artifact_directory=tmp_path,
+            studio_fit_diffusion_source=fit,
         )
 
 
