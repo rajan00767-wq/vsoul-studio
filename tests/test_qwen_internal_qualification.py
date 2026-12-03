@@ -27,6 +27,15 @@ def test_qualification_ledger_is_single_use(monkeypatch, tmp_path):
         qualification.claim_qualification("test")
 
 
+def test_qualification_generation_options_pin_seed(tmp_path):
+    permit = qualification.Qualification(
+        tmp_path / "source.png", tmp_path / "reference.png", tmp_path, "POINTED", 365006046,
+    )
+    options = permit.generation_options()
+    assert options["seed"] == 365006046
+    assert options["studio_encoder_limits"] == QUALIFICATION_ENCODER_LIMITS
+
+
 def test_missing_operator_record_blocks_before_any_generation(monkeypatch, tmp_path):
     monkeypatch.setattr(qualification, "_PRIVATE", tmp_path)
     job_id = "363f39b9-04a1-450a-a22c-84a94ca6036f"
@@ -34,6 +43,45 @@ def test_missing_operator_record_blocks_before_any_generation(monkeypatch, tmp_p
     with pytest.raises(RuntimeError, match="QUALIFICATION_BLOCKED"):
         qualification.claim_qualification(job_id)
     assert not (tmp_path / job_id / "consumed").exists()
+
+
+def test_alternating_uniform_jobs_keep_portrait_and_garment_roles(monkeypatch, tmp_path):
+    from pipelines import phase2_planner, qwen_edit_pipeline, qwen_studio_admission
+    from pipelines.qwen_studio_background import run_studio_uniform
+
+    requests = []
+
+    class Recorder:
+        def qwen_edit_enhancer(self, **kwargs):
+            requests.append(kwargs)
+
+    monkeypatch.setattr(qwen_edit_pipeline, "QwenEditPipeline", Recorder)
+    monkeypatch.setattr(qwen_studio_admission, "require_studio_uniform_admission", lambda: None)
+    monkeypatch.setattr(phase2_planner, "extract_uniform_garment_only",
+                        lambda pixels: (pixels.copy(), {"ref_class": "GARMENT_ONLY"}))
+
+    for index, collar, garment in ((0, "MANDARIN", "red"), (1, "POINTED", "green"), (0, "MANDARIN", "red")):
+        source = tmp_path / f"portrait-{index}.png"
+        Image.new("RGB", (48, 64), ("blue", "yellow")[index]).save(source)
+        run_studio_uniform(source, Image.new("RGB", (48, 64), garment), job_id=str(len(requests)),
+                           background="4,126,246", collar_type=collar, size=(600, 800),
+                           progress_callback=None)
+
+    assert [request["image_input"].name for request in requests] == [
+        "portrait-0.png", "portrait-1.png", "portrait-0.png"
+    ]
+    assert [request["reference_images"][0].getpixel((0, 0)) for request in requests] == [
+        (255, 0, 0), (0, 128, 0), (255, 0, 0)
+    ]
+    assert all(len(request["reference_images"]) == 1 for request in requests)
+    assert requests[0]["prompt"] == requests[2]["prompt"]
+    assert "Mandarin band collar" in requests[0]["prompt"]
+    assert "Mandarin" not in requests[1]["prompt"]
+    for request in requests:
+        prompt = request["prompt"].lower()
+        assert "use image 2 solely for clothing" in prompt
+        assert "already visible in image 1" in prompt
+        assert not any(feature in prompt for feature in ("bindi", "earrings", "braids", "ribbons", "ponytails"))
 
 
 def test_rendered_encoder_worker_compiles_without_launching(monkeypatch, tmp_path):

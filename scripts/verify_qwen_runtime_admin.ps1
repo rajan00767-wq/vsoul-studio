@@ -2,7 +2,8 @@ param(
     [string]$Operator = (Get-CimInstance Win32_ComputerSystem).UserName,
     [ValidateRange(1024,65535)][int]$Port = 8093,
     [ValidateRange(1,15)][int]$RedisDatabase = 12,
-    [string]$GpuLocalUseReview
+    [string]$GpuLocalUseReview,
+    [guid]$PhotoJobId = [guid]::Empty
 )
 $ErrorActionPreference = 'Stop'
 $p = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -16,9 +17,12 @@ $base = Join-Path (($homeLine -split '=',2)[1].Trim()) 'python.exe'
 if (!(Test-Path -LiteralPath $base -PathType Leaf)) { throw 'Workspace Python is unavailable.' }
 if (@(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne 'True').Count) { throw 'A firewall profile is disabled.' }
 $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+$photo = $PhotoJobId -ne [guid]::Empty
+if ($photo -and $GpuLocalUseReview) { throw 'Select one runtime operation.' }
+$redisExecutable = if ($photo) { (Get-Command redis-server.exe -ErrorAction Stop).Source }
 if ($GpuLocalUseReview) {
     $GpuLocalUseReview = (Resolve-Path -LiteralPath $GpuLocalUseReview).Path
-} elseif (!(Test-Path -LiteralPath $edge -PathType Leaf)) {
+} elseif (!$photo -and !(Test-Path -LiteralPath $edge -PathType Leaf)) {
     throw 'Microsoft Edge is unavailable.'
 }
 $tag = 'VSoulQualification-' + [guid]::NewGuid().ToString('N')
@@ -34,7 +38,7 @@ Copy-Item -LiteralPath $base -Destination $worker
 Copy-Item -LiteralPath (Join-Path $root '.venv\pyvenv.cfg') -Destination (Join-Path $run 'pyvenv.cfg')
 New-Item -ItemType Junction -Path (Join-Path $lib 'site-packages') -Target (Join-Path $root '.venv\Lib\site-packages') | Out-Null
 $programs = @($worker)
-if (!$GpuLocalUseReview) {
+if (!$GpuLocalUseReview -and !$photo) {
     & robocopy.exe (Split-Path $edge -Parent) $browserDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
     if ($LASTEXITCODE -ge 8) { throw "Edge staging failed ($LASTEXITCODE)." }
     if ((Get-FileHash -LiteralPath $edge).Hash -ne (Get-FileHash -LiteralPath $browser).Hash) { throw 'Edge copy hash mismatch.' }
@@ -42,7 +46,8 @@ if (!$GpuLocalUseReview) {
 }
 $config = Join-Path $run 'request.json'
 [ordered]@{root=$root; base=(Split-Path $base -Parent); worker=$worker; browser=$browser
-    evidence=$evidence; port=$Port; redis_database=$RedisDatabase; operator=$Operator; gpu_local_use_review=$GpuLocalUseReview} |
+    evidence=$evidence; port=$Port; redis_database=$RedisDatabase; operator=$Operator; gpu_local_use_review=$GpuLocalUseReview
+    photo_job_id=$(if ($photo) { $PhotoJobId.ToString() }); redis_executable=$redisExecutable} |
     ConvertTo-Json | Set-Content -LiteralPath $config -Encoding UTF8
 $rules = @()
 $registered = $false
@@ -69,7 +74,7 @@ try {
     Register-ScheduledTask -TaskName $tag -Action $action -Principal $taskPrincipal | Out-Null
     $registered = $true
     Start-ScheduledTask -TaskName $tag
-    $end = [DateTime]::UtcNow.AddMinutes(10)
+    $end = [DateTime]::UtcNow.AddMinutes($(if ($photo) { 30 } else { 10 }))
     $exitFile = Join-Path $evidence 'operator_exit.txt'
     while (!(Test-Path -LiteralPath $exitFile) -and [DateTime]::UtcNow -lt $end) { Start-Sleep -Seconds 2 }
     if (!(Test-Path -LiteralPath $exitFile)) { throw "Operator verification timed out. Inspect $evidence." }
@@ -77,7 +82,7 @@ try {
     Write-Host "Evidence: $evidence"
 } finally {
     try {
-        if ($GpuLocalUseReview) {
+        if ($GpuLocalUseReview -or $photo) {
             try {
                 $scopedEvents = @(Get-WinEvent -FilterHashtable @{LogName='Security';Id=5157;StartTime=$ruleStart} -ErrorAction Stop |
                     Where-Object { $_.Message -match [regex]::Escape($tag) } |
@@ -95,6 +100,11 @@ try {
         }
         Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -in $programs } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        if ($photo) {
+            Get-CimInstance Win32_Process -Filter "Name='redis-server.exe'" |
+                Where-Object { $_.ExecutablePath -eq $redisExecutable -and $_.CommandLine -like "*$evidence*" } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        }
     } finally {
         foreach ($name in $rules) { Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue }
         $remaining = @($rules | Where-Object { Get-NetFirewallRule -Name $_ -PolicyStore ActiveStore -ErrorAction SilentlyContinue })

@@ -1,4 +1,4 @@
-"""Limited-token Windows evidence runner. It never clears a release gate or runs diffusion."""
+"""Limited-token Windows verification and authorized private qualification runner."""
 
 import hashlib
 import json
@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from urllib.request import ProxyHandler, build_opener
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 
 def write(directory, name, value):
@@ -84,6 +84,118 @@ def serve(config_path):
     uvicorn.run("main:app", host="127.0.0.1", port=config["port"])
 
 
+def run_photo(config, evidence):
+    import asyncio
+    import secrets
+
+    import psutil
+    import redis
+
+    from scripts.commercial_model_admission import offline_environment
+
+    os.environ.update(offline_environment())
+    job_id = str(UUID(config["photo_job_id"]))
+    directory = Path(config["root"]) / "scratch" / "uniform_qualification" / job_id
+    authorization = directory / "authorization.json"
+    grant = json.loads(authorization.read_bytes())
+    conditional = grant.get("conditional_operator_authorization") or {}
+    if (grant["job_id"] != job_id or conditional.get("max_inferences") != 1
+            or conditional.get("private") is not True or not conditional.get("operator")
+            or (directory / "consumed").exists()):
+        raise RuntimeError("One unconsumed private photographic authorization is required")
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    password = secrets.token_hex(32)
+    with (evidence / "redis.log").open("x", encoding="utf-8") as log:
+        server = subprocess.Popen(
+            [config["redis_executable"], "--bind", "127.0.0.1", "--port", str(port),
+             "--save", "", "--appendonly", "no", "--dir", str(evidence), "--requirepass", password],
+            stdout=log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        try:
+            db = redis.Redis(host="127.0.0.1", port=port, password=password,
+                             db=config["redis_database"], socket_timeout=2, decode_responses=True)
+
+            def redis_ready():
+                try:
+                    return db.ping()
+                except redis.ConnectionError:
+                    return False
+
+            wait_for(redis_ready, server, timeout=15)
+            if db.config_get("bind").get("bind") != "127.0.0.1" or db.dbsize():
+                raise RuntimeError("Qualification Redis must be an empty loopback-only instance")
+            import job_store
+            job_store.REDIS_URL = f"redis://:{password}@127.0.0.1:{port}/{config['redis_database']}"
+            import main
+            from pipelines.qwen_uniform_qualification import inspect_qualification
+            from scripts.queue_qwen_uniform_qualification import main as submit
+
+            if not job_store.health_check():
+                raise RuntimeError("The application worker cannot connect to qualification Redis")
+            write(evidence, "photographic_execution.json", {
+                "job_id": job_id, "worker": sys.executable, "python_sha256": digest(sys.executable),
+                "redis_bind": "127.0.0.1", "redis_port": port, "redis_worker_connected": True,
+                "customer_delivery": False,
+            })
+            grant.update(operator_authorized=True, expires_at=time.time() + 300,
+                         review_status="Activated for one private execution")
+            tmp = authorization.with_suffix(".tmp")
+            tmp.write_text(json.dumps(grant, indent=2) + "\n", encoding="utf-8")
+            tmp.replace(authorization)
+            inspect_qualification(job_id)
+            sys.argv = ["queue_qwen_uniform_qualification", job_id]
+            submit()
+
+            async def monitor():
+                worker = asyncio.create_task(main._queue_worker_loop())
+                process = psutil.Process()
+                peak_rss = peak_gpu = None
+                try:
+                    while True:
+                        current = job_store.get_job(job_id)
+                        rss = process.memory_info().rss
+                        for child in process.children(recursive=True):
+                            if child.pid != server.pid:
+                                try:
+                                    rss += child.memory_info().rss
+                                except psutil.NoSuchProcess:
+                                    pass
+                        peak_rss = max(peak_rss or 0, rss)
+                        if shutil.which("nvidia-smi"):
+                            sample = await asyncio.to_thread(
+                                subprocess.run, ["nvidia-smi", "--query-gpu=memory.used",
+                                                 "--format=csv,noheader,nounits"],
+                                capture_output=True, text=True, timeout=10,
+                                creationflags=subprocess.CREATE_NO_WINDOW,
+                            )
+                            values = sample.stdout.splitlines()
+                            if sample.returncode == 0 and values and values[0].strip().isdigit():
+                                peak_gpu = max(peak_gpu or 0, int(values[0]))
+                        write(directory, "execution_memory.json", {
+                            "peak_process_tree_rss_bytes_sampled": peak_rss,
+                            "peak_device_used_mib_sampled": peak_gpu,
+                        })
+                        status = current["status"]
+                        if status in {"qualification_review", "failed", "cancelled"}:
+                            write(directory, "redis_result.json", current)
+                            if (status != "qualification_review" or current.get("result_url")
+                                    or current.get("output_path")):
+                                raise RuntimeError(f"Private qualification ended with {status}")
+                            return
+                        await asyncio.sleep(0.5)
+                finally:
+                    worker.cancel()
+                    await worker
+
+            asyncio.run(monitor())
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+
+
 def run(config_path):
     import redis
     import psutil
@@ -97,6 +209,9 @@ def run(config_path):
         [sys.executable, __file__, "--denial"], check=True, capture_output=True, text=True, timeout=15,
     )
     write(evidence, "python_egress.json", {"parent": denial, "actual_child": json.loads(subprocess_denial.stdout)})
+    if config.get("photo_job_id"):
+        run_photo(config, evidence)
+        return
     if config.get("gpu_local_use_review"):
         from scripts.qwen_gpu_load_preflight import preflight
 
