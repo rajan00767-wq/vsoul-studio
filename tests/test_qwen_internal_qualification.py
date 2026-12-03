@@ -35,6 +35,7 @@ def test_qualification_generation_options_pin_seed(tmp_path):
     assert options["seed"] == 365006046
     assert options["studio_encoder_limits"] == QUALIFICATION_ENCODER_LIMITS
     assert options["studio_fit_diffusion_source"] is False
+    assert permit.steps == 4
 
 
 def test_diffusion_fit_survives_vae_grid_alignment(tmp_path):
@@ -111,6 +112,19 @@ def test_alternating_uniform_jobs_keep_portrait_and_garment_roles(monkeypatch, t
         assert "exact garment shown in image 2" in prompt
         assert "accessories already present in image 1" in prompt
         assert not any(feature in prompt for feature in ("bindi", "earrings", "braids", "ribbons", "ponytails"))
+
+    source = tmp_path / "portrait-0.png"
+    reference = tmp_path / "reference.png"
+    Image.new("RGB", (48, 64), "green").save(reference)
+    permit = qualification.Qualification(source, reference, tmp_path, "POINTED", 365006046, True, 8)
+    monkeypatch.setattr(qualification, "claim_qualification", lambda _: permit)
+    run_studio_uniform(None, None, job_id="private", qualification_id="private", background="4,126,246",
+                       collar_type=None, size=(600, 800), progress_callback=None)
+    assert [request["steps"] for request in requests] == [4, 4, 4, 8]
+    assert requests[-1]["seed"] == 365006046
+    assert requests[-1]["studio_fit_diffusion_source"] is True
+    assert requests[-1]["reject_identity_failure"] is True
+    assert qwen_edit_pipeline.LORA_FILE_8.as_posix() == qualification._EIGHT_STEP_ADAPTER
 
 
 @pytest.mark.parametrize("collar", ["POINTED", "MANDARIN"])
