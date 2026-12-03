@@ -12,12 +12,12 @@ from pipelines.v13_3_44_finishing import canonical_composite_and_export
 
 def separate_qwen_background(image: Image.Image):
     """Recover the frozen halo diagnostic matte and sample the decoded backdrop."""
-    from pipelines.birefnet_service import background_removal
+    from pipelines.birefnet_service import admitted_background_removal
 
     source = image.convert("RGB")
     with io.BytesIO() as buffer:
         source.save(buffer, format="PNG")
-        cutout_bytes = background_removal.remove_background(buffer.getvalue())
+        cutout_bytes = admitted_background_removal.remove_background(buffer.getvalue(), use_schp=False)
     cutout = Image.open(io.BytesIO(cutout_bytes)).convert("RGBA")
     alpha = np.array(cutout.getchannel("A"))
     h, w = alpha.shape
@@ -103,6 +103,7 @@ def export_qwen_foreground(
     size: tuple[int, int],
     background: tuple[int, int, int] | None,
     dpi: tuple[int, int] = (300, 300),
+    crop_box: list[int] | None = None,
 ) -> Path:
     """Resize and composite the straight-alpha portrait exactly once."""
     rgba = np.asarray(foreground.convert("RGBA"))
@@ -115,7 +116,7 @@ def export_qwen_foreground(
     crop_height = min(height, max(1, int(width * target_h / target_w)))
     name = "selected" if background is not None else "transparent"
     return Path(canonical_composite_and_export(
-        rgba[..., :3], rgba[..., 3], [0, 0, width, crop_height],
+        rgba[..., :3], rgba[..., 3], crop_box or [0, 0, width, crop_height],
         {name: background} if background is not None else {},
         destination.parent, destination.stem, target_size=size, dpi=dpi,
         variants=(name,),
@@ -139,26 +140,47 @@ def finish_qwen_portrait(
     background: tuple[int, int, int],
     *,
     transparent: bool = False,
+    school_id: bool = False,
 ) -> Path:
     """Write the native normalized diagnostic and the alpha-aware deliverable."""
     plate = separate_qwen_background(decoded)
     normalized_path = raw_path.with_name(f"{raw_path.stem.removesuffix('_qwen_raw')}_background_normalized_raw.png")
     normalize_qwen_background(plate, background).save(normalized_path)
+    foreground = qwen_foreground(plate)
+    crop_box = None
+    if school_id:
+        import json
+
+        from pipelines.school_id_framing import plan_school_id_crop
+
+        framing = plan_school_id_crop(foreground, size)
+        normalized_path.with_name(
+            normalized_path.name.replace("_background_normalized_raw.png", "_school_id_framing.json")
+        ).write_text(json.dumps(framing, indent=2), encoding="utf-8")
+        crop_box = framing["crop_box"]
+        if crop_box is None:
+            raise RuntimeError(f"SCHOOL_ID_REVIEW_REQUIRED: {framing['status']}")
     return export_qwen_foreground(
-        qwen_foreground(plate),
+        foreground,
         raw_path.with_name(raw_path.stem.removesuffix("_qwen_raw")),
         size,
         None if transparent else background,
+        crop_box=crop_box,
     )
 
 
 def run_studio_uniform(person, reference, *, job_id, background, collar_type, size, progress_callback):
     """Use the controlled pilot's one-pass Qwen uniform generation."""
     from pipelines.phase2_planner import build_qwen_uniform_prompt, extract_uniform_garment_only
-    from pipelines.qwen_edit_pipeline import QwenEditPipeline
+    from pipelines.qwen_studio_admission import require_studio_uniform_admission
 
     garment, info = extract_uniform_garment_only(np.asarray(reference.convert("RGB")))
-    garment_reference = Image.fromarray(garment) if info.get("extracted") else reference.convert("RGB")
+    if info.get("ref_class") != "GARMENT_ONLY" and not info.get("extracted"):
+        raise RuntimeError("UNIFORM_REFERENCE_REVIEW_REQUIRED: garment extraction failed")
+    garment_reference = Image.fromarray(garment)
+    require_studio_uniform_admission()
+
+    from pipelines.qwen_edit_pipeline import QwenEditPipeline
     transparent = str(background).strip().lower() == "transparent"
     generation_background = "255,255,255" if transparent else background
     return QwenEditPipeline().qwen_edit_enhancer(

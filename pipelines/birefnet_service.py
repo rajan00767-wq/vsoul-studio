@@ -902,3 +902,34 @@ def extract_matte(image):
     cutout_bytes = background_removal.remove_background(img_bytes)
     cutout = Image.open(io.BytesIO(cutout_bytes)).convert("RGBA")
     return np.asarray(cutout.getchannel("A"), dtype=np.uint8)
+
+
+class AdmittedBackgroundRemoval(BackgroundRemovalService):
+    """Use the reviewed local checkpoint with the existing guided matte."""
+
+    def _load_model(self):
+        if self._model is not None:
+            return
+        with self._lock:
+            if self._model is not None:
+                return
+
+            import json
+
+            from scripts.commercial_model_admission import Artifact
+            from scripts.v13_3_24_matte import LocalMatte
+
+            evidence = ROOT / "outputs" / "production_acceptance" / "v13_3_24"
+            items = json.loads((evidence / "birefnet_admission.json").read_bytes())["artifacts"]
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            local = LocalMatte(
+                evidence / "birefnet_package",
+                {name: Artifact(**item) for name, item in items.items()},
+                device,
+            )
+            self._device = device
+            self._model_id = "birefnet-hr-matting-admitted"
+            self._model = local.model
+
+
+admitted_background_removal = AdmittedBackgroundRemoval()

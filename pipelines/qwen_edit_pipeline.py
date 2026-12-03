@@ -851,6 +851,8 @@ def _encode_prompt_isolated(
     conditioning_max_dimension: int = 256,
     conditioning_pixel_budget: Optional[int] = None,
     text_only_prompts: Optional[List[bool]] = None,
+    diagnostic_dir: Optional[Path] = None,
+    allow_encoder_retry: bool = True,
 ) -> Union[
     Tuple[torch.Tensor, Optional[torch.Tensor]],
     List[Tuple[torch.Tensor, Optional[torch.Tensor]]],
@@ -878,10 +880,10 @@ def _encode_prompt_isolated(
     images = image if isinstance(image, list) else [image]
     if not images:
         raise ValueError("At least one reference image is required for Qwen prompt encoding")
-    stamp = int(time.time() * 1000)
+    stamp = time.time_ns()
     temp_img_paths = [CACHE_DIR / f"enc_in_{stamp}_{idx}.png" for idx in range(len(images))]
-    embeds_cache_file = CACHE_DIR / f"enc_out_{int(time.time()*1000)}.pt"
-    for source, temp_path in zip(images, temp_img_paths):
+    embeds_cache_file = CACHE_DIR / f"enc_out_{stamp}.pt"
+    for index, (source, temp_path) in enumerate(zip(images, temp_img_paths)):
         # Bound visual tokens for low VRAM. Uniform fitting uses a larger
         # preview for collar/check/accessory detail; enhancement keeps its
         # existing budget. Full-size inputs still reach the VAE unchanged.
@@ -904,6 +906,8 @@ def _encode_prompt_isolated(
                 (visual_edge_cap, visual_edge_cap), Image.Resampling.LANCZOS,
             )
         conditioning.save(temp_path)
+        if diagnostic_dir is not None:
+            conditioning.save(diagnostic_dir / f"encoder_conditioning_{index}.png")
 
     # Exact-input embedding cache. Repeated manual tests of the same portrait,
     # template and prompt previously reloaded the 4-bit VL encoder for every
@@ -952,6 +956,7 @@ bnb_config = BitsAndBytesConfig(
 )
 text_encoder = Qwen2_5_VLForConditionalGeneration.from_pretrained(
     (MODELS_DIR / "text_encoder").as_posix(),
+    local_files_only=True,
     quantization_config=bnb_config,
     torch_dtype=dtype,
     device_map={"": 0},
@@ -971,6 +976,7 @@ if torch.cuda.is_available():
     max_memory[0] = "5500MiB"
 text_encoder = Qwen2_5_VLForConditionalGeneration.from_pretrained(
     (MODELS_DIR / "text_encoder").as_posix(),
+    local_files_only=True,
     torch_dtype=dtype,
     device_map="auto" if torch.cuda.is_available() else {"": "cpu"},
     max_memory=max_memory,
@@ -995,8 +1001,8 @@ from diffusers import QwenImageEditPlusPipeline
 MODELS_DIR = Path("{models_posix}")
 dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
 
-tokenizer = AutoTokenizer.from_pretrained((MODELS_DIR / "tokenizer").as_posix())
-processor = AutoProcessor.from_pretrained((MODELS_DIR / "processor").as_posix())
+tokenizer = AutoTokenizer.from_pretrained((MODELS_DIR / "tokenizer").as_posix(), local_files_only=True)
+processor = AutoProcessor.from_pretrained((MODELS_DIR / "processor").as_posix(), local_files_only=True)
 
 {encoder_setup}
 
@@ -1064,7 +1070,7 @@ print("SUCCESS")
         # crashes at the same weight. Switch once to the supported BF16
         # GPU/CPU split instead of burning another retry on identical code.
         access_violation_codes = {3221225477, -1073741819}
-        if ret.returncode in access_violation_codes:
+        if allow_encoder_retry and ret.returncode in access_violation_codes:
             logger.warning(
                 "[QWEN_ENCODE_WORKER_FALLBACK] Native 4-bit encoder exited with access violation %s; retrying with BF16 GPU/CPU split",
                 ret.returncode,
@@ -1079,7 +1085,7 @@ print("SUCCESS")
             time.sleep(1.0)
             helper_script.write_text(build_helper_code(quantized=False), encoding="utf-8")
             ret = subprocess.run([sys.executable, str(helper_script)], **run_args)
-        if ret.returncode != 0 and (
+        if allow_encoder_retry and ret.returncode != 0 and (
             "bitsandbytes" in ret.stderr.lower()
             or "application control policy" in ret.stderr.lower()
             or "cquantize_blockwise" in ret.stderr.lower()
@@ -9332,6 +9338,18 @@ class QwenEditPipeline:
         prompts_to_encode = [effective_prompt]
         if effective_negative:
             prompts_to_encode.append(effective_negative)
+        diagnostic_dir = None
+        if studio_output_size is not None:
+            diagnostic_dir = OUTPUTS_DIR / "debug_phases" / job_id
+            diagnostic_dir.mkdir(parents=True, exist_ok=True)
+            input_pil.save(diagnostic_dir / "source_rgb.png")
+            for index, conditioning in enumerate(conditioning_images):
+                conditioning.save(diagnostic_dir / f"diffusion_conditioning_{index}.png")
+            (diagnostic_dir / "consumed_prompt.json").write_text(
+                json.dumps({"prompts": prompts_to_encode, "true_cfg_scale": effective_true_cfg_scale},
+                           ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
         encoded_prompts = _encode_prompt_isolated(
             conditioning_images,
             prompts_to_encode,
@@ -9342,6 +9360,8 @@ class QwenEditPipeline:
             # The positive prompt keeps its image references; the negative is
             # encoded from text alone so CFG cannot subtract them.
             text_only_prompts=[False] + ([True] if effective_negative else []),
+            diagnostic_dir=diagnostic_dir,
+            allow_encoder_retry=studio_output_size is None,
         )
         check_deadline("prompt encoding")
         prompt_embeds, prompt_embeds_mask = encoded_prompts[0]
@@ -9403,13 +9423,13 @@ class QwenEditPipeline:
             progress_callback(40, f"Initializing {mode_label} portrait restoration...")
 
         if not hasattr(self, "_cached_tokenizer") or self._cached_tokenizer is None:
-            self._cached_tokenizer = AutoTokenizer.from_pretrained((MODELS_DIR / "tokenizer").resolve().as_posix())
+            self._cached_tokenizer = AutoTokenizer.from_pretrained((MODELS_DIR / "tokenizer").resolve().as_posix(), local_files_only=True)
         if not hasattr(self, "_cached_processor") or self._cached_processor is None:
-            self._cached_processor = AutoProcessor.from_pretrained((MODELS_DIR / "processor").resolve().as_posix())
+            self._cached_processor = AutoProcessor.from_pretrained((MODELS_DIR / "processor").resolve().as_posix(), local_files_only=True)
         if not hasattr(self, "_cached_vae") or self._cached_vae is None:
-            self._cached_vae = AutoencoderKLQwenImage.from_pretrained((MODELS_DIR / "vae").resolve().as_posix(), torch_dtype=torch.float32).to("cpu")
+            self._cached_vae = AutoencoderKLQwenImage.from_pretrained((MODELS_DIR / "vae").resolve().as_posix(), torch_dtype=torch.float32, local_files_only=True).to("cpu")
         if not hasattr(self, "_cached_scheduler") or self._cached_scheduler is None:
-            self._cached_scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained((MODELS_DIR / "scheduler").resolve().as_posix())
+            self._cached_scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained((MODELS_DIR / "scheduler").resolve().as_posix(), local_files_only=True)
 
         tokenizer = self._cached_tokenizer
         processor = self._cached_processor
@@ -9420,6 +9440,7 @@ class QwenEditPipeline:
         transformer = QwenImageTransformer2DModel.from_single_file(
             GGUF_PATH.resolve().as_posix(),
             config=CONFIG_PATH.resolve().as_posix(),
+            local_files_only=True,
             quantization_config=quant_cfg,
             torch_dtype=self.dtype,
         )
@@ -9709,6 +9730,7 @@ class QwenEditPipeline:
             final_path = finish_qwen_portrait(
                 raw_diffused, qwen_debug_path, studio_output_size,
                 self._parse_bg_color(background_color), transparent=studio_transparent,
+                school_id=True,
             )
             if progress_callback:
                 progress_callback(100, "Studio portrait complete")
