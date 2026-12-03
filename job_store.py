@@ -9,6 +9,8 @@ import json
 import time
 import logging
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
 
 REDIS_URL = "redis://localhost:6379/0"
@@ -61,9 +63,17 @@ def _ckey(file_hash: str, config_hash: str) -> str:
     return f"ai:cache:{file_hash}:{config_hash}"
 
 
+def _json_default(value):
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def _serialize(v):
     if isinstance(v, (dict, list)):
-        return json.dumps(v)
+        return json.dumps(v, default=_json_default)
     if isinstance(v, bool):
         return "1" if v else "0"
     if v is None:

@@ -190,8 +190,21 @@ def enhance(rgb, *, workflow, exposure_evidence=None, provider=None):
     return result
 
 
+# Decisions that must stop at operator review. Everything else is a cleared
+# route: the worker records it and continues to its ordinary dispatch, so one
+# eligible job still performs exactly one primary inference.
+TERMINAL_DECISIONS = frozenset({
+    "QWEN_REQUIRED", "REVIEW_REQUIRED", "RECAPTURE_REQUIRED", "PROTECTED_DPRNET",
+})
+
+
 def private_preview(source, job_id, workflow):
-    """Save a per-job CPU evidence preview outside public static directories."""
+    """Save a per-job CPU evidence preview outside public static directories.
+
+    Returns (decision, reason, corrected_path). ``corrected_path`` is the
+    private preview only when the CPU correction actually changed pixels;
+    a cleared-but-unchanged source keeps its original provenance.
+    """
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", job_id):
         raise ValueError("Invalid private lighting job ID")
     root = _ROOT / "scratch" / "adaptive_lighting"
@@ -211,9 +224,11 @@ def private_preview(source, job_id, workflow):
     with Image.open(source) as image:
         rgb = np.asarray(ImageOps.exif_transpose(image).convert("RGB"))
     result = enhance(rgb, workflow=workflow, exposure_evidence=evidence)
-    Image.fromarray(result.rgb).save(directory / "preview.png")
+    preview = directory / "preview.png"
+    Image.fromarray(result.rgb).save(preview)
     (directory / "assessment.json").write_text(json.dumps({
         "job_id": job_id, "workflow": workflow, "decision": result.decision, "reason": result.reason,
         "applied": result.applied, "measurements": result.measurements, "customer_delivery": False,
     }, indent=2), encoding="utf-8")
-    return result.decision, result.reason
+    corrected = str(preview) if result.applied and result.decision not in TERMINAL_DECISIONS else None
+    return result.decision, result.reason, corrected
