@@ -84,6 +84,22 @@ def plan_school_id_crop(
             "canvas_width": width,
         }
 
+    # Long hair reaching past the nose cannot be told from a dark garment by
+    # geometry or luminance: on Q02 a "dark pixel" rule called 53% of the navy
+    # waistcoat hair. The admitted face model supplies five landmarks and no
+    # hair class, and no semantic parser is bound to this runtime, so the
+    # planner reports contact with the canvas edge as evidence and leaves the
+    # judgement to photographic review rather than inventing a hair mask.
+    # Shoulders reach the canvas edge in every ordinary upper-chest portrait,
+    # so edge contact alone says nothing. Only contact in the band between the
+    # nose and the top of the shoulders can be hair; below that it is garment.
+    # face.bbox[3] is the chin, and the shoulder line sits below it.
+    chin = float(face.bbox[3])
+    side_band = (subject_y > nose_y) & (subject_y < chin)
+    touches_edge = bool(side_band.any() and (
+        (subject_x[side_band] <= 0).any() or (subject_x[side_band] >= width - 1).any()
+    ))
+
     return {
         "status": "framed",
         "crop_box": box,
@@ -95,4 +111,9 @@ def plan_school_id_crop(
         "head_width": head_width,
         "hair_clearance_px": min(head_min - box[0], box[2] - 1 - head_max),
         "widened_for_hairstyle": crop_height > round(desired_height),
+        # True means the subject already met the canvas edge below the nose,
+        # so any crop inherits that contact. Not a framing fault, and not a
+        # claim that the pixels are hair.
+        "subject_meets_canvas_edge_below_nose": touches_edge,
+        "below_nose_review_required": touches_edge,
     }

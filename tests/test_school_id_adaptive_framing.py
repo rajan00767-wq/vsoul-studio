@@ -111,3 +111,27 @@ def test_gate_rejects_when_face_is_unavailable(fake_face):
 def test_clearance_constant_is_not_a_relaxed_threshold():
     """The gate compares against raw head extent; clearance only adds margin."""
     assert 0 < school_id_framing.HAIR_CLEARANCE < .1
+
+
+def test_edge_contact_below_nose_is_reported_for_review(fake_face):
+    """Hair already touching the canvas edge is flagged, not silently cropped."""
+    image, face = _subject((432, 576), hair_half=150, face_half=68)
+    rgba = np.asarray(image).copy()
+    # Long hair spanning the full width between the nose and the chin, joined
+    # to the body so it is one connected component as a real matte would be.
+    nose_y = int(face.kps[2][1])
+    chin = int(face.bbox[3])
+    rgba[nose_y + 2:chin - 2, :] = 255
+    fake_face["face"] = face
+    result = plan_school_id_crop(Image.fromarray(rgba), SIZE)
+    assert result["status"] == "framed"
+    assert result["subject_meets_canvas_edge_below_nose"] is True
+    assert result["below_nose_review_required"] is True
+
+
+def test_clear_sides_do_not_raise_review(fake_face):
+    image, face = _subject((432, 576), hair_half=120, face_half=68)
+    fake_face["face"] = face
+    result = plan_school_id_crop(image, SIZE)
+    assert result["status"] == "framed"
+    assert result["subject_meets_canvas_edge_below_nose"] is False
