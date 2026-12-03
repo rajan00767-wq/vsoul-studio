@@ -12,15 +12,14 @@ import asyncio
 from pathlib import Path
 from typing import Optional, List
 
-from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request
+from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request, Depends
+from api.commercial_release import require_model_workflow_release
 from api.delivery_routes import router as delivery_router
 from api.uniform_submission import uniform_batch, uniform_swap
 from utils.job_eta import estimate_job_time
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from pipelines.orchestrator import PipelineOrchestrator
-from pipelines.sdxl_pipeline import SDXLPipeline
 from utils.logger import get_logger
 import job_store as _js
 
@@ -30,6 +29,9 @@ router.include_router(delivery_router)
 
 UPLOADS_DIR = Path("uploads")
 OUTPUTS_DIR = Path("outputs")
+
+from pipelines.orchestrator import PipelineOrchestrator
+from pipelines.sdxl_pipeline import SDXLPipeline
 
 orchestrator = PipelineOrchestrator()
 sdxl = SDXLPipeline()
@@ -109,6 +111,8 @@ async def api_health():
     return {
         "status": "ok",
         "server_status": "healthy",
+        "qwen_enhance_enabled": True,
+        "offline_enhance_enabled": True,
         "timestamp": time.time(),
         "version": "2.0.0",
         "gpu": gpu,
@@ -127,7 +131,7 @@ async def api_health():
 
 # ─── Upload Endpoint ──────────────────────────────────────────────────────────
 
-@router.post("/upload", response_model=dict)
+@router.post("/upload", dependencies=[Depends(require_model_workflow_release)], response_model=dict)
 async def upload_image(
     request: Request,
     file: UploadFile = File(...),
@@ -271,7 +275,7 @@ async def upload_image(
 # high-priority job is waiting) — no new worker code needed, just a way to
 # submit many files as one batch instead of N separate /upload calls.
 
-@router.post("/bulk")
+@router.post("/bulk", dependencies=[Depends(require_model_workflow_release)])
 async def bulk_upload(
     request: Request,
     files: List[UploadFile] = File(...),
@@ -423,6 +427,8 @@ async def retry_job(job_id: str):
     job = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
         raise HTTPException(404, f"Job {job_id} not found")
+    if (job.get("metadata") or {}).get("type") != "qwen_enhance":
+        await require_model_workflow_release()
     if int(job.get("retry_count") or 0) >= 2:
         raise HTTPException(409, "This job has already been retried twice")
     if job.get("status") not in ("failed", "timeout", "cancelled"):
@@ -514,7 +520,7 @@ async def queue_status():
 
 # ─── Analyze ──────────────────────────────────────────────────────────────────
 
-@router.post("/analyze")
+@router.post("/analyze", dependencies=[Depends(require_model_workflow_release)])
 async def analyze_image(file: UploadFile = File(...)):
     content  = await file.read()
     tmp_path = UPLOADS_DIR / f"analyze_{uuid.uuid4()}.jpg"
@@ -608,8 +614,8 @@ async def get_styles():
 
 # ─── Uniform Swap ─────────────────────────────────────────────────────────────
 
-router.post("/uniform")(uniform_swap)
-router.post("/uniform/batch")(uniform_batch)
+router.post("/uniform", dependencies=[Depends(require_model_workflow_release)])(uniform_swap)
+router.post("/uniform/batch", dependencies=[Depends(require_model_workflow_release)])(uniform_batch)
 
 
 async def run_uniform_pipeline(job_id: str, person_path: str, uniform_path: str,
@@ -645,7 +651,7 @@ class GenerateRequest(BaseModel):
     seed: Optional[int] = None
 
 
-@router.post("/sdxl/generate")
+@router.post("/sdxl/generate", dependencies=[Depends(require_model_workflow_release)])
 async def sdxl_generate(req: GenerateRequest, background_tasks: BackgroundTasks):
     if not sdxl.is_available():
         raise HTTPException(503, "SDXL model not downloaded.")
@@ -660,7 +666,7 @@ async def sdxl_generate(req: GenerateRequest, background_tasks: BackgroundTasks)
     return {"job_id": job_id, "status": "queued"}
 
 
-@router.post("/sdxl/img2img")
+@router.post("/sdxl/img2img", dependencies=[Depends(require_model_workflow_release)])
 async def sdxl_img2img(
     file: UploadFile = File(...),
     prompt: str = Form(...),
@@ -691,14 +697,7 @@ async def sdxl_img2img(
 
 @router.get("/sdxl/status")
 async def sdxl_status():
-    from pathlib import Path as P
-    return {
-        "available":      sdxl.is_available(),
-        "base":           (P("models/sdxl/base")).exists(),
-        "inpaint":        (P("models/sdxl/inpaint")).exists(),
-        "refiner":        (P("models/sdxl/refiner")).exists(),
-        "device":         sdxl._get_device(),
-    }
+    return {"available": False, "commercial_model_workflows_blocked": True}
 
 
 async def _run_sdxl_generate(job_id: str, req: GenerateRequest):
@@ -893,7 +892,7 @@ async def api_qwen_enhance(
     }
 
 
-@router.post("/qwen/uniform-swap")
+@router.post("/qwen/uniform-swap", dependencies=[Depends(require_model_workflow_release)])
 async def api_qwen_uniform_swap(
     file: UploadFile = File(..., description="Student / Person portrait photo (Required)"),
     uniform_template: UploadFile = File(..., description="School uniform template image (Required)"),
