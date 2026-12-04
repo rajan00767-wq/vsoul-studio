@@ -9,6 +9,10 @@ No test was deleted or skipped.
 ## Full suite
 
 ```
+# after P4-E (4 class-E compositor fixtures)
+.venv/Scripts/python.exe -m pytest tests -q --junit-xml=scratch/_junit_e1.xml
+91 failed, 949 passed, 12 skipped, 19 subtests passed in 164.89s
+
 # after rewriting the 2 genuinely-retired class-F assertions
 .venv/Scripts/python.exe -m pytest tests -q --junit-xml=scratch/_junit_f2.xml
 95 failed, 945 passed, 12 skipped, 19 subtests passed in 160.50s
@@ -65,9 +69,10 @@ model-free instead.
 | After P4-G (harness defects) | 99 | 939 | −6 |
 | After `static_test` retirement | 98 | 942 | −1 |
 | After dead-wrapper deletion + runner fix | 97 | 943 | −1 |
-| **After rewriting 2 retired class-F assertions** | **95** | **945** | **−2** |
+| After rewriting 2 retired class-F assertions | 95 | 945 | −2 |
+| **After P4-E (4 compositor fixtures)** | **91** | **949** | **−4** |
 
-Total reduction from the working-tree high: **133 → 95 (−38)**. Every previously
+Total reduction from the working-tree high: **133 → 91 (−42)**. Every previously
 passing test still passes at every step. The first 27 came from test corrections
 with no production change; the rest from four authorised production fixes
 (P0, P1, P3, the dead-wrapper deletion), the P4-G harness work, and the
@@ -103,12 +108,17 @@ three being pre-existing class D/E failures unrelated to mock targeting.
 
 | Class | Count | Cause |
 |---|---|---|
-| F | 63 | Source-text assertions grepping production `.py` (was 66; 3 resolved) |
-| E | 28 | Pixel/numeric fixtures written for the retired semantic path |
-| D | 4 | Quality-gate verdict / threshold calibration |
-| A | 1 | Test expects a retired restricted capability (`test_pose_analyzer`) |
+| F | 60 | Source-text assertions grepping production `.py` (55 + 5 reclassified from E) |
+| E | 12 | Pixel fixtures (16 measured, 4 corrected) |
+| Harness | 9 | Cannot run: unpack/ast/substring errors, 1 licence-blocked |
+| Behavioural | 10 | Return-value drift, no arrays and no source text |
 | G | 0 | **cleared** by P4-G |
 | C | 0 | reclassified — the remaining orchestrator case is an E |
+
+**The E count was 16, not the briefed 28**, and the brief's premise was wrong
+too: only 3 of the 16 touch retired-model code. The rest pass synthetic `labels`
+arrays as a parameter and were always model-free. Full per-test evidence in
+[CLASS_E_FIXTURE_TRIAGE.md](CLASS_E_FIXTURE_TRIAGE.md).
 
 **Caveat on classification.** These counts come from the JUnit XML, and the
 classifier is only as good as the string it reads. Two concrete miscounts were

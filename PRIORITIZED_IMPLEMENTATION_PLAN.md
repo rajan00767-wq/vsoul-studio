@@ -186,10 +186,16 @@ production to satisfy it would be tuning to a fixture. It belongs in P4-E.
   worse than red tests that flag a real contradiction.
 - ~~**9 class-G harness defects**~~ — **DONE**, and the plan's own prescription
   here was wrong. See the P4-G section below.
-- **27 class-E fixtures**: re-derive expectations against the admitted parser,
-  or mark explicitly as pending an admitted segmentation model. Do not retune
-  them to match whatever the approximate parser currently emits — that would
-  encode the approximation as the specification.
+- ~~**27 class-E fixtures**~~ — **DONE (95 → 91)**, and this item's premise was
+  wrong twice over. The count was **16**, not 27: five were class-F assertions
+  with short haystacks whose terse messages looked numeric. And only **3** of
+  the 16 touch retired-model code — the rest pass synthetic `labels` arrays as a
+  parameter and were always model-free, so "re-derive against the admitted
+  parser" was not the needed work. Four were corrected, all in
+  `test_uniform_composite` and all the same fixture bug: `garment_box[1]` is the
+  garment layer's bounding-box top, not where fabric meets the throat.
+  Production was correct in every case and was not modified. Detail in
+  [CLASS_E_FIXTURE_TRIAGE.md](CLASS_E_FIXTURE_TRIAGE.md).
 - **1 class-A, 1 class-C**: rewrite `test_pose_analyzer` against the admitted
   path; correct the remaining stale mock in
   `test_v11_modular_pipeline_integration` (legacy orchestrator, low value).
@@ -302,9 +308,22 @@ So the honest order is now: raise route decomposition as its own proposal (12
 untestable assertions depend on it), then retarget the ~52 stale literals one at
 a time, finding the live spelling and verifying an observable for each.
 
-Two newly-surfaced production defects also need triage: the
-`_hair_review_has_concrete_change` count-evidence gap (P4-G section) and the
-quality-validator class-D verdicts.
+Production findings now awaiting triage, none acted on:
+
+- `_hair_review_has_concrete_change` count-evidence gap (P4-G section).
+- The quality-validator class-D verdicts.
+- **`rejected_incompatible_collar_geometry` is read but never emitted.**
+  [orchestrator.py:630](pipelines/uniform_swap/orchestrator.py#L630) uses it to
+  route an unalignable candidate to review; nothing anywhere emits it, and
+  `git log -S` shows it never has, at any commit. The guard was born dead
+  alongside its consumer in `0d2336c`. Three tests fail on this correctly.
+  Implementing it decides what gets delivered when registration is
+  incompatible, so it needs its own authorisation.
+- **Red collars are always described as "rounded".**
+  [reference_analyzer.py:594](pipelines/uniform_swap/reference_analyzer.py#L594)
+  sets `collar_shape` from colour alone — `red_frac > 0.08` → `"rounded"`,
+  unconditionally — discarding the measured geometry. This contradicts the
+  project's documented rule that collar type comes from edges, not pattern.
 
 Also worth noting from P3: the four non-geometry failures in
 `test_v12_5_passport_framing` are each a distinct defect, so the "shared root

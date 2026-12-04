@@ -75,9 +75,42 @@ class CompositeTests(unittest.TestCase):
             (40, 20, 80, 80), (4, 126, 246),
         )
 
-        collar_y = meta["garment_box"][1]
-        max_extension = int(round((80 - 20) * .045)) + 2
-        self.assertNotEqual(result.getpixel((60, collar_y + max_extension + 3)), skin)
+        # This anchored to garment_box[1], the garment LAYER's bounding box
+        # top (71 here), and asserted that a row five-ish pixels below it was
+        # no longer skin. But the box top is where the collar wings begin
+        # beside the neck, not where fabric closes over the throat: the rows
+        # just under it are still real neck, so the assertion fired on correct
+        # output. Same conflation as test_close_up_face_preserves_uploaded_
+        # body_width.
+        #
+        # The guarantee this test is named for is about the SCAN's reach: the
+        # false skin-coloured shirt opening at rows 80-124 must not be read as
+        # neck past the detected collar. Production bounds the scan at the
+        # clothing row (uniform_composite.py:839), so the scan stops at 85 and
+        # fabric starts at the collar row 86. Assert that directly.
+        source_collar_y = 86   # first labels == 5 row
+        centre = 60
+        self.assertEqual(
+            result.getpixel((centre, source_collar_y - 2)), skin,
+            "real neck above the detected collar was overwritten",
+        )
+        self.assertNotEqual(
+            result.getpixel((centre, source_collar_y)), skin,
+            "skin scan ran through the collar opening into the garment: the "
+            "false skin-coloured shirt gap was read as neck",
+        )
+        # The false opening continues to row 124. None of it may survive as
+        # neck, or the fitted collar sits that far down the chest.
+        for y in range(source_collar_y, 125):
+            self.assertNotEqual(
+                result.getpixel((centre, y)), skin,
+                f"skin-coloured shirt opening survived as neck at y={y}",
+            )
+        # And the measured gap must reflect the real neck, not the opening.
+        self.assertLess(
+            meta["source_neck_gap_ratio"], .15,
+            "measured neck gap absorbed the false shirt opening",
+        )
 
     def test_hides_unworn_rear_collar_without_removing_collar_leaves(self):
         garment = np.zeros((180, 140, 4), dtype=np.uint8)
@@ -228,7 +261,39 @@ class CompositeTests(unittest.TestCase):
             (48, 35, 92, 105), (4, 126, 246),
         )
         self.assertEqual(meta["detected_ponytail_side"], "unknown")
-        self.assertEqual(result.getpixel((106, 112)), (4, 126, 246))
+
+        # This probed a single pixel at (106, 112) and required backdrop there.
+        # Row 112 is inside the fitted garment -- garment_box top is 109 -- so
+        # the point is legitimately fabric and the assertion fired on correct
+        # output. Checking the whole corridor instead, which is what "does not
+        # paint a connector" means.
+        output = np.asarray(result, dtype=int)
+        hair_rgb = np.array([30, 25, 22])
+        backdrop = np.array([4, 126, 246])
+        patch_left, patch_right = 96, 117
+        garment_top = meta["garment_box"][1]
+
+        # 1. No hair-coloured connector is painted from the head down toward
+        #    the disconnected patch, anywhere in the gap between them.
+        for y in range(72, 101):
+            seg = output[y, patch_left - 6:patch_right + 4]
+            connector = np.abs(seg - hair_rgb).max(axis=1) <= 10
+            self.assertFalse(
+                connector.any(),
+                f"a hair-coloured connector was painted at y={y} toward the "
+                "disconnected dark patch",
+            )
+
+        # 2. The patch itself is unparsed background, so every row of it above
+        #    the garment must be replaced by the selected backdrop and none of
+        #    it may survive as hair.
+        for y in range(101, garment_top):
+            seg = output[y, patch_left:patch_right + 1]
+            self.assertTrue(
+                (np.abs(seg - backdrop).max(axis=1) <= 4).all(),
+                f"the disconnected dark patch survived at y={y} instead of "
+                "being replaced by the backdrop",
+            )
 
     def test_rough_fit_detects_right_ponytail_occluded_behind_neck(self):
         pixels = np.full((220, 160, 3), (225, 225, 225), dtype=np.uint8)
@@ -312,8 +377,57 @@ class CompositeTests(unittest.TestCase):
         # seat is this portrait's measured neck column: the fixture is flat
         # skin below the chin, so the measurement reaches its 20%-face-height
         # cap instead of the old fixed chin-level placement.
-        self.assertEqual(meta["garment_box"], [5, 80, 95, 140])
+        #
+        # garment_box's top is the garment LAYER's bounding box, not where
+        # fabric starts on the neck. Collar wings rise beside the neck above
+        # the front notch, so the box top sits above the seat by the notch
+        # drop. This asserted [5, 80, 95, 140] -- the seat itself -- which was
+        # only correct before the collar notch was aligned to the anatomical
+        # throat base (uniform_composite.py:1065). Both the alignment and this
+        # expectation landed in 0d2336c, so the fixture encoded the behaviour
+        # that commit replaced.
+        #
+        # Asserting the seat relationship directly instead, which is what the
+        # test is named for and is invariant to template geometry.
+        left, top, right, bottom = meta["garment_box"]
+        self.assertEqual([left, right, bottom], [5, 95, 140])
         self.assertAlmostEqual(meta["neck_seat_ratio"], .20, places=2)
+        chin_y, face_h = 70, 50
+        neck_seat_y = round(chin_y + meta["neck_seat_ratio"] * face_h)
+        self.assertLess(
+            top, neck_seat_y,
+            "collar wings must reach above the front notch, not start at it",
+        )
+        # The real test of the seat: source neck skin survives down to it, and
+        # template fabric only begins below.
+        centre = result.width // 2
+        for y in range(chin_y, neck_seat_y + 1):
+            self.assertEqual(
+                result.getpixel((centre, y)), self.person.getpixel((centre, y)),
+                f"source neck pixel at y={y} was overwritten above the collar seat",
+            )
+        self.assertNotEqual(
+            result.getpixel((centre, neck_seat_y + 2)),
+            self.person.getpixel((centre, neck_seat_y + 2)),
+            "no collar fabric below the seat; the neck runs into the uniform",
+        )
+        # The wings rising above the seat must stay beside the head, never over
+        # the face. This is the "without rising into the cheeks" half of the
+        # docstring, and the box top alone could not express it: the layer's
+        # bounding box legitimately spans the face columns while its opaque
+        # fabric does not.
+        # Rows from the layer top down to the chin: the wings are beside the
+        # head here, so no face column may carry fabric. Below the chin the
+        # collar legitimately closes in toward the throat.
+        output = np.asarray(result, dtype=int)
+        face_left, face_right = 30, 69
+        for y in range(top, chin_y + 1):
+            row = output[y, face_left:face_right + 1]
+            fabric = np.abs(row - np.array([10, 20, 40])).max(axis=1) <= 6
+            self.assertFalse(
+                fabric.any(),
+                f"collar fabric intruded into the face span at y={y}",
+            )
         self.assertEqual(meta["source_canvas_size"], [100, 140])
         self.assertEqual(meta["expanded_canvas_size"], list(result.size))
 
@@ -585,9 +699,24 @@ class CompositeTests(unittest.TestCase):
         Discarding every edge-touching row collapsed the measurement onto the
         narrow neck/upper-chest rows: measured 838px against a true 943px body,
         so the fitted shirt sat ~180px inside the real shoulder line.
+
+        The face is 44px wide, not the 40px this fixture used to paint. That
+        was not cosmetic: the body spans 92px, and production clamps the
+        measurement to 2.15x the face width in five places, so with a 40px face
+        it could never report more than 86px however well the clipped-row floor
+        worked. The old expectation of >=90px demanded shoulders at 2.25x face
+        width -- not a human proportion, and unreachable by design. The floor
+        was in fact working the whole time, lifting 58px to 86px before the
+        anatomical cap held it; the fixture was asserting against the cap, not
+        against the behaviour it is named for. Lowering that cap to satisfy the
+        fixture would have widened every fitted shirt in production.
+
+        At 44px the true 92px body is 2.09x face width, inside the cap, so the
+        clipped-row floor is the only thing that can produce it and the test
+        measures what it claims to.
         """
         labels = np.zeros((140, 100), dtype=np.uint8)
-        labels[20:70, 30:70] = 13
+        labels[20:70, 28:72] = 13
         # Upper chest well inside the frame. Deliberately wider than 1.35 face
         # widths so the separate too-narrow safety net stays quiet and only the
         # clipped-row floor can supply the real shoulder width.
@@ -595,13 +724,21 @@ class CompositeTests(unittest.TestCase):
         # Shoulders that overhang the left edge only.
         labels[88:, 0:92] = 5
         _, meta = build_rough_composite(
-            self.person, self.garment, labels, (30, 20, 70, 70), (4, 126, 246),
+            self.person, self.garment, labels, (28, 20, 72, 70), (4, 126, 246),
         )
+        # The true body is 92px. The unclipped rows alone measure 58px, so only
+        # the clipped-row floor can reach this.
         self.assertGreaterEqual(
             meta["source_body_width_px"], 90.0,
             "clipped shoulder rows were discarded, shirt fitted too narrow",
         )
         self.assertLess(meta["source_body_width_px"], 100.0)
+        # Guard the cap this fixture used to collide with: a measurement may be
+        # a lower bound from clipped rows, but never an inhuman proportion.
+        self.assertLessEqual(
+            meta["source_body_width_px"], 44.0 * 2.15,
+            "body width exceeded the anatomical cap on face-width ratio",
+        )
 
     def test_fully_clipped_body_still_places_a_garment(self):
         # Every clothing row touches both edges: a tightly cropped upload.
