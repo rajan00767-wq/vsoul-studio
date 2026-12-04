@@ -20,7 +20,7 @@ async def uniform_swap(
     person_file: UploadFile = File(...),
     uniform_file: UploadFile = File(...),
     bg_color: str = Form("4,126,246"),
-    engine: str = Form("catvton"),
+    engine: str = Form("qwen-image-edit"),
     generation_mode: str = Form("quality"),
     width: Optional[int] = Form(None),
     height: Optional[int] = Form(None),
@@ -31,6 +31,8 @@ async def uniform_swap(
     collar_type: str = Form("UNKNOWN"),
     request: Request = None,
 ):
+    if engine.strip().lower() in {"catvton", "vton", "idm_vton"}:
+        raise HTTPException(403, "COMMERCIAL_LICENSE_BLOCKED: Legacy virtual try-on is unavailable")
     if os.getenv("VSOUL_LIVE_ONLY") == "1" and engine != "fashn_live_review":
         raise HTTPException(403, "This server only accepts live FASHN review")
     school = None

@@ -7,9 +7,14 @@ from pathlib import Path
 import sys
 from types import ModuleType
 
-from commercial_model_admission import Artifact, admit
-from v13_3_23_face import FaceProvider
-from v13_3_23_geometry import assess, export_portrait
+if __package__:
+    from .commercial_model_admission import Artifact, admit
+    from .v13_3_23_face import FaceProvider
+    from .v13_3_23_geometry import assess, export_portrait
+else:
+    from commercial_model_admission import Artifact, admit
+    from v13_3_23_face import FaceProvider
+    from v13_3_23_geometry import assess, export_portrait
 
 
 ARTIFACTS = {

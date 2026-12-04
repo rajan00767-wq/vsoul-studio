@@ -22,6 +22,7 @@ from PIL import Image
 
 from pipelines.birefnet_service import background_removal
 from pipelines.photo_restoration import PhotoRestorationService
+from pipelines.uniform_precomposite import _face_box
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -86,44 +87,17 @@ def fix_neck_shadow_artifact(composite_cv2_img: np.ndarray, neck_mask_cv2: np.nd
     return composite_cv2_img
 
 
-def _detect_face_metrics(rgb: np.ndarray, app) -> dict:
-    """Chin, jaw width, and face box from InsightFace (106-pt jaw when available)."""
-    h, w = rgb.shape[:2]
-    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    faces = app.get(bgr) if app is not None else []
-    if not faces:
-        return {
-            "chin_x": w * 0.5,
-            "chin_y": h * 0.55,
-            "jaw_w": w * 0.28,
-            "face_h": h * 0.32,
-            "face_cx": w * 0.5,
-            "face_cy": h * 0.38,
-        }
-    face = max(faces, key=lambda x: (x.bbox[2] - x.bbox[0]) * (x.bbox[3] - x.bbox[1]))
-    x1, y1, x2, y2 = [float(v) for v in face.bbox]
-    face_h = max(1.0, y2 - y1)
-    face_cx = (x1 + x2) * 0.5
-    face_cy = (y1 + y2) * 0.5
-    chin_x, chin_y = face_cx, y2 + face_h * 0.04
-    jaw_w = (x2 - x1) * 0.92
-    lm = getattr(face, "landmark_2d_106", None)
-    if lm is not None and len(lm) >= 33:
-        jaw = np.asarray(lm[:33], dtype=np.float32)
-        chin_idx = int(np.argmax(jaw[:, 1]))
-        chin_x, chin_y = float(jaw[chin_idx, 0]), float(jaw[chin_idx, 1])
-        jaw_w = float(jaw[:, 0].max() - jaw[:, 0].min())
-    elif getattr(face, "kps", None) is not None and len(face.kps) >= 5:
-        mouth_y = float((face.kps[3][1] + face.kps[4][1]) * 0.5)
-        chin_y = mouth_y + face_h * 0.28
-        chin_x = float((face.kps[3][0] + face.kps[4][0]) * 0.5)
+def _detect_face_metrics(rgb: np.ndarray) -> dict:
+    """Estimate chin and jaw geometry from the frontal face box."""
+    x, y, face_width, face_height = _face_box(rgb)
+    center_x = x + face_width * 0.5
     return {
-        "chin_x": chin_x,
-        "chin_y": chin_y,
-        "jaw_w": max(8.0, jaw_w),
-        "face_h": face_h,
-        "face_cx": face_cx,
-        "face_cy": face_cy,
+        "chin_x": center_x,
+        "chin_y": y + face_height * 1.04,
+        "jaw_w": face_width * 0.92,
+        "face_h": face_height,
+        "face_cx": center_x,
+        "face_cy": y + face_height * 0.5,
     }
 
 
@@ -451,19 +425,7 @@ class StudioUniformPipeline:
         if cls._instance is None:
             cls._instance = super(StudioUniformPipeline, cls).__new__(cls)
             cls._instance._pipe = None
-            cls._app = None
         return cls._instance
-
-    def _get_insightface(self):
-        if self._app is None:
-            try:
-                from insightface.app import FaceAnalysis
-                app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
-                app.prepare(ctx_id=-1, det_size=(320, 320))
-                self._app = app
-            except Exception as e:
-                logger.warning("[StudioUniform] InsightFace init warning: %s", e)
-        return self._app
 
     def _get_inpaint_pipe(self):
         if self._pipe is None:
@@ -515,21 +477,9 @@ class StudioUniformPipeline:
             cv2.erode(garment, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))),
         )
 
-        app = self._get_insightface()
-        try:
-            faces = app.get(cv2.cvtColor(person, cv2.COLOR_RGB2BGR)) if app is not None else []
-            if faces:
-                face = max(faces, key=lambda item: (item.bbox[2] - item.bbox[0]) * (item.bbox[3] - item.bbox[1]))
-                x1, y1, x2, y2 = [int(v) for v in face.bbox]
-                cv2.ellipse(
-                    seam, ((x1 + x2) // 2, (y1 + y2) // 2),
-                    (max(8, int((x2 - x1) * 0.9)), max(8, int((y2 - y1) * 1.12))),
-                    0, 0, 360, 0, -1,
-                )
-                seam[: min(h, int(y2 + 0.08 * (y2 - y1))), :] = 0
-        except Exception as e:
-            logger.warning("[StudioUniform] Face exclusion for seam finish skipped: %s", e)
-            seam[: int(h * 0.42), :] = 0
+        _, face_y, _, face_height = _face_box(person)
+        protected_bottom = max(int(h * 0.42), int(face_y + 1.12 * face_height))
+        seam[: min(h, protected_bottom), :] = 0
 
         seam = cv2.dilate(seam, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
         if cv2.countNonZero(seam) < 80:
@@ -603,28 +553,9 @@ class StudioUniformPipeline:
             cv2.erode(garment, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))),
         )
 
-        app = self._get_insightface()
-        try:
-            faces = app.get(cv2.cvtColor(person, cv2.COLOR_RGB2BGR)) if app is not None else []
-            if faces:
-                face = max(faces, key=lambda item: (item.bbox[2] - item.bbox[0]) * (item.bbox[3] - item.bbox[1]))
-                x1, y1, x2, y2 = [int(v) for v in face.bbox]
-                cv2.ellipse(
-                    seam,
-                    ((x1 + x2) // 2, (y1 + y2) // 2),
-                    (max(8, int((x2 - x1) * 0.9)), max(8, int((y2 - y1) * 1.12))),
-                    0,
-                    0,
-                    360,
-                    0,
-                    -1,
-                )
-                seam[: min(h, int(y2 + 0.08 * (y2 - y1))), :] = 0
-            else:
-                seam[: int(h * 0.42), :] = 0
-        except Exception as e:
-            logger.warning("[StudioUniform] Face exclusion for Qwen seam finish skipped: %s", e)
-            seam[: int(h * 0.42), :] = 0
+        _, face_y, _, face_height = _face_box(person)
+        protected_bottom = max(int(h * 0.42), int(face_y + 1.12 * face_height))
+        seam[: min(h, protected_bottom), :] = 0
 
         seam = cv2.dilate(seam, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
         if cv2.countNonZero(seam) < 80:
@@ -705,39 +636,17 @@ class StudioUniformPipeline:
         job_id: str,
         progress_cb: Optional[Callable[[float, str], None]] = None,
     ) -> Path:
-        """True try-on: CatVTON if local weights exist, else SDXL inpaint on the torso only."""
+        """Inpaint the uniform on the torso with the existing SDXL branch."""
         from pipelines.photo_restoration import PhotoRestorationService
 
         tw, th = 768, 1024
         person = person_image.convert("RGB").resize((tw, th), Image.LANCZOS)
 
-        # 1) CatVTON diffusion drape
-        try:
-            from pipelines.catvton_pipeline import CatVTONPipeline
-            cat = CatVTONPipeline()
-            if cat.is_available():
-                if progress_cb:
-                    progress_cb(0.25, "CatVTON: draping fabric onto the body (face locked)...")
-                raw_path = cat.tryon(
-                    person_image=person,
-                    uniform_image=uniform_reference,
-                    steps=max(12, min(steps, 25)),
-                    guidance_scale=2.5,
-                    apply_compositing=False,
-                    bg_color=bg_color,
-                    job_id=f"{job_id}_catvton",
-                )
-                tryon_pil = Image.open(str(raw_path)).convert("RGB").resize((tw, th), Image.LANCZOS)
-                logger.info("[StudioUniform] CatVTON try-on succeeded")
-            else:
-                raise FileNotFoundError("CatVTON weights not complete")
-        except Exception as e:
-            logger.warning("[StudioUniform] CatVTON skipped (%s) — SDXL torso inpaint", e)
-            if progress_cb:
-                progress_cb(0.28, "SDXL: inpainting uniform onto the torso only...")
-            tryon_pil = self._sdxl_torso_inpaint(
-                person, uniform_reference, uniform_preset, steps, guidance_scale, progress_cb
-            )
+        if progress_cb:
+            progress_cb(0.28, "SDXL: inpainting uniform onto the torso only...")
+        tryon_pil = self._sdxl_torso_inpaint(
+            person, uniform_reference, uniform_preset, steps, guidance_scale, progress_cb
+        )
 
         if progress_cb:
             progress_cb(0.82, "Locking original face, neck and hair...")
@@ -788,7 +697,7 @@ class StudioUniformPipeline:
         except Exception as e:
             logger.warning("[StudioUniform] SCHP for try-on mask skipped: %s", e)
 
-        metrics = _detect_face_metrics(p_arr, self._get_insightface())
+        metrics = _detect_face_metrics(p_arr)
         mask = np.zeros((th, tw), dtype=np.uint8)
         if labels is not None:
             mask[np.isin(labels, (5, 6, 7, 10, 11, 12, 14, 15))] = 255
@@ -876,7 +785,7 @@ class StudioUniformPipeline:
         if job_id is None:
             job_id = f"studio_uniform_{int(time.time())}"
 
-        # ── Branch A: Neural try-on (CatVTON / SDXL torso inpaint, face locked) ──
+        # ── Branch A: Neural try-on (SDXL torso inpaint, face locked) ──
         if uniform_reference is not None:
             return self._reference_neural_tryon(
                 person_image=person_image,
@@ -890,44 +799,12 @@ class StudioUniformPipeline:
             )
 
         # ── Branch B: Neural Diffusion Preset Inpainting ──────────────────────
-        # ── Stage 1: Pose & Roll Angle Correction ─────────────────────────────
         if progress_cb:
-            progress_cb(0.12, "📐 Analyzing 3D facial posture & correcting head tilt...")
-
-        person_bgr = np.array(person_image.convert("RGB"))[:, :, ::-1]
-        h, w = person_bgr.shape[:2]
-        app = self._get_insightface()
-        aligned_bgr = person_bgr.copy()
-        collar_cut = int(h * 0.45)
-
-        if app is not None:
-            try:
-                faces = app.get(person_bgr)
-                if len(faces) > 0:
-                    pf = max(faces, key=lambda x: (x.bbox[2] - x.bbox[0]) * (x.bbox[3] - x.bbox[1]))
-                    eye_l, eye_r = pf.kps[0], pf.kps[1]
-                    dx = eye_r[0] - eye_l[0]
-                    dy = eye_r[1] - eye_l[1]
-                    roll_deg = float(np.degrees(np.arctan2(dy, dx)))
-                    logger.info("[StudioUniform] Detected head tilt: %.2f degrees", roll_deg)
-
-                    face_center = ((pf.bbox[0] + pf.bbox[2]) / 2.0, (pf.bbox[1] + pf.bbox[3]) / 2.0)
-                    rot_mat = cv2.getRotationMatrix2D(face_center, roll_deg * 0.80, 1.0)
-                    aligned_bgr = cv2.warpAffine(
-                        person_bgr, rot_mat, (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT
-                    )
-
-                    faces_aligned = app.get(aligned_bgr)
-                    if len(faces_aligned) > 0:
-                        pf_a = max(faces_aligned, key=lambda x: (x.bbox[2] - x.bbox[0]) * (x.bbox[3] - x.bbox[1]))
-                        fh = int(pf_a.bbox[3] - pf_a.bbox[1])
-                        mouth_y = int((pf_a.kps[3][1] + pf_a.kps[4][1]) * 0.5)
-                        chin_y = mouth_y + int(fh * 0.22)
-                        collar_cut = chin_y + int(fh * 0.05)
-            except Exception as e:
-                logger.warning("[StudioUniform] Pose alignment fallback: %s", e)
-
-        aligned_pil = Image.fromarray(aligned_bgr[:, :, ::-1])
+            progress_cb(0.12, "Estimating the collar position...")
+        aligned_pil = person_image.convert("RGB")
+        _, h = aligned_pil.size
+        _, face_y, _, face_height = _face_box(np.asarray(aligned_pil))
+        collar_cut = min(h - 1, max(int(h * 0.45), int(face_y + 1.12 * face_height)))
 
         # ── Stage 2: Create Inpainting Torso Mask ─────────────────────────────
         if progress_cb:

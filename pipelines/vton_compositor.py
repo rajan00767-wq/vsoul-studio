@@ -23,6 +23,7 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 from pipelines.birefnet_service import background_removal
+from pipelines.uniform_precomposite import _face_box
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -54,20 +55,7 @@ class VTONCompositor:
         if self._initialized:
             return
         self._initialized = True
-        self._insightface_app = None
         self._schp_service = None
-
-    def _get_insightface(self):
-        if self._insightface_app is None:
-            try:
-                from insightface.app import FaceAnalysis
-                app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
-                app.prepare(ctx_id=-1, det_size=(640, 640))
-                self._insightface_app = app
-                logger.info("[VTONCompositor] InsightFace initialized")
-            except Exception as e:
-                logger.warning("[VTONCompositor] InsightFace initialization failed: %s", e)
-        return self._insightface_app
 
     def _get_schp(self):
         if self._schp_service is None:
@@ -98,31 +86,12 @@ class VTONCompositor:
         pw, ph = target_size
         person_resized = person_pil.resize((pw, ph), Image.LANCZOS)
         person_arr = np.array(person_resized)
-        person_bgr = cv2.cvtColor(person_arr, cv2.COLOR_RGB2BGR)
-
         mask = np.zeros((ph, pw), dtype=np.uint8)
-
-        # Landmark torso mask first so the whole shirt/vest region is always painted.
-        app = self._get_insightface()
-        face_box = None
-        if app is not None:
-            try:
-                faces = app.get(person_bgr)
-                if len(faces) > 0:
-                    f = max(faces, key=lambda x: (x.bbox[2] - x.bbox[0]) * (x.bbox[3] - x.bbox[1]))
-                    face_box = [int(v) for v in f.bbox]
-            except Exception as e:
-                logger.warning("[VTONCompositor] Face box for try-on mask failed: %s", e)
-
-        if face_box is not None:
-            x1, y1, x2, y2 = face_box
-            fw, fh = max(1, x2 - x1), max(1, y2 - y1)
-            chin_y = min(ph - 1, int(y2 + fh * 0.08))
-            mask[chin_y:, :] = 255
-            face_center = ((x1 + x2) // 2, (y1 + y2) // 2)
-            cv2.ellipse(mask, face_center, (int(fw * 0.78), int(fh * 0.95)), 0, 0, 360, 0, -1)
-        else:
-            mask[int(ph * 0.32):, :] = 255
+        x, y, fw, fh = _face_box(person_arr)
+        chin_y = min(ph - 1, int(y + fh * 1.08))
+        mask[chin_y:, :] = 255
+        face_center = (x + fw // 2, y + fh // 2)
+        cv2.ellipse(mask, face_center, (int(fw * 0.78), int(fh * 0.95)), 0, 0, 360, 0, -1)
 
         # Union SCHP clothes if it covers a real torso (ignore tiny necklace blobs).
         schp = self._get_schp()
@@ -260,29 +229,9 @@ class VTONCompositor:
         ph, pw = person_arr.shape[:2]
         uh, uw = uniform_arr.shape[:2]
 
-        person_bgr = cv2.cvtColor(person_arr[:, :, :3], cv2.COLOR_RGB2BGR)
-        uniform_bgr = cv2.cvtColor(uniform_arr[:, :, :3], cv2.COLOR_RGB2BGR)
-
-        # ── 3. Detect Face Landmarks & Collar Opening ────────────────────────
-        app = self._get_insightface()
-        p_faces = app.get(person_bgr) if app is not None else []
-        u_faces = app.get(uniform_bgr) if app is not None else []
-
-        if len(p_faces) == 0:
-            # Fallback face box if insightface missed
-            fx, fy, fw, fh = pw // 4, int(ph * 0.15), pw // 2, int(ph * 0.35)
-            chin_y_person = fy + int(fh * 1.05)
-            jaw_w_person = fw * 0.85
-        else:
-            pf = max(p_faces, key=lambda x: (x.bbox[2] - x.bbox[0]) * (x.bbox[3] - x.bbox[1]))
-            x1, y1, x2, y2 = [int(v) for v in pf.bbox]
-            fx, fy, fw, fh = x1, y1, max(1, x2 - x1), max(1, y2 - y1)
-            chin_y_person = fy + int(fh * 1.05)
-            jaw_w_person = fw * 0.88
-            if hasattr(pf, "kps") and pf.kps is not None and len(pf.kps) >= 5:
-                # Keypoints: [left_eye, right_eye, nose, left_mouth, right_mouth]
-                mouth_y = int((pf.kps[3][1] + pf.kps[4][1]) * 0.5)
-                chin_y_person = mouth_y + int(fh * 0.30)
+        # Estimate the chin from the source portrait's frontal face box.
+        fx, fy, fw, fh = _face_box(person_arr[:, :, :3])
+        chin_y_person = fy + int(fh * 1.05)
 
         # ── 4. Robust Collar Top Detection on Uniform ───────────────────────
         neck_band = uniform_alpha_orig[:, int(uw * 0.25):int(uw * 0.75)]

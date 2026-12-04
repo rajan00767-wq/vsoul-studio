@@ -12,7 +12,6 @@ Features:
 from __future__ import annotations
 
 import time
-import os
 from pathlib import Path
 from typing import Optional, Union, Tuple, Callable
 import cv2
@@ -28,20 +27,9 @@ OUTPUTS_DIR = Path("outputs")
 OUTPUTS_DIR.mkdir(exist_ok=True, parents=True)
 MODELS_DIR = Path("models")
 
-_insight_app = None
-INSIGHTFACE_ROOT = Path(__file__).resolve().parents[1] / "models" / "insightface"
-
-
 def _get_insight_app():
-    global _insight_app
-    if _insight_app is None:
-        from insightface.app import FaceAnalysis
-        root_dir = str(INSIGHTFACE_ROOT.resolve()) if (INSIGHTFACE_ROOT / "models" / "buffalo_l").exists() else None
-        kwargs = {"root": root_dir} if root_dir else {}
-        app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"], **kwargs)
-        app.prepare(ctx_id=-1, det_size=(320, 320))
-        _insight_app = app
-    return _insight_app
+    """Fail closed for callers that require facial landmarks or identity embeddings."""
+    raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: facial landmark and identity model unavailable")
 
 
 def _lens_mask_from_kps(h: int, w: int, kps: np.ndarray) -> np.ndarray:
