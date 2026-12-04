@@ -28,6 +28,16 @@ _APP_FILES = {
     # application file. It was missing while adaptive wide-hair framing
     # changed that geometry.
     "pipelines/school_id_framing.py",
+    # Same rule, same omission. Both are reached on the live uniform route
+    # (main.py -> uniform_swap.orchestrator) and both decide what the delivered
+    # photograph looks like: quality_validator decides whether a portrait
+    # passes quality validation at all, and image_normalizer computes the
+    # passport framing geometry that school_id_framing then crops to. Both were
+    # modified -- the texture gate's fail-open paths and the crown sanity clamp
+    # -- while outside this set, so the bundle stayed "verified" across a change
+    # to whether a portrait is deliverable.
+    "pipelines/uniform_swap/quality_validator.py",
+    "pipelines/uniform_swap/image_normalizer.py",
 }
 
 
