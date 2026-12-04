@@ -549,6 +549,85 @@ class UniformReferenceAnalyzer:
             "pattern_orientation": orientation,
         }
 
+    def _locate_collar_band(
+        self, rgb: np.ndarray, fg: np.ndarray, y_min: int, gh: int, h: int,
+    ) -> int:
+        """Return the bottom row of the collar band, excluding any face/head.
+
+        The 24%-of-bounding-box fraction below assumes the foreground mask IS
+        the garment. On a worn-photo reference (a student photographed in the
+        uniform, not a flat cutout) the foreground also includes the head, so
+        24% of the full bounding box can land inside the face or hair instead
+        of the collar -- a fixed fraction has no way to know the head is
+        there. Detect a face with the commercially admitted YuNet detector
+        (pipelines.phase2_planner, the same one the rest of the product
+        uses) and, when found, start the collar band below the chin instead
+        of at the top of the bounding box.
+
+        Face detection is a refinement, not a safety gate: if it is
+        unavailable or finds nothing, this returns the original fixed-fraction
+        estimate so a flat garment cutout (no head at all) is unaffected.
+        """
+        collar_y2 = y_min + int(0.24 * gh)
+        try:
+            from pipelines.phase2_planner import classify_uniform_reference
+            info = classify_uniform_reference(rgb)
+            if info.get("ref_class") == "PERSON_WEARING_UNIFORM" and "bbox" in info:
+                _, _, _, fy2 = info["bbox"]
+                chin_y = int(round(float(fy2)))
+                # A small margin below the chin so the band starts at the
+                # collar's own top edge rather than on the jawline.
+                below_chin = chin_y + max(4, int(0.06 * gh))
+                # Never let face detection push the band lower than it would
+                # otherwise be (a false-positive face below the real collar
+                # must not blind the analyser to the real collar above it).
+                collar_y2 = max(collar_y2, min(below_chin + int(0.24 * gh), y_min + gh))
+        except Exception as exc:
+            logger.debug("[REFERENCE_ANALYZER] Face-aware collar band skipped: %s", exc)
+        return collar_y2
+
+    def _measure_collar_notch(
+        self, fg: np.ndarray, y_min: int, collar_y2: int, mid_x: int,
+        x_min: int, x_max: int,
+    ) -> Optional[float]:
+        """Measure the collar's own drawn outline: does the front open in a V?
+
+        For each column in the collar band, find where the garment's opaque
+        silhouette begins (scanning down from the band's top). A
+        pointed/folded collar's front opens in a V, so the silhouette begins
+        measurably LOWER at the horizontal centre than at the sides. A
+        rounded (Peter Pan) collar is flat or closed at the centre by
+        comparison. Returns the normalised centre-vs-side depth, or None when
+        the band carries no usable outline (for example a flat rectangular
+        cutout that draws no collar silhouette at all, or a band degenerate
+        after face exclusion) -- callers must fall back to another signal in
+        that case rather than treat None as "rounded".
+        """
+        band = fg[y_min:collar_y2 + 1]
+        if band.shape[0] < 6:
+            return None
+        gw = max(1, x_max - x_min)
+        quarter = max(1, int(gw * 0.12))
+
+        def col_top(x: int) -> Optional[int]:
+            if x < 0 or x >= band.shape[1]:
+                return None
+            col = np.flatnonzero(band[:, x])
+            return int(col[0]) if col.size else None
+
+        centre = [col_top(mid_x + d) for d in range(-2, 3)]
+        centre = [c for c in centre if c is not None]
+        left = [col_top(x_min + quarter + d) for d in range(-2, 3)]
+        left = [c for c in left if c is not None]
+        right = [col_top(x_max - quarter + d) for d in range(-2, 3)]
+        right = [c for c in right if c is not None]
+        sides = left + right
+        if not centre or not sides:
+            return None
+
+        band_h = max(1.0, float(band.shape[0]))
+        return (float(np.median(centre)) - float(np.median(sides))) / band_h
+
     def _analyze_collar(
         self,
         rgb: np.ndarray,
@@ -561,13 +640,26 @@ class UniformReferenceAnalyzer:
         h: int,
         w: int,
     ) -> Dict[str, Any]:
-        """Analyze collar region (top 22% of garment) for shape, color, and opening."""
-        collar_y2 = y_min + int(0.24 * gh)
+        """Analyze collar region (top ~24% of garment) for shape, color, and opening."""
+        collar_y2 = self._locate_collar_band(rgb, fg, y_min, gh, h)
         collar_mask = fg & (np.arange(h)[:, None] <= collar_y2)
         collar_fg_px = max(1, int(np.sum(collar_mask)))
 
         collar_rgb = rgb[collar_mask]
         collar_hsv = hsv[collar_mask]
+
+        ys_band, xs_band = np.where(collar_mask)
+        band_x_min = int(xs_band.min()) if xs_band.size else 0
+        band_x_max = int(xs_band.max()) if xs_band.size else 0
+        notch_signal = self._measure_collar_notch(
+            fg, y_min, collar_y2, mid_x, band_x_min, band_x_max,
+        )
+        # Calibrated on synthetic V-notch / shallow-curve fixtures
+        # (scratch/_collar_shape_design.py): a drawn V-notch front measures
+        # ~0.8, a shallow curved front ~0.12, a flat silhouette with no drawn
+        # collar edge measures 0.0 exactly. 0.35 sits between the curved and
+        # notched cases with margin either side.
+        geometric_pointed = notch_signal is not None and notch_signal >= 0.35
 
         # Color Detection
         h_vals = collar_hsv[:, 0]
@@ -593,8 +685,21 @@ class UniformReferenceAnalyzer:
 
         if red_frac > 0.08:
             color_name = "red"
-            collar_shape = "rounded"
-            collar_type = "Peter Pan rounded collar"
+            # Colour alone cannot tell a Peter Pan collar from a red POINTED
+            # collar -- "red" says nothing about the outline. This used to set
+            # collar_shape = "rounded" unconditionally. A measured V-notch in
+            # the collar's own drawn silhouette overrides that default: when
+            # the outline itself shows a clear point, trust the outline over
+            # the colour-based convention. Absence of a notch signal (None, or
+            # below threshold) keeps the previous default, because a flat
+            # colour-only cutout with no drawn collar edge gives no evidence
+            # either way and must not be asserted as "pointed" on nothing.
+            if geometric_pointed:
+                collar_shape = "pointed"
+                collar_type = "red pointed shirt collar"
+            else:
+                collar_shape = "rounded"
+                collar_type = "Peter Pan rounded collar"
         elif is_vest_candidate:
             color_name = "light-blue check"
             collar_shape = "pointed"
@@ -855,7 +960,12 @@ class UniformReferenceAnalyzer:
         if has_tie:
             return "crisp white pointed shirt collar with a neatly knotted formal dark navy school uniform necktie"
         if color == "red":
-            return "solid red rounded collar with a natural open neckline"
+            # Was hardcoded to "rounded" regardless of shape -- the same bug
+            # as the colour->shape assignment above, in the text that
+            # actually reaches Qwen. A red collar whose outline measures as
+            # pointed must say so, or the fixed string overrides the
+            # measurement one line after it was made.
+            return f"solid red {shape} collar with a natural open neckline"
         elif color == "navy blue":
             return "solid dark navy blue pointed collar with a natural open neckline"
         elif color == "white":
@@ -889,7 +999,10 @@ class UniformReferenceAnalyzer:
         pattern_info: Dict[str, Any],
     ) -> str:
         if ref_type == "red_collar":
-            return "short-sleeved tailored school uniform shirt with red rounded collar and red sleeve cuffs"
+            # Same colour->shape bug as _analyze_collar/_build_collar_description:
+            # was hardcoded "rounded" regardless of the measured collar_shape.
+            shape = collar_info.get("collar_shape", "rounded")
+            return f"short-sleeved tailored school uniform shirt with red {shape} collar and red sleeve cuffs"
         elif ref_type == "navy_collar":
             return "short-sleeved tailored school uniform shirt with navy blue trim"
         elif ref_type == "vest":
