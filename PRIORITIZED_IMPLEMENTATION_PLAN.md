@@ -342,11 +342,12 @@ Runtime admission binds 24 application files, recorded in
 alongside the pre-existing `index.html` and `api/private_review.py`. All three
 have now been rebound and verify.
 
-Neither `quality_validator.py` nor `image_normalizer.py` is bound, so P1 and P3
-produced no mismatch — which is worth flagging in its own right: the module that
-decides whether a portrait passes quality validation, and the one that computes
-its passport geometry, both sit outside the admission record's integrity
-coverage. The refresh deliberately did **not** close that gap;
-`newly_bound_application_files` is empty, because admitting a file for the first
-time is a different decision from rebinding one that changed. **Still open and
-still needs approval.**
+P1 and P3 produced no mismatch because neither `quality_validator.py` nor
+`image_normalizer.py` was bound at all — the bundle read as verified through an
+authorised change to whether a portrait is deliverable. **Both are now bound**
+under separate authorisation: the verified set is 24 → 26 and the
+required-minimum `_APP_FILES` 14 → 16, so the qualification refuses to run
+without them. Rationale, the `_APP_FILES` self-rebind circularity and the
+verification are in
+[UPDATED_REGRESSION_BASELINE.md](UPDATED_REGRESSION_BASELINE.md). Suite
+unchanged at 95/945; release still held.
