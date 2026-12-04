@@ -316,8 +316,15 @@ classes F and G, and did not hold here.
 ## Standing restrictions still in force
 
 No Qwen inference. No photographic permits. No model downloads. No new
-dependencies. Public commercial release remains **HELD**. Runtime admission not
-refreshed. No commits made.
+dependencies. Public commercial release remains **HELD**.
+
+Two restrictions have since been lifted by explicit authorisation, and only
+those two: the work was **committed and pushed** (8 commits, through `6ad67eb`),
+and **runtime admission was refreshed**, repairing all three `application_sha256`
+mismatches so all 24 bound files verify. The refresh rebound stale hashes only —
+it admitted no new file, changed no admission status, and left `blocks` empty,
+`diffusion_invocations` at 0 and the release posture held. Detail in
+[UPDATED_REGRESSION_BASELINE.md](UPDATED_REGRESSION_BASELINE.md).
 
 Three production files have now been modified under explicit authorisation —
 `pipelines/qwen_edit_pipeline.py` (P0 option 1),
@@ -328,12 +335,18 @@ threshold was lowered: P1 repurposed an existing constant as a validity
 threshold and left the 0.40 / 2.2 band intact; P3 widened a sanity window while
 keeping the check it exists for.
 
-Runtime admission binds 24 application files. `qwen_edit_pipeline.py` is one of
-them, so P0 added a third hash mismatch alongside the pre-existing `index.html`
-and `api/private_review.py`. Neither `quality_validator.py` nor
-`image_normalizer.py` is bound, so P1 and P3 add no mismatch — which is worth
-flagging in its own right: the module that decides whether a portrait passes
-quality validation, and the one that computes its passport geometry, both sit
-outside the admission record's integrity coverage. Recorded as an observation
-only; the record was **not** refreshed or extended, per the standing
-restriction.
+Runtime admission binds 24 application files, recorded in
+`scratch/uniform_qualification/runtime_admission.json` — **not** in
+`COMMERCIAL_MODEL_INVENTORY.json`, as an earlier draft of this plan stated.
+`qwen_edit_pipeline.py` is one of the 24, so P0 added a third hash mismatch
+alongside the pre-existing `index.html` and `api/private_review.py`. All three
+have now been rebound and verify.
+
+Neither `quality_validator.py` nor `image_normalizer.py` is bound, so P1 and P3
+produced no mismatch — which is worth flagging in its own right: the module that
+decides whether a portrait passes quality validation, and the one that computes
+its passport geometry, both sit outside the admission record's integrity
+coverage. The refresh deliberately did **not** close that gap;
+`newly_bound_application_files` is empty, because admitting a file for the first
+time is a different decision from rebinding one that changed. **Still open and
+still needs approval.**

@@ -168,20 +168,41 @@ Detail: [REMAINING_108_TEST_FAILURE_CLASSIFICATION.md](REMAINING_108_TEST_FAILUR
 
 ## Release posture
 
-Unchanged. `public_release: "held"`. Runtime admission was **not** refreshed.
-There are now **three** recorded-hash mismatches in `application_sha256`:
+`public_release: "held"` — unchanged, and unchanged by the refresh below.
 
-| File | Recorded | Actual |
-|---|---|---|
-| `index.html` | `71d52a1f…` | `bc3f25f2…` |
-| `api/private_review.py` | `7f4f91c4…` | `40183556…` |
-| `pipelines/qwen_edit_pipeline.py` | `4634f0ef…` | `24c1028a…` |
+**Runtime admission has since been refreshed under explicit authorisation.**
+All three `application_sha256` mismatches are repaired and all 24 bound files
+now verify:
 
-The first two predate this work (both from commit 5f7d0ae). The third is the
-authorised P0 change. None were repaired — the record is not to be hand-edited,
-and refreshing admission is outside this work.
+| File | Was | Now | Cause |
+|---|---|---|---|
+| `index.html` | `71d52a1f…` | `bc3f25f2…` | 5f7d0ae, private review UI |
+| `api/private_review.py` | `7f4f91c4…` | `40183556…` | 5f7d0ae, `_summary` hardening |
+| `pipelines/qwen_edit_pipeline.py` | `4634f0ef…` | `d9cd2183…` | 789d294 (P0) + 11f7476 (dead wrapper) |
+
+**Correction to this document.** It located the record in
+`COMMERCIAL_MODEL_INVENTORY.json`. It is not there. The bound hashes live in
+`scratch/uniform_qualification/runtime_admission.json`, which is gitignored
+runtime state, verified by `pipelines/qwen_uniform_qualification.py:100-111`.
+The earlier `24c1028a…` figure for the pipeline was also a stale reading;
+the measured value was `d9cd2183…`.
+
+The refresh followed the record's own convention — a new `latest_refresh` entry
+chaining to its predecessor by `previous_record_sha256`
+(`841868ef…` → `c417c837…`), checkpoint `1c72564` → `6ad67eb`, with the older
+`refreshed_from` entry preserved. Each rebound file carries a `change_review`
+note, since binding a hash attests the content is admitted. Verified minimal:
+every other key — `artifacts`, `gpu_receipts`, `evidence`, `python_sha256`,
+licensing confirmations — is byte-identical, `blocks` stays `[]`,
+`diffusion_invocations` stays 0, and no model, dependency or inference path was
+added. No authorization grant was rewritten; all 11 were already expired, so
+nothing was invalidated. Full suite unchanged at 95/945.
 
 `pipelines/uniform_swap/quality_validator.py` is **not** among the 24 bound
 files, so P1 produced no mismatch. Flagged as an observation: the module that
 decides whether a portrait passes quality validation sits outside the admission
-record's integrity coverage. The record was not extended.
+record's integrity coverage, as does `image_normalizer.py` which computes the
+passport geometry. **The refresh did not extend coverage** —
+`newly_bound_application_files` is empty, because rebinding stale hashes and
+admitting new files are different decisions. Extending the bound set still needs
+its own approval.
