@@ -84,11 +84,13 @@ def _serialize(v):
 def _deserialize(raw: dict) -> dict:
     result = {}
     for k, v in raw.items():
-        if k in ("config", "metadata", "_timing", "analysis", "quality_gate", "school_id_review"):
+        if k in ("config", "metadata", "_timing", "analysis", "quality_gate", "school_id_review",
+                 "quality_findings", "defects"):
             try:
-                result[k] = json.loads(v) if isinstance(v, str) and v else (v if isinstance(v, dict) else {})
+                result[k] = json.loads(v) if isinstance(v, str) and v else (
+                    v if isinstance(v, (dict, list)) else {})
             except Exception:
-                result[k] = {}
+                result[k] = [] if k in ("quality_findings", "defects") else {}
         elif k in ("progress", "retry_count", "queue_position"):
             try:
                 result[k] = int(float(v))

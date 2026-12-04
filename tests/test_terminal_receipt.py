@@ -93,6 +93,17 @@ class StrictReadTests(unittest.TestCase):
         with mock.patch.object(job_store, "_r", return_value=Live()):
             self.assertEqual(job_store.get_job("job-1", strict=True)["school_id_review"], approval)
 
+    def test_photographic_findings_round_trip_as_visible_lists(self):
+        class Live:
+            def hgetall(self, _key):
+                return {"quality_findings": json.dumps(["Lighting: inspect shadow"]),
+                        "defects": json.dumps(["Fine hair edge needs review"])}
+
+        with mock.patch.object(job_store, "_r", return_value=Live()):
+            job = job_store.get_job("job-1", strict=True)
+        self.assertEqual(job["quality_findings"], ["Lighting: inspect shadow"])
+        self.assertEqual(job["defects"], ["Fine hair edge needs review"])
+
 
 class TerminalReceiptTests(unittest.TestCase):
     def setUp(self):
