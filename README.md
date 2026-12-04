@@ -1,8 +1,12 @@
 # Vsoul Studio
 
-Local Qwen Image Edit + Qwen-VL Enhance and Uniform app. Client UI is `index.html`.
+Local Qwen Image Edit app for photo enhancement and uniform workflows. Client UI is `index.html`.
 
-## Setup
+## Commercial release status
+
+The local Enhance endpoint defaults to Qwen. The explicit offline mode uses optical restoration and the hash-verified CPU BiRefNet package. Unverified model workflows are blocked at their own entry points, and retired model loaders stay disabled. Local development availability does not clear production distribution. See the [model license registry](MODEL_LICENSE_REGISTRY.md) for the release decision.
+
+## Development setup
 
 ```bash
 python -m venv .venv
@@ -13,6 +17,8 @@ python download_models.py
 python main.py
 ```
 
-`download_models.py` downloads only the models used by this workspace: Qwen Image Edit 2511, Qwen2.5-VL analysis, BiRefNet-HR matting, SCHP human parsing, and the optional local 2x/4x export model.
+`download_models.py` downloads only the models used by this workspace: Qwen Image Edit 2511, BiRefNet-HR matting, and the optional local 2x/4x export model.
+
+Uniform workflows that require facial landmarks or identity embeddings currently stop with a model-unavailable error. The local image-analysis fallbacks still provide basic portrait and fitting plans.
 
 Open http://127.0.0.1:8000

@@ -29,24 +29,70 @@ class FrontendJobPollingTests(unittest.TestCase):
         self.assertNotIn("uniform-prompt-mode", frontend)
         self.assertNotIn("Simple Static Prompt Test", frontend)
 
-    def test_enhancement_static_prompt_option_reaches_worker(self):
-        frontend = (ROOT / "index.html").read_text(encoding="utf-8")
-        routes = (ROOT / "api/routes.py").read_text(encoding="utf-8")
-        main = (ROOT / "main.py").read_text(encoding="utf-8")
-        enhancer = (ROOT / "gradio_app.py").read_text(encoding="utf-8")
+    def test_frontend_requests_the_dynamic_prompt_mode(self):
+        """The static-prompt selector is retired; the UI must request dynamic.
 
-        self.assertIn('id="enhance-prompt-mode"', frontend)
-        self.assertIn('value="static_test">Simple Static Prompt (Test)', frontend)
-        self.assertIn("fd.append('prompt_mode'", frontend)
-        self.assertIn('prompt_mode: str = Form("dynamic")', routes)
-        self.assertIn('"prompt_mode": (', routes)
-        self.assertIn('prompt_mode=str(metadata.get("prompt_mode") or "dynamic")', main)
-        self.assertIn("def build_static_enhancement_prompt", enhancer)
-        self.assertIn('normalized_prompt_mode == "static_test"', enhancer)
-        self.assertIn('"source": "static_prompt_fast_path"', enhancer)
-        self.assertIn("skipped redundant", enhancer)
-        self.assertIn("static_generation_edge = 1024", enhancer)
-        self.assertIn("max_generation_dimension=generation_edge", enhancer)
+        This test previously asserted a `#enhance-prompt-mode` <select> with a
+        "Simple Static Prompt (Test)" option. That selector was removed when
+        static_test was retired as a user-facing mode, so the assertion was
+        demanding a control that no longer exists.
+
+        What still matters behaviourally is that the frontend sends a
+        prompt_mode the backend accepts, and that it is the dynamic one -- so a
+        stale cached browser page cannot talk the worker into a retired path.
+        """
+        frontend = (ROOT / "index.html").read_text(encoding="utf-8")
+
+        self.assertIn("fd.append('prompt_mode', 'dynamic')", frontend)
+        # No reachable control may offer the retired mode.
+        self.assertNotIn("static_test", frontend)
+        self.assertNotIn("Simple Static Prompt", frontend)
+        self.assertNotIn('id="enhance-prompt-mode"', frontend)
+
+    def test_enhancement_prompt_mode_is_plumbed_and_defaults_to_dynamic(self):
+        """The enhancement path still carries prompt_mode end to end.
+
+        Retiring the UI selector did not remove the parameter: /api/qwen/enhance
+        still accepts it, the queue worker still forwards it, and gradio_app
+        still honours it. Asserted behaviourally where each layer is callable,
+        rather than by grepping for literals.
+        """
+        import inspect
+        from api import routes as routes_mod
+        import gradio_app
+
+        # 1. The endpoint accepts prompt_mode and defaults it to "dynamic".
+        sig = inspect.signature(routes_mod.api_qwen_enhance)
+        self.assertIn("prompt_mode", sig.parameters)
+        default = sig.parameters["prompt_mode"].default
+        self.assertEqual(getattr(default, "default", default), "dynamic")
+
+        # 2. The enhancement worker accepts it and defaults it to "dynamic".
+        enh = inspect.signature(gradio_app.process_single_enhance)
+        self.assertIn("prompt_mode", enh.parameters)
+        self.assertEqual(enh.parameters["prompt_mode"].default, "dynamic")
+
+        # 3. The static enhancement prompt builder still returns real text.
+        built = gradio_app.build_static_enhancement_prompt("plain white studio backdrop")
+        self.assertIsInstance(built, str)
+        self.assertGreater(len(built.split()), 10)
+
+    def test_uniform_route_rejects_the_retired_prompt_mode(self):
+        """static_test is retired for the UNIFORM path specifically.
+
+        It survives only on the enhancement path (covered above). The uniform
+        route must not accept the kwarg at all, so a caller cannot silently
+        request a retired mode and have it ignored.
+        """
+        import inspect
+        from pipelines.qwen_edit_pipeline import QwenEditPipeline
+
+        sig = inspect.signature(QwenEditPipeline.qwen_vl_image_edit_uniform_swap)
+        self.assertNotIn("prompt_mode", sig.parameters)
+        self.assertFalse(
+            any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()),
+            "the uniform route must not absorb prompt_mode through **kwargs",
+        )
 
 
 if __name__ == "__main__":

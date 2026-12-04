@@ -29,10 +29,14 @@ python download_models.py
 # integration — use it if a suite fails on import with a kernels/DLL error.
 .venv/Scripts/python.exe _run_tests.py tests.test_uniform_prompt
 
-# Run one real static_test uniform swap end-to-end against the working tree
-# (fixed uploads from job fc7db399, no server) — the only way to exercise the
-# full GPU path, since tests never load models.
-.venv/Scripts/python.exe _run_static_job.py [job_id]
+# Run one real uniform swap end-to-end against the working tree (no server) —
+# the only way to exercise the full GPU path, since tests never load models.
+# Runs a real Qwen generation.
+#
+# The default fc7db399 fixtures live in gitignored uploads/, so a fresh clone
+# must pass its own pair; the script exits 2 with the paths named if they are
+# absent, before loading any model.
+.venv/Scripts/python.exe _run_static_job.py [job_id] [person_image] [uniform_template]
 ```
 
 All relative paths (`models/`, `uploads/`, `outputs/`, `scratch/`, `config/`) resolve from the working directory — always run from the project root.
@@ -86,7 +90,9 @@ Target hardware is a ~8 GB laptop GPU, so [pipelines/qwen_edit_pipeline.py](pipe
 6. Post-generation review and repair: `_has_acceptable_portrait_identity` / `check_uniform_identity` ([uniform_review.py](pipelines/uniform_review.py)) gate the candidate; `_lock_uniform_source_head` pastes the source head back only when identity drifted. Then badge cleanup ([uniform_badge_cleanup.py](pipelines/uniform_badge_cleanup.py)), backdrop normalization, accessory/hair restoration, tone finishing ([uniform_finishing.py](pipelines/uniform_finishing.py), [face_masked_retinex.py](pipelines/face_masked_retinex.py)).
 7. Final deliverable is `outputs/{job_id}_uniform.png` at 300 DPI; `_cleanup_successful_uniform_artifacts` deletes the dozens of intermediate debug PNGs on success and keeps them on failure.
 
-`prompt_mode` is `"dynamic"` (default) or `"static_test"` — static reuses a cached VL plan plus a fixed HEAD LOCK/HAIR LOCK prompt and a lower CFG for a more source-faithful, reproducible result. The UI's selector maps "Simple Static Prompt" → `static_test`.
+Uniform swap is **dynamic only**. `static_test` is retired for this path: `qwen_vl_image_edit_uniform_swap` does not accept a `prompt_mode` argument, and there is no UI selector — `index.html` hardcodes `fd.append('prompt_mode', 'dynamic')`. `_build_universal_static_uniform_prompt` ([pipelines/qwen_edit_pipeline.py](pipelines/qwen_edit_pipeline.py)) is unreachable leftover scaffolding. Pinned by `tests/test_uniform_dynamic_only.py` and `tests/test_frontend_job_polling.py`.
+
+`prompt_mode` still exists on the separate **enhancement** path (`/api/qwen/enhance` → `gradio_app.process_single_enhance`), where `"static_test"` selects `build_static_enhancement_prompt`. It defaults to `"dynamic"` and no shipped UI control sets it otherwise.
 
 ### Legacy / unused code
 
