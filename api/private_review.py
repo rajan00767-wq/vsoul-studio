@@ -78,12 +78,28 @@ def _summary(job_id: str, job: dict) -> dict:
     if isinstance(metadata, str):
         try: metadata = json.loads(metadata)
         except ValueError: metadata = {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+    rejection = job.get("operator_rejection") or {}
+    if isinstance(rejection, str):
+        try: rejection = json.loads(rejection)
+        except (TypeError, ValueError): rejection = {}
+    if not isinstance(rejection, dict):
+        rejection = {}
+    findings = job.get("defects") or job.get("quality_findings") or []
+    if isinstance(findings, str):
+        try: findings = json.loads(findings)
+        except (TypeError, ValueError): findings = [findings]
+    if not isinstance(findings, list):
+        findings = [findings] if findings else []
     return {
         "job_id": job_id, "status": job.get("status"), "stage": job.get("stage"),
         "progress": int(job.get("progress") or 0), "message": job.get("message") or "",
-        "error": job.get("error_message") or "", "findings": job.get("defects") or job.get("quality_findings") or [],
+        "error": job.get("error_message") or "", "findings": findings,
         "original_filename": job.get("original_filename") or metadata.get("original_filename") or Path(job.get("input_path") or "photo.png").name,
         "review": job.get("school_id_review") or {},
+        "operator_rejection": rejection,
+        "synthetic_fixture": job.get("synthetic_fixture") is True or metadata.get("synthetic_fixture") is True,
     }
 
 
