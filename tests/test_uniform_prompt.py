@@ -8,7 +8,7 @@ import unittest
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -679,15 +679,51 @@ class UniformPromptTests(unittest.TestCase):
         self.assertLessEqual(len(tilted.split()), 140)
 
     def test_portrait_vl_uses_focused_hair_analysis(self):
+        """The focused hair crop is still produced; the VL retry pass is gone.
+
+        Six of this test's eight assertions named a second, hair-only Qwen2.5-VL
+        retry pass (`_HAIR_RETRY_PROMPT`, `hair_path`, `hair_response`, and the
+        three prompt sentences it carried). The licensing remediation retired
+        Qwen2.5-VL, so that pass was removed deliberately and must not be
+        re-asserted -- making those assertions pass again would require
+        restoring a restricted model.
+
+        What survived is the *geometric* half: `make_hair_inspection_crop` still
+        runs, and `hair_observations_raw` is still the key three consumers read
+        (`qwen_edit_pipeline` at two sites, `gradio_app`). That crop is pure
+        OpenCV geometry, so it is assertable without any model.
+        """
+        from pipelines.uniform_vl_analyzer import make_hair_inspection_crop
+
         source = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(encoding="utf-8")
-        self.assertIn("hair_prompt = {self._HAIR_RETRY_PROMPT!r}", source)
-        self.assertIn("hair_inspection = make_hair_inspection_crop(image)", source)
-        self.assertIn('head_crop = Image.open(hair_path).convert("RGB")', source)
-        self.assertIn('"hair_raw": hair_response', source)
-        self.assertIn('result["hair_observations_raw"] = hair_parsed', source)
-        self.assertIn("Eyeglass frames and temples", source)
-        self.assertIn("hair behind each ear", source)
-        self.assertIn("objects physically attached to hair", source)
+        # The retired VL retry pass must stay retired.
+        for retired in ("_HAIR_RETRY_PROMPT", "hair_response", '"hair_raw"'):
+            self.assertNotIn(
+                retired, source,
+                f"{retired} belongs to the retired Qwen2.5-VL hair retry pass",
+            )
+        # The surviving contract: the crop, and the key its consumers read.
+        self.assertIn("hair_observations_raw", source)
+
+        # A crop that keeps the whole visible hair: taller than the face box and
+        # anchored at or above the face, or the hair ends fall outside it.
+        portrait = Image.new("RGB", (400, 600), (240, 240, 240))
+        draw = ImageDraw.Draw(portrait)
+        draw.ellipse((150, 60, 250, 170), fill=(40, 30, 25))    # hair crown
+        draw.ellipse((165, 100, 235, 190), fill=(205, 170, 145))  # face
+        crop = make_hair_inspection_crop(portrait)
+        self.assertIsInstance(crop, Image.Image)
+        crop_w, crop_h = crop.size
+        self.assertGreater(crop_w, 0)
+        self.assertGreater(crop_h, 0)
+        self.assertLessEqual(crop_w, 400)
+        self.assertLessEqual(crop_h, 600)
+        # Must not degenerate to a face-tight box: the hair needs vertical room.
+        self.assertGreater(
+            crop_h, 90,
+            "crop is shorter than the face itself, so tied hair ends would be "
+            "outside the region the analyzer inspects",
+        )
 
     def test_uniform_generation_reads_hair_from_source_pixels(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
