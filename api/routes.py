@@ -471,6 +471,15 @@ async def download_result(job_id: str):
     job = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
         raise HTTPException(404, "Job not found")
+    metadata = job.get("metadata") or {}
+    if isinstance(metadata, str):
+        try:
+            import json
+            metadata = json.loads(metadata)
+        except ValueError:
+            metadata = {}
+    if job.get("private_qualification") or metadata.get("type") == "qwen_uniform_internal_qualification":
+        raise HTTPException(404, "Private result not found")
     if job["status"] != "done":
         raise HTTPException(400, f"Job not complete. Status: {job['status']}")
 
@@ -490,6 +499,15 @@ async def download_result_jpg(job_id: str):
     job = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
         raise HTTPException(404, "Job not found")
+    metadata = job.get("metadata") or {}
+    if isinstance(metadata, str):
+        try:
+            import json
+            metadata = json.loads(metadata)
+        except ValueError:
+            metadata = {}
+    if job.get("private_qualification") or metadata.get("type") == "qwen_uniform_internal_qualification":
+        raise HTTPException(404, "Private result not found")
     if job["status"] != "done":
         raise HTTPException(400, f"Job not complete. Status: {job['status']}")
 

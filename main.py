@@ -175,12 +175,16 @@ async def _execute_queued_job(job_id: str, job: dict):
                 _js.update_job(job_id, status="processing", stage="qualification",
                                progress=min(99, percent), message=message)
 
-            await asyncio.to_thread(run_qualification, job_id, qualification_progress)
+            qualification_candidate = await asyncio.to_thread(run_qualification, job_id, qualification_progress)
             if (_js.get_job(job_id) or {}).get("status") != "cancelled":
+                source_name = Path(job.get("input_path") or "photograph.png").name
                 _js.update_job(
                     job_id, status="qualification_review", stage="qualification_review",
                     progress=100, message="Internal qualification artifacts are ready for local review",
-                    output_path="", result_url="",
+                    output_path="", result_url="", diagnostic_path=str(qualification_candidate),
+                    original_filename=job.get("original_filename") or source_name,
+                    private_qualification=True, school_id_operator_review=True,
+                    school_id_delivery_eligible=False,
                 )
             return
         if not LIVE_ONLY:
@@ -889,6 +893,8 @@ async def serve_frontend():
 
 
 app.include_router(api_router, prefix="/api")
+from api.private_review import router as private_review_router
+app.include_router(private_review_router, prefix="/api")
 
 
 # ─── WebSocket: stream job progress from Redis ────────────────────────────────

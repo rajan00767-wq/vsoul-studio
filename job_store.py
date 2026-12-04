@@ -106,7 +106,7 @@ def _deserialize(raw: dict) -> dict:
 
 # ─── Public API ───────────────────────────────────────────────────────────────
 
-def create_job(job_id: str, data: dict) -> None:
+def create_job(job_id: str, data: dict, *, strict: bool = False) -> None:
     now = time.time()
     data.setdefault("created_at", now)
     data.setdefault("updated_at", now)
@@ -114,6 +114,8 @@ def create_job(job_id: str, data: dict) -> None:
     flat = {k: _serialize(v) for k, v in data.items()}
 
     r = _r()
+    if strict and r is None:
+        raise JobStoreUnavailable("Redis is unavailable; strict job creation is disabled")
     if r is not None:
         try:
             r.hset(_jkey(job_id), mapping=flat)
@@ -121,6 +123,8 @@ def create_job(job_id: str, data: dict) -> None:
             logger.info("[JOB_CREATED] job=%s (Redis)", job_id)
             return
         except Exception as e:
+            if strict:
+                raise JobStoreUnavailable(f"Redis could not create {job_id}: {e}") from e
             logger.warning("[JOB_STORE] Redis unavailable, falling back to memory (%s)", e)
 
     _MEM_JOBS[job_id] = flat
@@ -146,6 +150,8 @@ def get_job(job_id: str, *, strict: bool = False) -> dict | None:
     still works when Redis is genuinely absent.
     """
     r = _r()
+    if strict and r is None:
+        raise JobStoreUnavailable(f"Redis is unavailable; existence of {job_id} is unknown")
     if r is not None:
         try:
             raw = r.hgetall(_jkey(job_id))
@@ -161,27 +167,32 @@ def get_job(job_id: str, *, strict: bool = False) -> dict | None:
     return _deserialize(raw)
 
 
-def update_job(job_id: str, **fields) -> None:
+def update_job(job_id: str, *, strict: bool = False, **fields) -> None:
     fields.setdefault("updated_at", time.time())
     flat = {k: _serialize(v) for k, v in fields.items()}
 
     r = _r()
+    if strict and r is None:
+        raise JobStoreUnavailable(f"Redis is unavailable; strict update for {job_id} was not stored")
     if r is not None:
         try:
             r.hset(_jkey(job_id), mapping=flat)
             r.expire(_jkey(job_id), JOB_TTL)
             return
-        except Exception:
-            pass
+        except Exception as error:
+            if strict:
+                raise JobStoreUnavailable(f"Redis could not update {job_id}: {error}") from error
 
     if job_id not in _MEM_JOBS:
         _MEM_JOBS[job_id] = {}
     _MEM_JOBS[job_id].update(flat)
 
 
-def push_to_queue_priority(job_id: str, priority: str = "normal") -> int:
+def push_to_queue_priority(job_id: str, priority: str = "normal", *, strict: bool = False) -> int:
     key = QUEUE_KEYS.get(priority, QUEUE_KEYS["normal"])
     r = _r()
+    if strict and r is None:
+        raise JobStoreUnavailable("Redis is unavailable; strict queue submission is disabled")
     if r is not None:
         try:
             for k in _POP_ORDER:
@@ -193,6 +204,8 @@ def push_to_queue_priority(job_id: str, priority: str = "normal") -> int:
             logger.info("[QUEUE_PUSHED] job=%s priority=%s pos=%d", job_id, priority, pos)
             return pos
         except Exception:
+            if strict:
+                raise JobStoreUnavailable(f"Redis could not enqueue {job_id}")
             pass
 
     # Memory queue fallback

@@ -58,6 +58,12 @@ class StrictReadTests(unittest.TestCase):
         with mock.patch.object(job_store, "_r", return_value=None):
             self.assertEqual(job_store.get_job("job-1")["status"], "processing")
 
+    def test_strict_read_does_not_fall_back_when_redis_is_unavailable(self):
+        job_store._MEM_JOBS["job-1"] = {"status": "qualification_review"}
+        with mock.patch.object(job_store, "_r", return_value=None):
+            with self.assertRaises(job_store.JobStoreUnavailable):
+                job_store.get_job("job-1", strict=True)
+
     def test_missing_job_is_still_none_under_strict(self):
         """strict must not turn a genuinely absent job into an error."""
         class Empty:
