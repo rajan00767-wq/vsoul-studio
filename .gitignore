@@ -29,6 +29,13 @@ dump.rdb
 # the only way to exercise the full GPU path, since tests never load models.
 !_run_tests.py
 !_run_static_job.py
+# Acceptance evidence bundles and comparison sheets. The reports that cite them
+# are tracked; the ~11M of binaries they cite are not -- git keeps every version
+# of a binary forever, and these are regenerated per release, not edited.
+# vsoul_studio_uniform_swap_code.zip predates this rule and stays tracked.
+V13_3_*_EVIDENCE.zip
+V13_3_*_COMPARISON.jpg
+vsoul_enhancement_bulk_code.zip
 external/
 third_party/
 Ultralytics/

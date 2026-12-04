@@ -1,0 +1,227 @@
+{
+  "recorded_at_utc": "2026-12-04",
+  "head": "5f7d0aedc2caab047b0eadcebddcb5e9f599eeec",
+  "branch": "v13.3-production-stabilization",
+  "stash_count": 0,
+  "preservation": {
+    "stash": false,
+    "reset": false,
+    "revert": false,
+    "clean": false,
+    "commit": false,
+    "working_tree_modified_by_this_task": false
+  },
+  "modified_tracked_files": [
+    {
+      "path": "COMMERCIAL_MODEL_INVENTORY.json",
+      "present_in_worktree": true,
+      "worktree_sha256": "8c8e1762f99d276196fe1f2515d6f86356869d5295209761bd305b01759059d0",
+      "head_blob": "d4bbf9a928dc146fb430e6cea35767789eba2c6b",
+      "worktree_bytes": 6301,
+      "state": "modified"
+    },
+    {
+      "path": "README.md",
+      "present_in_worktree": true,
+      "worktree_sha256": "f1bcbce6dc90e085ca730baf4ea3308490d764b470d421e0e7bb1d780f5d4b3c",
+      "head_blob": "ad4508bcd094905fd34e337838bffd5a645dedaa",
+      "worktree_bytes": 1196,
+      "state": "modified"
+    },
+    {
+      "path": "V13_3_42_DEDICATED_ENHANCEMENT_REPORT.md",
+      "present_in_worktree": true,
+      "worktree_sha256": "4529323c50880348bd4bb3599c96cc432348ddeb64ec3cbbcc34c6f40b38947a",
+      "head_blob": "3366e1c6dfd93b9dbda952cd135367a0f1f40535",
+      "worktree_bytes": 5876,
+      "state": "modified"
+    },
+    {
+      "path": "api/uniform_submission.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "a1a85534966472a68f098d5972b2b17dfe320ffdf136af147d0283afa92e5c07",
+      "head_blob": "fcdcb972e4567699404dc141088eb5683dc1f4f9",
+      "worktree_bytes": 4863,
+      "state": "modified"
+    },
+    {
+      "path": "download_models.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "47a6d31474db299afb49d649985bc49e0f876cd6c292e6fffc93ecebab568963",
+      "head_blob": "8edfd07dbf50465d754171b702b11d53311fced5",
+      "worktree_bytes": 4015,
+      "state": "modified"
+    },
+    {
+      "path": "gradio_app.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "7dc5201daeccbd2a7618e1340e3520f7b3c627bd9dcccd2441893962543f20fa",
+      "head_blob": "7aadca51df28c672ebb2cc902867c28d7cd8c2d8",
+      "worktree_bytes": 111769,
+      "state": "modified"
+    },
+    {
+      "path": "integrations/schp/__init__.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "246e1459384aaaf56167fb702c6a0ce550b191e413c31ed689eeec88f4ba95b9",
+      "head_blob": "c04639780cb884b17a69d286fd8bca29a6f832af",
+      "worktree_bytes": 205,
+      "state": "modified"
+    },
+    {
+      "path": "integrations/schp/modeling_schp.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "20da0496b881975bb5000e582bd1e6f218a00ff9201d071ae36dde566f9f2ccd",
+      "head_blob": "ea925249cf8ecc6cc76f0d70e54600f9044541a3",
+      "worktree_bytes": 14173,
+      "state": "modified"
+    },
+    {
+      "path": "pipelines/catvton_pipeline.py",
+      "present_in_worktree": false,
+      "worktree_sha256": null,
+      "head_blob": "7b80d2056c932499771bf7a9386bcdae0b1060ed",
+      "worktree_bytes": 0,
+      "state": "deleted"
+    },
+    {
+      "path": "pipelines/orchestrator.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "3cd78a6431776c9bd67be28f08f5d9691bee86e9736cfc2cb5d1fb065a7f8ee6",
+      "head_blob": "2768472b8f97620360d78fc539389778a3fb63ad",
+      "worktree_bytes": 119628,
+      "state": "modified"
+    },
+    {
+      "path": "pipelines/photo_restoration.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "020115a653e75177f3bf383fd2a7564a10f277a16caa82fe3eb0b9355727bc22",
+      "head_blob": "cc1058a2e56705c83179cd81b37233e9c18aa399",
+      "worktree_bytes": 135982,
+      "state": "modified"
+    },
+    {
+      "path": "pipelines/schp_service.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "4a849edda130d9742a207ea4f9e19644ddfef992c179facf16a6ab7d5086154a",
+      "head_blob": "6fccb41181521b125523be86e55561896a68973a",
+      "worktree_bytes": 1617,
+      "state": "modified"
+    },
+    {
+      "path": "pipelines/studio_uniform_pipeline.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "d0bfdfebf0852e01d3a79f3c3c7ea8d3ec3fc54e2a1a719f2051829be6cec46e",
+      "head_blob": "f92140db4470c95178c948e54532de9aceac3eb6",
+      "worktree_bytes": 39953,
+      "state": "modified"
+    },
+    {
+      "path": "pipelines/uniform_review.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "636c07c344b4ab2efcaca62d1a3b9189bb377a2cd24b80fa8c1a09c5dbaa9349",
+      "head_blob": "a200e92d04cdbaa23a483c6319a067542d1c3ab9",
+      "worktree_bytes": 7562,
+      "state": "modified"
+    },
+    {
+      "path": "pipelines/uniform_vl_analyzer.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "4090392350fffa20329d5f8f9010f80e66ec5dadf0c99470944f420ca74d44d2",
+      "head_blob": "49f67ed354299bfe099e0a499e4a1c0fb93f9809",
+      "worktree_bytes": 49116,
+      "state": "modified"
+    },
+    {
+      "path": "pipelines/vton_compositor.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "6548349929877b9d2751022266510314fa2f1132143c7a9e3a7e923dbb047d45",
+      "head_blob": "74769d6809940b501264839d33a2721611fab9fc",
+      "worktree_bytes": 18667,
+      "state": "modified"
+    },
+    {
+      "path": "requirements.txt",
+      "present_in_worktree": true,
+      "worktree_sha256": "4621f1c782ecee136af8ea6379780cc0070e882331301760edcaf4a45e9031c6",
+      "head_blob": "7d848ba435a2ec2087afd5a345319110b1ca37ce",
+      "worktree_bytes": 969,
+      "state": "modified"
+    },
+    {
+      "path": "scripts/package_enhancement_zip.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "a088fdb980c88d5ad7384cd99f84a9d2b5955feb7d56e2b09b7e2330cddaa8d1",
+      "head_blob": "2379e15b8626a9f3fb65786adac9b695a3fa10f6",
+      "worktree_bytes": 5918,
+      "state": "modified"
+    },
+    {
+      "path": "scripts/v13_3_24_matte.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "2b41dc1e54836952795aee1d0ce8a9ed89c2922575a79d2d3f9651e1b449db52",
+      "head_blob": "ca4ac76c0bde3227a101041c187e6b82956be7b3",
+      "worktree_bytes": 5281,
+      "state": "modified"
+    },
+    {
+      "path": "tests/test_commercial_license_enforcement.py",
+      "present_in_worktree": true,
+      "worktree_sha256": "890c94aa2912e492c7e41158084f6eb3c33dfdd583fd544aaee66623cd155b1b",
+      "head_blob": "6dbeacca19f32d46dbfca740473ddd830c12a470",
+      "worktree_bytes": 1836,
+      "state": "modified"
+    }
+  ],
+  "untracked_paths": [
+    ".claude/",
+    ".venv_litert_v13_3_42/",
+    "APPLICATION_DEPENDENCY_MANIFEST_PROPOSAL.json",
+    "APPLICATION_LICENSE_ENFORCEMENT_REPORT.md",
+    "FINAL_STABILIZATION_AUDIT.json",
+    "FINAL_STABILIZATION_AUDIT.md",
+    "V13_3_13_ARCHITECTURE_COMPARISON.md",
+    "V13_3_13_CUSTOM_MODEL_FEASIBILITY_REPORT.md",
+    "V13_3_13_MULTI_IMAGE_VALIDATION_PLAN.md",
+    "V13_3_13_TRAINING_COST_ESTIMATE.md",
+    "V13_3_13_TRAINING_DATA_STRATEGY.md",
+    "V13_3_43_ADAPTIVE_ENHANCEMENT_REPORT.md",
+    "V13_3_43_BACKGROUND_QUALITY_REPORT.md",
+    "V13_3_43_BATCH_PHOTOGRAPHIC_QUALITY_REPORT.md",
+    "V13_3_43_PRODUCTION_READINESS_REPORT.md",
+    "V13_3_44_1FF2AE9B_COMPARISON.jpg",
+    "V13_3_44_4434FDD2_COMPARISON.jpg",
+    "V13_3_44_7BB2ADD5_COMPARISON.jpg",
+    "V13_3_44_BACKGROUND_COMPOSITING_REPORT.md",
+    "V13_3_44_FINAL_INTEGRATION_EVIDENCE.zip",
+    "V13_3_44_FINAL_INTEGRATION_REPORT.md",
+    "V13_3_44_FINAL_PRODUCTION_READINESS_REPORT.md",
+    "V13_3_44_INTEGRATION_VALIDATION_REPORT.md",
+    "V13_3_44_LIVE_ACCEPTANCE_EVIDENCE.zip",
+    "V13_3_44_LIVE_ACCEPTANCE_REPORT.md",
+    "V13_3_44_LIVE_COMPARISON.jpg",
+    "V13_3_44_PHOTOGRAPHIC_FINISHING_REPORT.md",
+    "V13_3_44_PRODUCTION_PERFORMANCE_BASELINE.md",
+    "V13_3_44_PRODUCTION_READINESS_REPORT.md",
+    "V13_3_44_REGRESSION_RESULTS.txt",
+    "dump.rdb",
+    "pipelines/enhancement_face_review.py",
+    "pipelines/uniform_drape_pipeline.py",
+    "scratch_seam_y907.png",
+    "scratch_seam_y991.png",
+    "vsoul_enhancement_bulk_code.zip"
+  ],
+  "untracked_count": 36,
+  "deleted_tracked_files": [
+    "pipelines/catvton_pipeline.py"
+  ],
+  "clean_snapshot": {
+    "location": "C:/Users/rajan/AppData/Local/Temp/vsoul_clean_5f7d0ae",
+    "method": "git archive 5f7d0ae -> tar -x (read-only extraction outside working tree)",
+    "blob_identity_verified": true,
+    "fixture_junctions": [
+      "models",
+      "uploads"
+    ]
+  }
+}

@@ -1,0 +1,1539 @@
+{
+ "document": "UNIFORM_ANALYZER_SCHEMA_MAPPING",
+ "status": "INVESTIGATION ONLY \u2014 schema change NOT implemented; it affects all generated uniform prompts and requires separate approval",
+ "checkpoint": "5f7d0aedc2caab047b0eadcebddcb5e9f599eeec",
+ "method": "Built a real phase2_planner plan on synthetic input and diffed its keys against every vl_plan field read anywhere in pipelines/. No values were invented; absent fields are recorded as absent.",
+ "counts": {
+  "fields_consumed_by_pipeline": 82,
+  "produced_by_admitted_planner": 2,
+  "resolving_to_none_on_admitted_path": 80,
+  "retired_vl_fallback_declared_keys": 46,
+  "by_consequence_tier": {
+   "consequential_uniform_geometry": 19,
+   "consequential_identity": 15,
+   "diagnostic": 14,
+   "consequential_hair_and_accessories": 27,
+   "consequential_lighting_repair": 5,
+   "provenance": 1,
+   "consequential_other": 1
+  }
+ },
+ "admitted_plan_keys": [
+  "background_color",
+  "badge_removal_policy",
+  "collar_type",
+  "garment_components",
+  "mp_pose",
+  "neck_jewelry_policy",
+  "pose_decision",
+  "pose_instruction",
+  "schema_version",
+  "source",
+  "source_assessment",
+  "source_sha256",
+  "uniform_sha256"
+ ],
+ "note_on_the_26_figure": "The brief referenced 26 fields resolving to None. Direct measurement finds 80 of 82 consumed fields absent from the admitted plan. The earlier 26 counted only one consumer module; this count sweeps all of pipelines/.",
+ "fields": [
+  {
+   "field": "accent_trim_color",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11772"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "accent_trim_placement",
+   "consumer_count": 5,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11683",
+    "pipelines/qwen_edit_pipeline.py:11776",
+    "pipelines/qwen_edit_pipeline.py:14853",
+    "pipelines/qwen_edit_pipeline.py:14941",
+    "pipelines/qwen_edit_pipeline.py:572"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "age_analysis_conflict",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10513"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "apparent_age_band",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10478"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'unknown'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "badge_bbox",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10381",
+    "pipelines/qwen_edit_pipeline.py:11155",
+    "pipelines/qwen_edit_pipeline.py:13809"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "None",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "clothing_description",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:14394",
+    "pipelines/qwen_edit_pipeline.py:589"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "crown_near_top_edge",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:469"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "cv_hair_accessory_info",
+   "consumer_count": 7,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10446",
+    "pipelines/qwen_edit_pipeline.py:10456",
+    "pipelines/qwen_edit_pipeline.py:12100",
+    "pipelines/qwen_edit_pipeline.py:12105",
+    "pipelines/qwen_edit_pipeline.py:12229",
+    "pipelines/qwen_edit_pipeline.py:13020",
+    "pipelines/qwen_edit_pipeline.py:15393"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "cv_hair_accessory_mask",
+   "consumer_count": 7,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10447",
+    "pipelines/qwen_edit_pipeline.py:10463",
+    "pipelines/qwen_edit_pipeline.py:12101",
+    "pipelines/qwen_edit_pipeline.py:12106",
+    "pipelines/qwen_edit_pipeline.py:12230",
+    "pipelines/qwen_edit_pipeline.py:13021",
+    "pipelines/qwen_edit_pipeline.py:15759"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "direct_sunlight_present",
+   "consumer_count": 4,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:424",
+    "pipelines/qwen_edit_pipeline.py:449",
+    "pipelines/qwen_edit_pipeline.py:517",
+    "pipelines/uniform_composite.py:47"
+   ],
+   "consequence_tier": "consequential_lighting_repair",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "False",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Derivable by measurement: luminance statistics on the untouched source need no learned model. Not currently computed on the admitted path.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "earring_description",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11797"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "effective_ponytail_side",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11258"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "eye_description",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:14544"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "fabric_detail",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:551"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "face_orientation",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:460",
+    "pipelines/qwen_edit_pipeline.py:530"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "faces_detected",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/orchestrator.py:451",
+    "pipelines/v13_3_44_finishing.py:387"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "garment_components",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10295",
+    "pipelines/qwen_edit_pipeline.py:11303",
+    "pipelines/qwen_edit_pipeline.py:561"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "['shirt', 'vest']",
+   "available_on_admitted_path": true,
+   "value_on_admitted_path": "'UNKNOWN'",
+   "admitted_evidence_source": "phase2_planner: YuNet face box + BiRefNet matte + template geometry",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "present"
+  },
+  {
+   "field": "gender",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10475"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'unknown'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "gender_analysis_only",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10476"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "generation_hair_style_override",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11250"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "glasses_reflection_present",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11825"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "False",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "hair_accessories",
+   "consumer_count": 10,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10440",
+    "pipelines/qwen_edit_pipeline.py:10443",
+    "pipelines/qwen_edit_pipeline.py:10454",
+    "pipelines/qwen_edit_pipeline.py:10878",
+    "pipelines/qwen_edit_pipeline.py:11495",
+    "pipelines/qwen_edit_pipeline.py:14492",
+    "pipelines/qwen_edit_pipeline.py:14948",
+    "pipelines/qwen_edit_pipeline.py:15390"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'copy source-visible hair accessories only'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_accessory_confidence",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:14204",
+    "pipelines/qwen_edit_pipeline.py:14467"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'unknown'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_accessory_count",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10884",
+    "pipelines/qwen_edit_pipeline.py:14199",
+    "pipelines/qwen_edit_pipeline.py:14474"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "None",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_accessory_details",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10444",
+    "pipelines/qwen_edit_pipeline.py:10455",
+    "pipelines/qwen_edit_pipeline.py:14470"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_color",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11467",
+    "pipelines/qwen_edit_pipeline.py:11471",
+    "pipelines/qwen_edit_pipeline.py:14409"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'source-visible hair color under neutral light'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_crown_shape",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11489"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'source crown shape'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_edge_risk",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:465"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_ends",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11096",
+    "pipelines/qwen_edit_pipeline.py:11111"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'source visible hair ends'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_geometry_parser_fragmented",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10930",
+    "pipelines/qwen_edit_pipeline.py:11099"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_length",
+   "consumer_count": 5,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11061",
+    "pipelines/qwen_edit_pipeline.py:11093",
+    "pipelines/qwen_edit_pipeline.py:11103",
+    "pipelines/qwen_edit_pipeline.py:11110",
+    "pipelines/qwen_edit_pipeline.py:14646"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_observations_raw",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11798",
+    "pipelines/qwen_edit_pipeline.py:14584"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_style",
+   "consumer_count": 6,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10871",
+    "pipelines/qwen_edit_pipeline.py:10928",
+    "pipelines/qwen_edit_pipeline.py:11049",
+    "pipelines/qwen_edit_pipeline.py:11476",
+    "pipelines/qwen_edit_pipeline.py:14648",
+    "pipelines/qwen_edit_pipeline.py:536"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'copy source-visible hairstyle without reinterpretation'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "hair_texture",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:14649"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "head_hair_hotspot_present",
+   "consumer_count": 7,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10208",
+    "pipelines/qwen_edit_pipeline.py:10596",
+    "pipelines/qwen_edit_pipeline.py:11463",
+    "pipelines/qwen_edit_pipeline.py:15431",
+    "pipelines/qwen_edit_pipeline.py:450",
+    "pipelines/qwen_edit_pipeline.py:518",
+    "pipelines/uniform_composite.py:48"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "False",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "insightface_gender_analysis_only",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10477"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "is_blurry",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/orchestrator.py:454",
+    "pipelines/v13_3_44_finishing.py:396"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "is_dark",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/orchestrator.py:612"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "is_overexposed",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/orchestrator.py:614"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "measured_garment_accent",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11415"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "measured_garment_palette",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11395"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "measured_hair_end_ratio",
+   "consumer_count": 5,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11090",
+    "pipelines/qwen_edit_pipeline.py:11117",
+    "pipelines/qwen_edit_pipeline.py:12301",
+    "pipelines/qwen_edit_pipeline.py:12329",
+    "pipelines/qwen_edit_pipeline.py:15845"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "measured_left_hair_end_ratio",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11091",
+    "pipelines/qwen_edit_pipeline.py:11118"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "measured_right_hair_end_ratio",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11092",
+    "pipelines/qwen_edit_pipeline.py:11121"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "measured_sunlight_severity",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10222",
+    "pipelines/qwen_edit_pipeline.py:430"
+   ],
+   "consequence_tier": "consequential_lighting_repair",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Derivable by measurement: luminance statistics on the untouched source need no learned model. Not currently computed on the admitted path.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "megapixels",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/orchestrator.py:533"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "outer_color_confidence",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:550"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'low'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "outer_color_under_neutral_light",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10306",
+    "pipelines/qwen_edit_pipeline.py:11433"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'unknown'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "outer_garment_color_and_shape",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10305"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'unknown outer garment color and shape'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "outer_neckline",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10304"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'V-neck vest'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "outer_neutral_rgb",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10308",
+    "pipelines/qwen_edit_pipeline.py:11382"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "None",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "outer_primary_color",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10307"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "pad_bottom",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/v13_3_44_finishing.py:459"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "pad_left",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/v13_3_44_finishing.py:459"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "pad_right",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/v13_3_44_finishing.py:459"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "pad_top",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/v13_3_44_finishing.py:459"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "ponytail_anchor",
+   "consumer_count": 4,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10904",
+    "pipelines/qwen_edit_pipeline.py:11043",
+    "pipelines/qwen_edit_pipeline.py:11263",
+    "pipelines/qwen_edit_pipeline.py:11296"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "ponytail_extent",
+   "consumer_count": 4,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10905",
+    "pipelines/qwen_edit_pipeline.py:11064",
+    "pipelines/qwen_edit_pipeline.py:11264",
+    "pipelines/qwen_edit_pipeline.py:11297"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "ponytail_side",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11037",
+    "pipelines/qwen_edit_pipeline.py:11055",
+    "pipelines/qwen_edit_pipeline.py:11226"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "portrait_repair_plan",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11132",
+    "pipelines/qwen_edit_pipeline.py:14419"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "pose",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:14742",
+    "pipelines/qwen_edit_pipeline.py:460",
+    "pipelines/qwen_edit_pipeline.py:530"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'front portrait'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "shirt_collar",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10950",
+    "pipelines/qwen_edit_pipeline.py:11681"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'mandarin band collar at neck base'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "shirt_color_and_pattern",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11343",
+    "pipelines/qwen_edit_pipeline.py:11390",
+    "pipelines/qwen_edit_pipeline.py:566"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'checkered shirt'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "shirt_pattern_type",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11350"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "shirt_primary_color",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11773"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "skin_tone",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11517",
+    "pipelines/qwen_edit_pipeline.py:11556"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "sleeve_length",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10836",
+    "pipelines/qwen_edit_pipeline.py:11759"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'unknown'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "source",
+   "consumer_count": 8,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10275",
+    "pipelines/qwen_edit_pipeline.py:10288",
+    "pipelines/qwen_edit_pipeline.py:11168",
+    "pipelines/qwen_edit_pipeline.py:11382",
+    "pipelines/qwen_edit_pipeline.py:11434",
+    "pipelines/qwen_edit_pipeline.py:11518",
+    "pipelines/qwen_edit_pipeline.py:11789",
+    "pipelines/qwen_edit_pipeline.py:15059"
+   ],
+   "consequence_tier": "provenance",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'geometry fallback'",
+   "available_on_admitted_path": true,
+   "value_on_admitted_path": "'phase2_admitted'",
+   "admitted_evidence_source": "phase2_planner: YuNet face box + BiRefNet matte + template geometry",
+   "derivation_assessment": "Produced by phase2_planner.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "present"
+  },
+  {
+   "field": "source_face_detail_score",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10200",
+    "pipelines/qwen_edit_pipeline.py:481"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "source_face_frame_ratio",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:483"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "source_face_height_pixels",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:482"
+   ],
+   "consequence_tier": "consequential_identity",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: YuNet box yields face pixel height and frame ratio. Gender, age band and eye description are not derivable and must not be invented.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "source_min_dimension",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10199",
+    "pipelines/qwen_edit_pipeline.py:10232",
+    "pipelines/qwen_edit_pipeline.py:480"
+   ],
+   "consequence_tier": "consequential_other",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "sunlight_evidence",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:434"
+   ],
+   "consequence_tier": "consequential_lighting_repair",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'none'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Derivable by measurement: luminance statistics on the untouched source need no learned model. Not currently computed on the admitted path.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "sunlight_regions",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:14712"
+   ],
+   "consequence_tier": "consequential_lighting_repair",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'none'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Derivable by measurement: luminance statistics on the untouched source need no learned model. Not currently computed on the admitted path.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "sunlight_type",
+   "consumer_count": 3,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:435",
+    "pipelines/qwen_edit_pipeline.py:451",
+    "pipelines/qwen_edit_pipeline.py:519"
+   ],
+   "consequence_tier": "consequential_lighting_repair",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'none'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Derivable by measurement: luminance statistics on the untouched source need no learned model. Not currently computed on the admitted path.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "template_palette_evidence",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11334"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'shirt colored pattern threads (not base fabric) #699FA4; outer garment color #7",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "tied_section_count",
+   "consumer_count": 7,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11035",
+    "pipelines/qwen_edit_pipeline.py:11053",
+    "pipelines/qwen_edit_pipeline.py:11488",
+    "pipelines/qwen_edit_pipeline.py:12294",
+    "pipelines/qwen_edit_pipeline.py:14570",
+    "pipelines/qwen_edit_pipeline.py:14588",
+    "pipelines/qwen_edit_pipeline.py:15844"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "tied_section_sides",
+   "consumer_count": 4,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11036",
+    "pipelines/qwen_edit_pipeline.py:11054",
+    "pipelines/qwen_edit_pipeline.py:14576",
+    "pipelines/qwen_edit_pipeline.py:14593"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "tilt_angle_deg",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/orchestrator.py:445"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "tilt_category",
+   "consumer_count": 2,
+   "consumers": [
+    "pipelines/orchestrator.py:442",
+    "pipelines/v13_3_44_finishing.py:388"
+   ],
+   "consequence_tier": "diagnostic",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Low consumer count; verify each call site tolerates None.",
+   "required_for_safe_generation": false,
+   "proposed_behaviour_when_unknown": "omit from the prompt and log the omission"
+  },
+  {
+   "field": "visible_tied_hair_geometry",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:10931"
+   ],
+   "consequence_tier": "consequential_hair_and_accessories",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED) \u2014 not in the retired fallback either",
+   "previous_value_type": "unknown",
+   "retired_fallback_value_example": null,
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "No admitted evidence source. BiRefNet gives a person matte with no hair/accessory semantics; YuNet gives a face box only. Requires either an admitted segmentation model or operator entry.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  },
+  {
+   "field": "visible_wearables",
+   "consumer_count": 1,
+   "consumers": [
+    "pipelines/qwen_edit_pipeline.py:11796"
+   ],
+   "consequence_tier": "consequential_uniform_geometry",
+   "previous_source": "Qwen2.5-VL-3B-Instruct (BLOCKED)",
+   "previous_value_type": "str",
+   "retired_fallback_value_example": "'none'",
+   "available_on_admitted_path": false,
+   "value_on_admitted_path": "absent -> .get() returns None",
+   "admitted_evidence_source": "NONE",
+   "derivation_assessment": "Partially derivable: phase2_planner already emits collar_type and garment_components from template colour/geometry. Per-field colour and pattern readings are not derivable from the admitted set.",
+   "required_for_safe_generation": true,
+   "proposed_behaviour_when_unknown": "REVIEW_REQUIRED \u2014 must not silently alter the uniform prompt"
+  }
+ ]
+}
