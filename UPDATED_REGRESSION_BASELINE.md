@@ -198,11 +198,36 @@ licensing confirmations — is byte-identical, `blocks` stays `[]`,
 added. No authorization grant was rewritten; all 11 were already expired, so
 nothing was invalidated. Full suite unchanged at 95/945.
 
-`pipelines/uniform_swap/quality_validator.py` is **not** among the 24 bound
-files, so P1 produced no mismatch. Flagged as an observation: the module that
-decides whether a portrait passes quality validation sits outside the admission
-record's integrity coverage, as does `image_normalizer.py` which computes the
-passport geometry. **The refresh did not extend coverage** —
-`newly_bound_application_files` is empty, because rebinding stale hashes and
-admitting new files are different decisions. Extending the bound set still needs
-its own approval.
+### Coverage gap — now closed
+
+P1 and P3 produced no hash mismatch because neither
+`pipelines/uniform_swap/quality_validator.py` nor
+`pipelines/uniform_swap/image_normalizer.py` was bound at all. That was the more
+serious finding: the bundle read as "verified" straight through an authorised
+change to whether a portrait is deliverable and how it is framed.
+
+**Both are now bound under explicit authorisation.** The bound set is 24 → **26**
+and the required-minimum `_APP_FILES` 14 → **16**, so the qualification now
+refuses to run without them.
+
+Admitted on the same ground as `pipelines/school_id_framing.py`, whose in-code
+comment already states the rule — a file deciding the delivered geometry must
+invalidate the bundle like any other application file. Both are reached on the
+live uniform route (`main.py:401` → `uniform_swap.orchestrator`, at `:37` and
+`:183`), `quality_validator` deciding whether a portrait passes validation and
+`image_normalizer` computing the passport geometry that `school_id_framing` then
+crops to.
+
+One circularity worth recording: `_APP_FILES` lives in
+`pipelines/qwen_uniform_qualification.py`, which is itself bound, so declaring
+the two new files necessarily changed that file's own hash. It is rebound in the
+same pass and appears under `changed_application_files` with a
+`self_rebind_note`. The binding script refuses a dirty tree, refuses to bind a
+file not declared in `_APP_FILES`, and refuses to proceed if any *other*
+pre-existing hash is stale.
+
+Verified: all 26 hashes verify, `_APP_FILES ⊆ application_sha256` holds, and the
+only hash deltas are the two new bindings plus that one self-rebind. Every other
+key is byte-identical; `blocks` `[]`, `diffusion_invocations` 0, release held.
+Record chain `c417c837…` → `dbd53278…`, checkpoint `6ad67eb` → `da5d327`. Full
+suite unchanged at 95/945.
