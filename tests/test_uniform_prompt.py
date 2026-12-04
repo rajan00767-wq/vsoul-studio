@@ -67,7 +67,13 @@ class UniformPromptTests(unittest.TestCase):
     def concrete_hair_review_gate(self):
         helper = next(n for n in self.tree.body if isinstance(n, ast.FunctionDef)
                       and n.name == "_hair_review_has_concrete_change")
-        namespace = {}
+        # The extracted function body resolves its globals from this namespace,
+        # not from this test module, so every module-level name it touches has
+        # to be supplied. An empty dict made the helper raise NameError on `re`
+        # the moment it reached a regex, which the harness reported as a test
+        # failure rather than a missing fixture.
+        namespace = {"re": re, "Any": Any, "Dict": Dict, "List": List,
+                     "Optional": Optional, "Tuple": Tuple}
         exec(compile(ast.Module(body=[helper], type_ignores=[]), "hair_review", "exec"), namespace)
         return namespace[helper.name]
 
@@ -828,10 +834,42 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("mandarin", result)
 
     def test_details_reach_generation(self):
-        assignment = next(n for n in self.route.body if isinstance(n, ast.Assign)
-                          and any(isinstance(t, ast.Name) and t.id == "generated_prompt" for t in n.targets))
+        # HARNESS NOTE (P4-G). `self.route.body` only sees top-level
+        # statements, where the sole assignment to generated_prompt is the
+        # final fit_prompt_to_token_budget(generated_prompt, ...) trim call.
+        # Compiling that in isolation raised `NameError: name
+        # 'fit_prompt_to_token_budget' is not defined`, and then NameError on
+        # its own target -- a harness gap the runner reported as a product
+        # failure.
+        #
+        # The prompt is ASSEMBLED in the two f-string branches of the
+        # `if identity_prepass_used` block. The `if` body deliberately omits
+        # garment facts (image 1 is already a validated identity restoration,
+        # so that pass stays localized to fabric and backdrop), so this test --
+        # which asserts garment evidence reaches generation -- needs the
+        # standard `orelse` branch. Select it by the fragment it must carry
+        # rather than by position.
+        candidates = [
+            n for n in ast.walk(self.route)
+            if isinstance(n, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "generated_prompt" for t in n.targets)
+            and isinstance(n.value, ast.JoinedStr)
+        ]
+        assignment = next(
+            n for n in candidates
+            if "compact_uniform_facts" in {
+                x.id for x in ast.walk(n.value) if isinstance(x, ast.Name)
+            }
+        )
         expression = ast.Expression(assignment.value)
-        namespace = dict(qwen_bg_rgb=(128, 128, 128), qwen_hex="#808080", source_body_ratio=2.25,
+        # The assembly f-string interpolates dozens of prepared instruction
+        # fragments. Only the ones this test asserts on need real values; the
+        # rest get self-identifying placeholders so a newly added fragment
+        # cannot reintroduce a NameError and be read as a product failure.
+        auto_names = {
+            n.id for n in ast.walk(assignment.value) if isinstance(n, ast.Name)
+        }
+        explicit = dict(qwen_bg_rgb=(128, 128, 128), qwen_hex="#808080", source_body_ratio=2.25,
                          fabric_color_instruction="TEST BLACK",
                          hair_color_instruction="TEST HAIR",
                          hair_shape_instruction="TEST HAIR SHAPE",
@@ -872,6 +910,15 @@ class UniformPromptTests(unittest.TestCase):
                          generated_trim_lock="TEST DYNAMIC TRIM LOCK ",
                          pocket_instruction="TEST DYNAMIC POCKET LOCK ",
                          refinement_prompt=lambda bg, fabric, hair, lighting, skin, identity, **kwargs: "TEST REFINEMENT " + str(bg) + " " + str(fabric) + " " + hair + " " + lighting + " " + skin + " " + identity)
+        # Placeholders fill only the names the explicit fixtures do not define,
+        # so a new fragment cannot raise NameError and the real fixtures (and
+        # the callables among them) are never shadowed by a string.
+        import builtins
+        namespace = {
+            n: f"<{n}>" for n in auto_names
+            if n not in explicit and not hasattr(builtins, n)
+        }
+        namespace.update(explicit)
         result = eval(compile(expression, "prompt", "eval"), namespace)
         self.assertIn("TEST EXACT COLOR AND PATTERN", result)
         self.assertIn("TEST DYNAMIC PALETTE LOCK", result)

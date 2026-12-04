@@ -430,7 +430,11 @@ def test_unit_compositor_exceptions_produce_blocking_defects():
     qwen_raw = Image.new("RGB", (200, 200), (120, 120, 120))
     orig_img = Image.new("RGB", (200, 200), (120, 120, 120))
 
-    with patch("pipelines.photo_restoration._get_insight_app", return_value=mock_app):
+    # uniform_hair_face_compositor imports the admitted loader
+    # (phase2_planner.get_admitted_face_app), not photo_restoration's retired
+    # one, so the previous patch target was never reached.
+    face_app = MagicMock(return_value=mock_app)
+    with patch("pipelines.phase2_planner.get_admitted_face_app", face_app):
         try:
             res = validate_and_composite_uniform(
                 person_conditioning=cond_img,

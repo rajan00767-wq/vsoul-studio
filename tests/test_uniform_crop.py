@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -376,11 +376,17 @@ class UniformCropTests(unittest.TestCase):
             def get(self, *args, **kwargs):
                 return []
 
+        # InsightFace is retired; _crop_school_passport_portrait resolves its
+        # detector from phase2_planner.get_admitted_face_app. Patching
+        # photo_restoration._get_insight_app left this stub unused, so the real
+        # admitted loader ran and the assertions measured nothing deliberate.
+        face_app = Mock(return_value=IdentityDetector())
         with (
             patch("pipelines.qwen_edit_pipeline.cv2.CascadeClassifier", return_value=HaarDetector()),
-            patch("pipelines.photo_restoration._get_insight_app", return_value=IdentityDetector()),
+            patch("pipelines.phase2_planner.get_admitted_face_app", face_app),
         ):
             result = QwenEditPipeline._crop_school_passport_portrait(image, 560, 720)
+        self.assertGreater(face_app.call_count, 0, "admitted face app was never consulted")
 
         self.assertEqual(result.size, (560, 720))
         rgb = np.asarray(result)

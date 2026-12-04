@@ -59,9 +59,16 @@ class TestUniformFitAndHalo(unittest.TestCase):
         mock_labels[35:65, 48:72] = 13 # Face
         mock_labels[65:130, 25:95] = 5 # Shirt
 
+        # SCHP is retired; _replace_flat_border_background_strict resolves its
+        # labels from phase2_planner.parse_body_parts_admitted. Patching
+        # schp_service left this stub unused, so the real approximate parser
+        # ran against a synthetic fixture and the halo assertions measured
+        # nothing meaningful. Assert the stub is actually consulted.
         import unittest.mock
-        with unittest.mock.patch("pipelines.schp_service.parse", return_value={"labels": mock_labels}):
+        parser = unittest.mock.Mock(return_value={"labels": mock_labels})
+        with unittest.mock.patch("pipelines.phase2_planner.parse_body_parts_admitted", parser):
             cleaned = self.pipe._replace_flat_border_background_strict(img, (255, 255, 255), force=True)
+        self.assertGreater(parser.call_count, 0, "admitted body parser was never consulted")
 
         res_arr = np.array(cleaned)
         # 1. Crown halo at y=13 must be absorbed into pure white background
@@ -86,9 +93,12 @@ class TestUniformFitAndHalo(unittest.TestCase):
         mock_labels[30:70, 45:75] = 13 # Face
         mock_labels[70:160, 25:95] = 5  # Clothing
 
+        # See the note above: the admitted parser is the real dependency.
         import unittest.mock
-        with unittest.mock.patch("pipelines.schp_service.parse", return_value={"labels": mock_labels}):
+        parser = unittest.mock.Mock(return_value={"labels": mock_labels})
+        with unittest.mock.patch("pipelines.phase2_planner.parse_body_parts_admitted", parser):
             passed = self.pipe._has_selected_solid_background(img, (255, 255, 255))
+        self.assertGreater(parser.call_count, 0, "admitted body parser was never consulted")
 
         # Must correctly fail verification so fallback replacement runs!
         self.assertFalse(passed)

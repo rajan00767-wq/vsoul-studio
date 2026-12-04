@@ -15,6 +15,7 @@ the defect the reviewer structurally could not see is measured deterministically
 and surfaced to the user.
 """
 import ast
+import re
 from pathlib import Path
 import unittest
 
@@ -27,15 +28,33 @@ MAIN = (ROOT / "main.py").read_text(encoding="utf-8")
 
 
 def _load_measure():
-    """Exec just the measurement helper; no model import."""
+    """Exec just the measurement helper; no model import.
+
+    The extracted body legitimately references two module-scope names that
+    exist in pipelines/qwen_edit_pipeline.py but not in this synthetic
+    namespace: ``logger`` (module line 49) and ``QwenEditPipeline`` itself,
+    for the BiSeNet deduction attempt. Omitting them raised NameError inside
+    the helper's own ``except`` handler, which surfaced as a production-
+    looking failure. Supply both: a no-op logger, and a stand-in whose
+    BiSeNet path is unavailable so the helper takes its documented fallback.
+    """
     import cv2
+    import unittest.mock
     tree = ast.parse(PIPELINE)
     cls = next(n for n in tree.body
                if isinstance(n, ast.ClassDef) and n.name == "QwenEditPipeline")
     fn = next(n for n in cls.body
               if isinstance(n, ast.FunctionDef) and n.name == "measure_exposed_neck")
     fn = ast.Module(body=[fn], type_ignores=[])
-    ns = {"np": np, "cv2": cv2, "Image": Image}
+    ns = {
+        "np": np, "cv2": cv2, "Image": Image, "re": re,
+        "logger": unittest.mock.Mock(),
+        "QwenEditPipeline": unittest.mock.Mock(
+            deduct_neck_and_shoulders_bisenet=unittest.mock.Mock(
+                side_effect=RuntimeError("BiSeNet unavailable in unit context")
+            )
+        ),
+    }
     exec(compile(fn, "measure", "exec"), ns)
     return ns["measure_exposed_neck"]
 
