@@ -12,6 +12,29 @@ from PIL import Image
 import cv2
 
 
+def _admitted_parser_modules(parser):
+    """Patch the body parser the pipeline actually imports.
+
+    These tests used to stub ``pipelines.schp_service.parse``. SCHP is
+    commercially unverified and was retired; every body-parse call site in
+    qwen_edit_pipeline.py now imports
+    ``phase2_planner.parse_body_parts_admitted``. The old stub patched a
+    module production no longer imports, so the real admitted parser ran
+    against a synthetic fixture it cannot segment and the assertions failed
+    while the production logic was correct. Patching the admitted entry point
+    keeps these regressions meaningful without reactivating SCHP.
+    """
+    return {
+        "pipelines.phase2_planner": SimpleNamespace(
+            parse_body_parts_admitted=parser,
+            get_admitted_face_app=Mock(side_effect=RuntimeError("face app not stubbed")),
+        ),
+        # Kept so any residual import of the retired module still resolves to
+        # a stub rather than reaching a restricted loader.
+        "pipelines.schp_service": SimpleNamespace(parse=parser),
+    }
+
+
 class UniformMatteTests(unittest.TestCase):
     def raw_background_helper(self):
         tree = ast.parse((Path(__file__).resolve().parents[1] / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8"))
@@ -110,7 +133,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[28:30, 44:46] = 0
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.tiny_hole_helper()(owner, Image.fromarray(pixels), target)
         repaired = np.asarray(result)
         self.assertLess(int(repaired[24:26, 38:40, 2].max()), 100)
@@ -138,7 +161,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[8:24, 8:24] = 13
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.helper()(owner, source, (4, 126, 246), preserve_foreground_rgb=True, strict=True)
         self.assertEqual(result.getpixel((0, 0)), (4, 126, 246))
         self.assertEqual(result.getpixel((16, 16)), (240, 240, 240))
@@ -167,7 +190,7 @@ class UniformMatteTests(unittest.TestCase):
         original_flower = pixels[20:42, 66:86].copy()
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.helper()(
                 owner, Image.fromarray(pixels), target,
                 preserve_foreground_rgb=True, strict=True,
@@ -192,7 +215,7 @@ class UniformMatteTests(unittest.TestCase):
         original = pixels.copy()
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.helper()(
                 owner, Image.fromarray(pixels), target,
                 preserve_foreground_rgb=True, strict=True,
@@ -217,7 +240,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[43:45, 30:50] = (205, 225, 218)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.helper()(
                 owner, Image.fromarray(pixels), target,
                 preserve_foreground_rgb=True, strict=True,
@@ -235,7 +258,7 @@ class UniformMatteTests(unittest.TestCase):
             pixels[row, left:68] = (72, 48, 38)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.helper()(
                 owner, Image.fromarray(pixels), target,
                 preserve_foreground_rgb=True, strict=True,
@@ -258,7 +281,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[62:110:12, 30:70] = (248, 248, 248)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             accepted = self.background_check_helper()(
                 owner, Image.fromarray(pixels), (4, 126, 246),
             )
@@ -277,7 +300,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[30:82, 72:88] = (58, 55, 52)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             accepted = self.background_check_helper()(
                 owner, Image.fromarray(pixels), target,
             )
@@ -293,7 +316,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[20:80, -3:] = (160, 175, 150)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             accepted = self.background_check_helper()(
                 owner, Image.fromarray(pixels), target,
             )
@@ -312,7 +335,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[28:120, 28:72] = 13
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             accepted = self.background_check_helper()(
                 owner, Image.fromarray(pixels), target,
             )
@@ -326,7 +349,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[8:24, 8:24] = 13
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.helper()(
                 owner, Image.fromarray(pixels), (255, 255, 255),
                 preserve_foreground_rgb=True, strict=True, transparent=True,
@@ -385,7 +408,7 @@ class UniformMatteTests(unittest.TestCase):
 
     def test_failure_does_not_silently_return_wrong_background(self):
         parser = Mock(side_effect=RuntimeError("model unavailable"))
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             with self.assertRaisesRegex(RuntimeError, "raw Qwen output is retained"):
                 self.helper()(None, Image.new("RGB", (32, 32)), (4, 126, 246),
                               preserve_foreground_rgb=True, strict=True)
@@ -403,7 +426,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[19:27, 18:27] = (224, 216, 190)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.helper()(
                 owner, Image.fromarray(pixels), (4, 126, 246),
                 preserve_foreground_rgb=True, strict=True,
@@ -422,7 +445,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[10:60, 14:50] = 2
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((0, 0)), (4, 126, 246))
         self.assertEqual(result.getpixel((3, 40)), (4, 126, 246))
@@ -441,7 +464,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[20:55, 2:22] = (218, 218, 214)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((8, 32)), (4, 126, 246))
         self.assertEqual(result.getpixel((40, 30)), (24, 22, 20))
@@ -462,7 +485,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[82:100, 70:] = 14
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((4, 95)), (4, 126, 246))
         self.assertEqual(result.getpixel((75, 95)), (4, 126, 246))
@@ -480,7 +503,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[72:112, 8:12] = 5
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         corrected_halo = np.asarray(result.getpixel((9, 90)), dtype=np.float32)
         self.assertLess(
@@ -504,7 +527,7 @@ class UniformMatteTests(unittest.TestCase):
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
         target = (4, 126, 246)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.envelope_helper()(
                 owner, Image.fromarray(pixels), target,
             ))
@@ -527,7 +550,7 @@ class UniformMatteTests(unittest.TestCase):
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
         target = (4, 126, 246)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.envelope_helper()(
                 owner, Image.fromarray(pixels), target,
             ))
@@ -549,7 +572,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[54:80, 42:58] = 0
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((0, 0)), (4, 126, 246))
         self.assertEqual(result.getpixel((50, 64)), (154, 101, 76))
@@ -566,7 +589,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[72:112, 4:24] = (242, 242, 240)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((0, 0)), (4, 126, 246))
         self.assertEqual(result.getpixel((10, 95)), (242, 242, 240))
@@ -583,7 +606,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[28:68, 72:92] = 14
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((82, 42)), (4, 126, 246))
         self.assertEqual(result.getpixel((50, 42)), (24, 22, 20))
@@ -602,7 +625,7 @@ class UniformMatteTests(unittest.TestCase):
         # connected backdrop, not fabric.
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((50, 75)), (4, 126, 246))
         self.assertEqual(result.getpixel((20, 90)), (28, 44, 82))
@@ -619,7 +642,7 @@ class UniformMatteTests(unittest.TestCase):
         labels[68:105, 8:14] = 5
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         corrected_halo = np.asarray(result.getpixel((10, 85)), dtype=np.float32)
         self.assertLess(
@@ -642,7 +665,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[30:58, 23:25] = (232, 232, 234)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), target)
         self.assertEqual(result.getpixel((24, 42)), target)
         self.assertEqual(result.getpixel((30, 42)), (24, 22, 20))
@@ -661,7 +684,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[78:108, 17] = (126, 196, 238)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), target)
         self.assertEqual(result.getpixel((17, 90)), target)
         self.assertEqual(result.getpixel((24, 90)), (88, 42, 34))
@@ -675,7 +698,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[8:10, 43:57] = (130, 105, 88)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((50, 8)), (4, 126, 246))
         self.assertEqual(result.getpixel((50, 35)), (22, 20, 18))
@@ -687,7 +710,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[12:62, 18:46] = (25, 23, 21)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.smooth_helper()(
                 owner, Image.fromarray(pixels), (4, 126, 246),
             ))
@@ -711,7 +734,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[12:68, 19] = ((subject.astype(np.uint16) + old_background) // 2).astype(np.uint8)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = np.asarray(self.smooth_helper()(
                 owner, Image.fromarray(pixels), tuple(target),
             ))
@@ -733,7 +756,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[20:68, 48:58] = (150, 149, 151)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((53, 40)), (150, 149, 151))
         self.assertEqual(result.getpixel((35, 40)), (24, 22, 20))
@@ -749,7 +772,7 @@ class UniformMatteTests(unittest.TestCase):
         pixels[28:62, 44:54] = (168, 145, 126)
         parser = Mock(return_value={"labels": labels})
         owner = SimpleNamespace(_parse_bg_color=lambda color: color)
-        with patch.dict(sys.modules, {"pipelines.schp_service": SimpleNamespace(parse=parser)}):
+        with patch.dict(sys.modules, _admitted_parser_modules(parser)):
             result = self.smooth_helper()(owner, Image.fromarray(pixels), (4, 126, 246))
         self.assertEqual(result.getpixel((49, 45)), (168, 145, 126))
         self.assertEqual(result.getpixel((35, 45)), (24, 22, 20))

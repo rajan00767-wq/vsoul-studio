@@ -62,15 +62,20 @@ class UniformSunlightRepairTests(unittest.TestCase):
     def _run(self, rgb, labels):
         detector = Mock()
         detector.get.return_value = [SimpleNamespace(bbox=FACE_BBOX)]
-        restoration = SimpleNamespace(_get_insight_app=lambda: detector)
-        schp = SimpleNamespace(parse=lambda img: {"labels": labels})
-        with patch.dict(sys.modules, {
-            "pipelines.photo_restoration": restoration,
-            "pipelines.schp_service": schp,
-        }):
-            return QwenEditPipeline._reduce_uniform_hair_sun_glare(
+        # InsightFace and SCHP are retired. _reduce_uniform_hair_sun_glare
+        # resolves both from pipelines.phase2_planner, so replacing the
+        # photo_restoration / schp_service modules in sys.modules left these
+        # stubs unused and the real approximate parser ran instead.
+        face_app = Mock(return_value=detector)
+        parser = Mock(return_value={"labels": labels})
+        with patch("pipelines.phase2_planner.get_admitted_face_app", face_app), \
+                patch("pipelines.phase2_planner.parse_body_parts_admitted", parser):
+            out = QwenEditPipeline._reduce_uniform_hair_sun_glare(
                 Image.fromarray(rgb, "RGB")
             )
+        self.assertGreater(face_app.call_count, 0, "admitted face app was never consulted")
+        self.assertGreater(parser.call_count, 0, "admitted body parser was never consulted")
+        return out
 
     def test_crown_neutralized_accessory_and_face_preserved(self):
         rgb, labels = _synthetic()

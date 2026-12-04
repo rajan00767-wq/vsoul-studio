@@ -50,15 +50,39 @@ def test_dynamic_color_parsing():
     assert UniformSwapConfig.parse_bg_color([119, 191, 145]) == (119, 191, 145)
 
 
+# The d864f4d8 job artefacts are local-only: uploads/ and outputs/ are
+# gitignored, so these paths exist only on the machine that ran that job. They
+# are absent here.
+#
+# This must SKIP, not fail, and not be "repaired" by substituting another
+# portrait. UniformSwapOrchestrator.run() falls through to real Qwen diffusion
+# when cached_raw_candidate cannot be read (orchestrator.py:502-510), so a test
+# pointed at a missing or mismatched raw candidate does not test compositing --
+# it silently launches a GPU generation. Reusing a different job's raw candidate
+# would be worse still: the cached latent belongs to one specific
+# portrait/template pair, and compositing it onto another subject proves
+# nothing about background handling.
+D864_PERSON = Path("uploads/d864f4d8-18aa-4708-aaaa-e99feb16e9fc_Studio Portrait of a Young Boy (1).png")
+D864_UNIFORM = Path("uploads/d864f4d8-18aa-4708-aaaa-e99feb16e9fc_Plaid School Uniform Shirt with Emblem.png")
+D864_RAW = Path("outputs/qwen_uniform_d864f4d8_qwen_raw.png")
+
+_d864_missing = [str(p) for p in (D864_PERSON, D864_UNIFORM, D864_RAW) if not p.exists()]
+requires_d864_cache = pytest.mark.skipif(
+    bool(_d864_missing),
+    reason=(
+        "Local-only job d864f4d8 artefacts are not carried in Git "
+        f"(missing: {', '.join(_d864_missing) if _d864_missing else 'none'}). "
+        "Running without the cached raw candidate would trigger fresh Qwen inference."
+    ),
+)
+
+
+@requires_d864_cache
 def test_reprocess_failed_blue_job_d864f4d8(tmp_path):
     """Reprocess the failed blue-background job d864f4d8 reusing existing raw candidate."""
-    person_path = Path("uploads/d864f4d8-18aa-4708-aaaa-e99feb16e9fc_Studio Portrait of a Young Boy (1).png")
-    uniform_path = Path("uploads/d864f4d8-18aa-4708-aaaa-e99feb16e9fc_Plaid School Uniform Shirt with Emblem.png")
-    raw_path = Path("outputs/qwen_uniform_d864f4d8_qwen_raw.png")
-
-    assert person_path.exists(), f"Source image missing: {person_path}"
-    assert uniform_path.exists(), f"Uniform template missing: {uniform_path}"
-    assert raw_path.exists(), f"Raw candidate missing: {raw_path}"
+    person_path = D864_PERSON
+    uniform_path = D864_UNIFORM
+    raw_path = D864_RAW
 
     config = UniformSwapConfig(
         background_color=(4, 126, 246),  # Blue
@@ -106,6 +130,7 @@ def test_reprocess_failed_blue_job_d864f4d8(tmp_path):
     assert np.sum(blue_px) > 250000, f"Expected blue background across canvas, got {np.sum(blue_px)} px"
 
 
+@requires_d864_cache
 @pytest.mark.parametrize("color_name,color_val,expected_rgb", [
     ("Blue", "#047EF6", (4, 126, 246)),
     ("Red", "#DD6A61", (221, 106, 97)),
@@ -115,9 +140,9 @@ def test_reprocess_failed_blue_job_d864f4d8(tmp_path):
 ])
 def test_all_background_colors_pass_validation(tmp_path, color_name, color_val, expected_rgb):
     """Test every application background color preset + custom hex."""
-    person_path = Path("uploads/d864f4d8-18aa-4708-aaaa-e99feb16e9fc_Studio Portrait of a Young Boy (1).png")
-    uniform_path = Path("uploads/d864f4d8-18aa-4708-aaaa-e99feb16e9fc_Plaid School Uniform Shirt with Emblem.png")
-    raw_path = Path("outputs/qwen_uniform_d864f4d8_qwen_raw.png")
+    person_path = D864_PERSON
+    uniform_path = D864_UNIFORM
+    raw_path = D864_RAW
 
     config = UniformSwapConfig(
         background_color=color_val,
@@ -152,6 +177,33 @@ def test_all_background_colors_pass_validation(tmp_path, color_name, color_val, 
         assert abs(corner_mean[ch] - expected_rgb[ch]) < 10, (
             f"Corner color mismatch for {color_name} channel {ch}: got {corner_mean[ch]}, expected {expected_rgb[ch]}"
         )
+
+
+@pytest.mark.parametrize("color_name,color_val,expected_rgb", [
+    ("Blue", "#047EF6", (4, 126, 246)),
+    ("Red", "#DD6A61", (221, 106, 97)),
+    ("Green", "#77BF91", (119, 191, 145)),
+    ("White", "#FFFFFF", (255, 255, 255)),
+    ("CustomPurple", "#8A2BE2", (138, 43, 226)),
+])
+def test_every_background_preset_normalizes_without_models(color_name, color_val, expected_rgb):
+    """Model-free cover for the five presets exercised by the skipped end-to-end test.
+
+    test_all_background_colors_pass_validation skips without the local
+    d864f4d8 cache, which would otherwise leave these five presets with no
+    coverage at all. This asserts the part that needs no GPU: each preset
+    normalizes to the exact RGB the orchestrator will composite against, via
+    hex, rgb() string, comma string, tuple and list.
+    """
+    assert UniformSwapConfig.parse_bg_color(color_val) == expected_rgb
+    assert UniformSwapConfig.parse_bg_color(color_val.lower()) == expected_rgb
+    r, g, b = expected_rgb
+    assert UniformSwapConfig.parse_bg_color(f"rgb({r}, {g}, {b})") == expected_rgb
+    assert UniformSwapConfig.parse_bg_color(f"{r},{g},{b}") == expected_rgb
+    assert UniformSwapConfig.parse_bg_color(expected_rgb) == expected_rgb
+    assert UniformSwapConfig.parse_bg_color([r, g, b]) == expected_rgb
+    # The config must carry the parsed tuple, which is what compositing reads.
+    assert UniformSwapConfig(background_color=color_val).background_color == expected_rgb
 
 
 def test_post_crop_catches_white_rectangular_leak():
