@@ -1,0 +1,613 @@
+{
+  "status": "PROPOSAL ONLY - runtime_admission.json was NOT modified",
+  "head": "5f7d0aedc2caab047b0eadcebddcb5e9f599eeec",
+  "basis": "AST import closure from five active entry points, plus 221 dynamic import sites reviewed",
+  "totals": {
+    "currently_bound_application_files": 24,
+    "proposed_bound_total": 73,
+    "newly_added": 53,
+    "explicitly_excluded": 6
+  },
+  "known_hash_mismatches_retained": {
+    "index.html": {
+      "recorded": "71d52a1f821d4eb08158da50d4ca48ae2343a2b96321a985718e0a844ec68",
+      "note": "MISMATCH from commit 5f7d0ae; documented, not repaired"
+    },
+    "api/private_review.py": {
+      "recorded": "7f4f91c45c238b29963a902f50510ca484bf091c15945d386bb54224fa2df84f",
+      "note": "MISMATCH from commit 5f7d0ae; documented, not repaired"
+    }
+  },
+  "proposed_application_files": [
+    {
+      "path": "pipelines/enhancement_face_review.py",
+      "category": "optional_or_isolated",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "f17d8c16766ec8f1a284765d127d4254161528dd1d66cde9d7ccb73c84034c5d",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_drape_pipeline.py",
+      "category": "optional_or_isolated",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "d7da7c84b5c11bd3afdadf6d32c78127c486df528f53d731c5dd3fbe8853d680",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_precomposite.py",
+      "category": "optional_or_isolated",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "525c3c52f0e7d964f50f4979cd2343472e734fcb0f97ebe44b10a86ccd2aed2a",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "scripts/v13_3_23_face.py",
+      "category": "optional_or_isolated",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "deb1b0bf410b7aa3a245415f23ff0f3f7bdc8470e4b871ccbfb1f98a7c1eb5c1",
+      "action": "already_bound"
+    },
+    {
+      "path": "api/__init__.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "api/batch_delivery.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "6ae6883ccbe5411174958fc7c0d7b2cc6d0b89310f1e98e5b922ec965f8f845b",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "api/delivery_routes.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "eef8445bf811e628f4b5d075feb262ab210d3da719c6f30e6ce3d1a5721a6243",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "api/fashn_cached_delivery.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "ccc7d658f1745665d40b19ff24d5128f931a23b822264402daa6d19b04b32526",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "api/fashn_live_delivery.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "df33bba545016dc0efe061ca109e341ca8f492a046ea3c53702d00bc441ced98",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "api/routes.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "93f26a59fcc247c7ff992d1aff2a8bf2cef360aa0906f9eb0722f02e9b5458cc",
+      "action": "already_bound"
+    },
+    {
+      "path": "api/school_id_phase1.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "001f3af9672ad7250641f51270a890e1a4b2f492e2d8829244297989b1ca7262",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "api/uniform_submission.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "a1a85534966472a68f098d5972b2b17dfe320ffdf136af147d0283afa92e5c07",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "integrations/schp/__init__.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "246e1459384aaaf56167fb702c6a0ce550b191e413c31ed689eeec88f4ba95b9",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "main.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "5b85f377c1d8ef94cb7b83a3be45c68a03520173d0db9cdcef6aeae75eb8de58",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/__init__.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "59a1e6b9efbaf60824addda68f7588277bb518c6451af6e5decb9c9fa273cd61",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/orchestrator.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "3cd78a6431776c9bd67be28f08f5d9691bee86e9736cfc2cb5d1fb065a7f8ee6",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/phase2_planner.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "e01e90803ff93586ddb055b9d82e0abc62a11b44f2f7dc12ab2c51ee4695a038",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/qwen_edit_pipeline.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "4634f0ef3b8b4a113192c9ad84b3da752e7b7c765bcc53cd4466dce6363d334e",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/qwen_studio_admission.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "a58ba148fc4d5fdcdaa68ac7e406b3ee0c756ea3d9231e2532dc4d91978f38de",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/qwen_studio_background.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "09be6524706660e3834707b0bea765242897127fdfa1b60915bf588879a49102",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/qwen_uniform_qualification.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "14d15538d2fb516bb531f4cd6d993d3703b39c170face14fcd05198954d9425f",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/school_id_framing.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "1bdc50b806a07ddd8305b6c6219e381ffbdd8679e214352a588135cfdeeff6ca",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/uniform_composite.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "fadeaeee7746dc59c4f6f0983d98f145e674ae58c8fd12cc66e1442fd6e0a1d9",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_encoder_inputs.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "427abd46073cd03f49fa213c2de729e4d92ed3621ef0960884111028648524dd",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/uniform_hair_face_compositor.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "8d5ec1b9271e576c80372f81709439d54f8dbb50994a62853ce432a29ee5f681",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_review.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "636c07c344b4ab2efcaca62d1a3b9189bb377a2cd24b80fa8c1a09c5dbaa9349",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/__init__.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "31ad142bc19f504c735e7698a14830eed501c3952024a7e252ecaea88f46d03e",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/accessory_discovery.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "46be0229b3ae4b44503464ddaa5e2d426744636287fdcf00a3b670460d2d4d8e",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/cache_manager.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "46c9a73c831473a579e36f9f37fdfce941f10dcaf862ac114fb44fe1d242a1dc",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/candidate_partitioning.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "ff253b045a51329127df6043fe66d58b5f0410bd0faee86cc31fb69f8c6693bd",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/compositor.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "8eeabc3554143a6ff0add54201e40ab091fc3ada7a3316116ab210d0d2ba948d",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/conditioning_builder.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "6529dcdd74c8c0fc602f08f42998b00a5858f056c4a07294c5b4bab9d3fa53f1",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/config.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "79ea90aa26d4e846b225b792c32dafd08ca47bfeb2dd350669e7c4c18ad9e76d",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/edge_decontamination.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "636a68afcc7f60f50a9b72348e5e7ce05072e733185ed90a42a2e872c092c4f2",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/experimental_hair_ownership.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "44ea0429d4eda93f54eeee457124f8de773be7e3b6c310354e88a729e1c9c1d0",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/garment_registrar.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "6c259ed53abdc5efcb15bc8c731e19361401586e00be395b893eb3046da643ef",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/generation_protection.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "84025a1b8f59b4c1141c2eb446dfafbbf813e17586dd73378785fd2c3c4732e9",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/identity_extractor.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "e311b20fbfce85d8d36ea641b5aec51e174683dd28cc8e4a41c330600b25e041",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/image_normalizer.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "5392ff2ab22667984b033a31a7a5716222d57ad70d599dccac756face3e43ef6",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/neck_collar_resolver.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "98f299e06d8398d4bd00765880aa0f548b503f627000509ef3b5ff4ff654d5b9",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/ontology_registry.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "2cdb0af40009910f557b3b8eb621faae1d997a802abd528353bf40f0d95dc3e4",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/orchestrator.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "67c333d67a06da9a50ca7b35495fd5565c86382af6881d57415fee689f658d67",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/ownership_stabilization.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "0fe60af40b784803274b1ef51d87119c67ce54dd61f365a6c87b367dc4699bee",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/quality_validator.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "7fb9198cbc78d26e800ca5a805da980fdc6f88a0ad86a0deda427cf80273446e",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/recovery_controller.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "1573b25f6486619d4261e895c8e2ca09a3b8b64817489523ecc5f8974e28fcb4",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/reference_analyzer.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "13fbc076651907c2a0442570f31e770d8d45f20a6a064ca5846e09464d7e79fe",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/semantic_parser.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "e8f99d414706e2d131ee2efa3728243dcd3813d735662c876a75245060e1949c",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/texture_evidence.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "5b79ec522cadb8c0b6d68a98bdd652ddf168ffbf8e118f2a03ad496289be331f",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_swap/uniform_generator.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "3cae7a0ee0ba60a9594a44ce36255b45e13fec21a2dd6fc3b6f823058233ac51",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_vl_analyzer.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "4090392350fffa20329d5f8f9010f80e66ec5dadf0c99470944f420ca74d44d2",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "scripts/commercial_model_admission.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "66954a1542be948052be302857fcf2101a0588d461a498a72b2cefcc838ebe5e",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "scripts/queue_qwen_uniform_qualification.py",
+      "category": "production_runtime_critical",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "ff63b9b00dbf9cf90721ba49450ef9c115601f75c71d2eaf31d555231441a065",
+      "action": "already_bound"
+    },
+    {
+      "path": "scripts/qwen_inference_core.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "e7a6b64825860f205b2fab9b0c72ff052874888a50f2a3503a595ca0b5cb47e1",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "scripts/school_id_profile.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "557f5f1799a0c883b2bd4535b4b6093c168d907e58369298853974a182727216",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "scripts/v13_3_24_matte.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "2b41dc1e54836952795aee1d0ce8a9ed89c2922575a79d2d3f9651e1b449db52",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "scripts/v13_3_26_delivery.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "1f70bf9758ae1182ba1c6d9b1094624fbcc4b834bf2a2e53a91bc58870584bae",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "utils/job_eta.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "5244665ee08cf83cf4c9fce8fd6f4ed4384ba53d952f21045c886710953643b8",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "utils/logger.py",
+      "category": "production_runtime_critical",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "18a24a4d3fe981e372593cf0d755236af8026693b85fddaf219561533d2258f5",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "api/commercial_release.py",
+      "category": "security_enforcement",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "6b3fb3c6dde54fd67057c8f5846233f7e55a698a04f813bfa4e24f2868a441d3",
+      "action": "already_bound"
+    },
+    {
+      "path": "api/private_operator.py",
+      "category": "security_enforcement",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "8851acaa39c01f87a483479d9a514ad3799edf6f62759d1fd22d3e0d3770d556",
+      "action": "already_bound"
+    },
+    {
+      "path": "api/private_review.py",
+      "category": "security_enforcement",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "401835567ac99d91495aec4464c4e1f814c06d46145a2652e9865ef61e567a94",
+      "action": "already_bound"
+    },
+    {
+      "path": "api/school_id_review.py",
+      "category": "security_enforcement",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "f425c09f6895e393defd92d3e48e14293f91b60007dbf57905daa6dfb1047c82",
+      "action": "already_bound"
+    },
+    {
+      "path": "scripts/issue_private_operator_grant.py",
+      "category": "security_enforcement",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "08a989c0d3e1601c1ae46f30255ce5ea6130f8265131c75724252a50f7560b32",
+      "action": "already_bound"
+    },
+    {
+      "path": "pipelines/birefnet_service.py",
+      "category": "shared_finishing",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "325f76e03f42084a4d8b0112618628e940ff06cfaf525057ee2cd6e12176f463",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/photo_restoration.py",
+      "category": "shared_finishing",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "020115a653e75177f3bf383fd2a7564a10f277a16caa82fe3eb0b9355727bc22",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/schp_service.py",
+      "category": "shared_finishing",
+      "currently_bound": false,
+      "uncommitted_changes": true,
+      "sha256_at_audit": "4a849edda130d9742a207ea4f9e19644ddfef992c179facf16a6ab7d5086154a",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_badge_cleanup.py",
+      "category": "shared_finishing",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "444cf6e06431a60f9e06fb3da12b18612af383cb082672b3689f82192262b7f1",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/uniform_finishing.py",
+      "category": "shared_finishing",
+      "currently_bound": false,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "ed575f9eeee54d82f5337fa3c81820feb67a6a33aeb753419151e37bc918c829",
+      "action": "ADD_TO_MANIFEST"
+    },
+    {
+      "path": "pipelines/v13_3_44_finishing.py",
+      "category": "shared_finishing",
+      "currently_bound": true,
+      "uncommitted_changes": false,
+      "sha256_at_audit": "8095dee863bc88c2a0631f1c27f7fe2e416ba1fd61a849e09a1d12a0a49911c2",
+      "action": "already_bound"
+    }
+  ],
+  "non_python_bound_carried_unchanged": [
+    "config/v13_3_23_face_admission.json",
+    "index.html",
+    "scripts/verify_qwen_runtime_admin.ps1",
+    "scripts/verify_qwen_runtime_operator.ps1"
+  ],
+  "explicitly_excluded": [
+    {
+      "path": "gradio_app.py",
+      "category": "optional_or_isolated",
+      "justification": "Lab UI at /lab; not reachable from the shipped HTTP job path."
+    },
+    {
+      "path": "pipelines/gusuq_pipeline.py",
+      "category": "production_runtime_critical",
+      "justification": "Legacy; reachable only from gradio_app."
+    },
+    {
+      "path": "pipelines/offline_enhance.py",
+      "category": "production_runtime_critical",
+      "justification": "Offline utility, not a job path."
+    },
+    {
+      "path": "pipelines/sdxl_pipeline.py",
+      "category": "production_runtime_critical",
+      "justification": "Legacy SDXL product, separate from the Qwen path."
+    },
+    {
+      "path": "pipelines/studio_uniform_pipeline.py",
+      "category": "optional_or_isolated",
+      "justification": "Reachable only from gradio_app / lazy fallback."
+    },
+    {
+      "path": "pipelines/vton_compositor.py",
+      "category": "optional_or_isolated",
+      "justification": "Reachable only from gradio_app / lazy fallback."
+    }
+  ]
+}

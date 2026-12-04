@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git stash *)",
+      "Bash(.venv/Scripts/python.exe -c \"import ast,sys; ast.parse\\(open\\('pipelines/qwen_edit_pipeline.py',encoding='utf-8'\\).read\\(\\)\\); print\\('syntax OK'\\)\")",
+      "Bash(.venv/Scripts/python.exe -m unittest tests.test_gpu_vae_fallback)",
+      "Bash(VSOUL_PROFILE_STAGES=1 VSOUL_PROFILE_BLOCK_TRANSFERS=1 VSOUL_REUSE_TRANSFORMER=1 VSOUL_SMART_CACHE=1 VSOUL_EXPERIMENTAL_GPU_VAE=1 .venv/Scripts/python.exe scripts/benchmark_end_to_end.py --images 1 --mode on)",
+      "Bash(.venv/Scripts/python.exe -c \"import ast; ast.parse\\(open\\('pipelines/qwen_edit_pipeline.py',encoding='utf-8'\\).read\\(\\)\\); print\\('syntax OK'\\)\")",
+      "Bash(ls -la /tmp/stage02.log 2>&1; wc -c \"C:\\\\Users\\\\rajan\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\259a43fccb234b15\\\\fb3d76bd-7a60-479f-8ae5-6bbaee2cc6fa\\\\tasks\\\\b2zaakgni.output\" 2>&1)",
+      "Read(//tmp/**)",
+      "Bash(PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe -)",
+      "Bash(.venv/Scripts/python.exe scripts/soak_encoder_worker.py --stages 50)",
+      "Bash(.venv/Scripts/python.exe -m unittest tests.test_phased_bulk_executor)",
+      "Bash(.venv/Scripts/python.exe scripts/soak_encoder_worker.py --stages 100)",
+      "Bash(.venv/Scripts/python.exe -m unittest tests.test_prompt_encoder_worker tests.test_phased_bulk_executor tests.test_gpu_vae_fallback)",
+      "Bash(.venv/Scripts/python.exe -c \"import ast; ast.parse\\(open\\('scripts/benchmark_phased_bulk.py',encoding='utf-8'\\).read\\(\\)\\); print\\('OK'\\)\")",
+      "Bash(.venv/Scripts/python.exe scripts/benchmark_phased_bulk.py --images 16 --groups 2,4,8,16)",
+      "Bash(.venv/Scripts/python.exe -c \"import ast; ast.parse\\(open\\('scripts/benchmark_combined.py',encoding='utf-8'\\).read\\(\\)\\); print\\('OK'\\)\")"
+    ]
+  }
+}

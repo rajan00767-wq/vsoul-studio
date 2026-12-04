@@ -1,0 +1,220 @@
+{
+  "audit": {
+    "date_utc": "2026-12-04",
+    "mode": "audit_only_non_inference",
+    "qwen_inference_run": false,
+    "permits_used_or_modified": false,
+    "runtime_admission_modified": false,
+    "production_code_modified": false,
+    "public_release_hold": "HELD_UNCHANGED",
+    "verdict": "NOT_READY_FOR_PRODUCTION_READINESS_DECISION"
+  },
+  "git": {
+    "branch": "v13.3-production-stabilization",
+    "head": "5f7d0aedc2caab047b0eadcebddcb5e9f599eeec",
+    "matches_expected_checkpoint": true,
+    "working_tree_clean": false,
+    "tracked_modified": 20,
+    "tracked_deleted": 1,
+    "untracked_paths": 33,
+    "uncommitted_insertions": 330,
+    "uncommitted_deletions": 3115,
+    "runtime_bound_files_with_uncommitted_changes": [],
+    "unexpected_modifications": [
+      {"file": "pipelines/uniform_vl_analyzer.py", "head_lines": 1998, "worktree_lines": 1050, "note": "VL_CACHE_VERSION present in HEAD, absent in worktree"},
+      {"file": "pipelines/uniform_review.py", "head_lines": 244, "worktree_lines": 142}
+    ]
+  },
+  "commits_after_e973b4d": [
+    {
+      "sha": "5f7d0aedc2caab047b0eadcebddcb5e9f599eeec",
+      "subject": "Polish private review workflow UI",
+      "files_changed": 5,
+      "insertions": 400,
+      "deletions": 43,
+      "security_paths_touched": false,
+      "note": "api/private_review.py change confined to _summary(): defensive decoding plus operator_rejection and synthetic_fixture fields"
+    }
+  ],
+  "runtime_admission": {
+    "path": "scratch/uniform_qualification/runtime_admission.json",
+    "record_sha256": "841868ef6673301a5c180c5932397abaf32fd47696eb63beac7761f8851c5122",
+    "decision": "admitted_internal_local_execution",
+    "blocks": [],
+    "application_checkpoint": "1c72564146d43ffce36e88e1df3cf3a41ccf580a",
+    "current_head": "5f7d0aedc2caab047b0eadcebddcb5e9f599eeec",
+    "stale_at_head": true,
+    "host": "Natarajan_S",
+    "interpreter_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+    "diffusion_invocations": 0,
+    "public_release": "held",
+    "refreshed_on_utc": "2026-12-04T07:29:17Z",
+    "manifest": {
+      "total": 24,
+      "match": 22,
+      "mismatch": 2,
+      "missing": 0,
+      "mismatches": [
+        {"file": "index.html", "recorded": "71d52a1f821d", "actual": "bc3f25f255c3", "attribution": "commit 5f7d0ae", "worktree_clean": true},
+        {"file": "api/private_review.py", "recorded": "7f4f91c45c23", "actual": "401835567ac9", "attribution": "commit 5f7d0ae", "worktree_clean": true}
+      ]
+    },
+    "artifacts": {"count": 32, "all_status_approved": true, "rehashed_this_audit": false, "reason": "multi-GB weights outside non-destructive audit window"},
+    "evidence_receipts": {"count": 3, "gpu_receipts": 5, "rehashed_this_audit": false},
+    "refreshed_from_present": true,
+    "manifest_coverage_gap": ["pipelines/uniform_vl_analyzer.py", "pipelines/uniform_review.py"]
+  },
+  "tests": {
+    "runner": "pytest 9.2.0 / Python 3.12.10",
+    "tests_modified_or_relaxed": false,
+    "collection": {"stalled": false, "collected": 1013, "errors": 0, "duration_seconds": 10.36},
+    "full_suite": {
+      "executed": 1013, "passed": 874, "failed": 133, "skipped": 6,
+      "subtests_passed": 19, "collection_errors": 0, "timeouts": 0,
+      "duration_seconds": 157.54
+    },
+    "focused": {
+      "private_review": {"files": ["tests/test_private_browser_review.py", "tests/test_private_submit.py"], "passed": 14, "failed": 0},
+      "release_download": {"files": ["tests/test_approved_only_delivery.py", "tests/test_commercial_release_gate.py", "tests/test_qwen_operator_delivery.py", "tests/test_v13_3_26_delivery.py"], "passed": 22, "failed": 0, "reported_earlier_as": 16, "note": "selection differs; no failures either way"}
+    },
+    "baseline_reconciliation": {
+      "baseline_file": "V13_3_44_REGRESSION_RESULTS.txt",
+      "baseline_recorded_passed": 18,
+      "same_files_now_collected": 28,
+      "same_files_now_passed": 28,
+      "new_failures_vs_baseline": 0,
+      "explanation": "10 tests appended to tests/test_v13_3_44_compositing.py after the baseline was recorded; baseline stale as a count, not a regression"
+    },
+    "failures_by_module": {
+      "tests/test_uniform_prompt.py": 51,
+      "tests/test_uniform_matte.py": 18,
+      "tests/test_uniform_dynamic_only.py": 10,
+      "tests/test_uniform_review_gate.py": 6,
+      "tests/test_v12_7_dynamic_background_regression.py": 6,
+      "tests/test_v12_5_passport_framing.py": 5,
+      "tests/test_uniform_composite.py": 4,
+      "tests/test_v12_4_quality_validation.py": 4,
+      "tests/test_studio_quality_gates.py": 3,
+      "tests/test_uniform_prompt_budget.py": 3,
+      "other_modules": 23
+    },
+    "failure_root_cause": {
+      "attributed_to": "uncommitted working-tree deletions, not commit 5f7d0ae",
+      "evidence": [
+        "tests/test_uniform_prompt.py:1773 asserts VL_CACHE_VERSION in pipelines/uniform_vl_analyzer.py; present in HEAD, absent in worktree",
+        "NameError: QwenEditPipeline / logger / fit_prompt_to_token_budget not defined",
+        "pipelines/uniform_review.py down 102 lines from HEAD"
+      ],
+      "clean_checkout_verified": false,
+      "clean_checkout_blocked_by": "audit forbids stash and worktrees"
+    }
+  },
+  "facial_detail": {
+    "sheet": "scratch/private_browser_runtime/facial-detail-native.jpg",
+    "crops": 4,
+    "original_native": "690x1025",
+    "processed_native": "420x550",
+    "resolution_matched": false,
+    "source_hashes_available": false,
+    "numerical_measurements_taken": false,
+    "sface_used_as_proof": false,
+    "clearly_visible_defects": [
+      "Skin texture lost in processed moustache/chin crop; pore structure and tonal mottling absent beyond what downscale explains",
+      "Moustache rendered as a consolidated harder-edged mass versus individually resolved hairs in source"
+    ],
+    "requires_operator_inspection": [
+      "Eyebrow contour appears more defined and uniformly dense",
+      "Lash and lower-lid crease detail reduced; inseparable from downscale",
+      "Facial marks not resolvable at provided crop sizes",
+      "Expression, face shape, hairline and ear position consistent; no identity drift apparent",
+      "Jaw and chin boundaries clean, no halo or matte fringe"
+    ],
+    "cannot_be_established": [
+      "Whether smoothing originates in Qwen generation, DPRNet-512 finishing, or the 690->420 resize",
+      "Consistency across subjects (one subject only)",
+      "Whether the processed image corresponds to a frozen acceptance case"
+    ],
+    "smoothing_finding_status": "OPEN"
+  },
+  "private_security": {
+    "properties_checked": 13,
+    "properties_passed": 13,
+    "findings": [],
+    "results": {
+      "unresolved_checklist_blocks_approval": "PASS",
+      "explicit_confirmation_mandatory": "PASS",
+      "rejection_requires_reason": "PASS",
+      "synthetic_fixtures_identified": "PASS",
+      "candidate_sha256_verified_before_approval": "PASS",
+      "modified_bytes_cannot_approve_or_download": "PASS",
+      "cross_job_grants_rejected": "PASS",
+      "expired_grants_rejected": "PASS",
+      "pending_rejected_cannot_download": "PASS",
+      "zip_approved_hash_verified_only": "PASS",
+      "refresh_restores_authoritative_state": "PASS",
+      "no_leak_between_candidates": "PASS",
+      "public_cannot_mint_grants": "PASS"
+    }
+  },
+  "release_status": {
+    "public_release": "HELD",
+    "gate": "api/commercial_release.py requires VSOUL_PUBLIC_RELEASE_ENABLED=1 AND 3 offline artifacts",
+    "env_flag_set": false,
+    "required_artifacts_present": true,
+    "commercial_blocks": {
+      "blocked_models": ["CodeFormer", "InsightFace", "CatVTON", "Qwen2.5-VL-3B-Instruct", "FASHN SegFormer-B4"],
+      "license_unverified": {"count": 5, "family": "SCHP LIP/ATR", "redistribution_verified": false, "used_in_shipped_path": true},
+      "conditional": ["DPRNet_512.tflite ADMITTED_ISOLATED_DEVELOPMENT", "RealESRGAN_x4plus.pth ADMITTED_WITHOUT_GFPGAN_FALLBACK"]
+    },
+    "production_acceptance_pending": ["B1 human visual acceptance >=95%", "D6 human acceptance and public release authorization"],
+    "photographic_findings_open": ["facial smoothing / loss of fine skin texture"],
+    "browser_workflow_outstanding": []
+  },
+  "performance": {
+    "benchmarks_run_this_audit": false,
+    "targets": {"per_image_seconds": 60, "photos_per_day": 3000, "daily_hours": 4, "aggregate_per_hour": 750, "effective_fleet_cadence_seconds": 4.8},
+    "evidence": {
+      "local_rtx5050_component_timings": {
+        "dprnet512_cold_load_ms": 210.5,
+        "dprnet512_warm_median_ms": 487.7,
+        "dprnet512_warm_max_ms": 509.3,
+        "finishing_stage_median_ms": 616.6,
+        "finishing_stage_p95_ms": 687.9,
+        "finishing_stage_max_ms": 695.8,
+        "peak_vram_mb": 7034.6,
+        "oom_events": 0
+      },
+      "production_server_measurements": null,
+      "queue_wait_time": null,
+      "end_to_end_inference_time": null,
+      "total_job_completion_time": null,
+      "multi_worker_throughput": null
+    },
+    "targets_proven": false,
+    "known_headwinds": [
+      "enhance_foreground_dprnet_512 spawns a subprocess per enhanced photograph (~210 ms cold load each)",
+      "models not resident in VRAM across jobs",
+      "single-job-in-flight architecture provides no multi-worker concurrency"
+    ]
+  },
+  "unresolved_issues": [
+    {"id": "BLOCKER-1", "severity": "blocker", "title": "133 test failures in current working tree", "cause": "uncommitted deletions in uniform_vl_analyzer.py and uniform_review.py", "clean_checkout_verified": false},
+    {"id": "BLOCKER-2", "severity": "blocker", "title": "Runtime admission stale at HEAD", "detail": "manifest binds 1c72564; index.html and api/private_review.py MISMATCH"},
+    {"id": "BLOCKER-3", "severity": "blocker", "title": "Production performance targets wholly unproven", "detail": "no end-to-end per-photograph timing on any hardware"},
+    {"id": "OPEN-1", "severity": "open", "title": "Facial smoothing / loss of fine skin texture", "detail": "corroborated on one subject; stage unattributed; resolution-confounded"},
+    {"id": "OPEN-2", "severity": "open", "title": "SCHP licensing unverified in shipped path"},
+    {"id": "OPEN-3", "severity": "open", "title": "Human visual acceptance B1 and release authorization D6 pending"},
+    {"id": "OPEN-4", "severity": "open", "title": "Admission manifest coverage gap", "files": ["pipelines/uniform_vl_analyzer.py", "pipelines/uniform_review.py"]},
+    {"id": "OPEN-5", "severity": "minor", "title": "Saved regression baseline stale as a count (18 vs 28)"},
+    {"id": "OPEN-6", "severity": "minor", "title": "Stale test fixture", "detail": "missing uploads/d864f4d8-..._Studio Portrait of a Young Boy (1).png causes 5 failures"},
+    {"id": "CLOSED-1", "severity": "closed", "title": "Full-suite collection stall did not reproduce", "detail": "1013 collected in 10.36s, 0 errors"}
+  ],
+  "recommended_next_action": [
+    "Owner decides whether the 3115 uncommitted deleted lines are intentional; then run the suite against a clean 5f7d0ae in a separate clone to determine whether the 133 failures belong to the commit or only to the working tree",
+    "Refresh runtime admission to 5f7d0ae (owner action), rebinding index.html and api/private_review.py; consider binding uniform_vl_analyzer.py and uniform_review.py",
+    "Benchmark end-to-end on the production GPU server per V13_3_45_PRODUCTION_BENCHMARK_PLAN.md, capturing total completion time, queue wait and multi-worker throughput separately",
+    "Investigate smoothing with a resolution-matched multi-subject comparison with recorded source hashes",
+    "Resolve SCHP licensing in parallel",
+    "Re-record the regression baseline and repair the stale fixture once the tree is settled"
+  ]
+}
