@@ -1,7 +1,7 @@
 """
 AI Studio & Photo Master - Studio Master Engine & Qwen 2509 Suite.
 Option 1: 🚀 Bulk Restoration (Batch Studio Master Restoration with Proper Framing & ZIP Download)
-Option 2: 👔 Uniform Swap (CatVTON / Qwen 2509 with 100% Face & Hair Lock)
+Option 2: 👔 Uniform Swap (deterministic draping / Qwen)
 Option 3: 🌟 Single Enhance (High-Fidelity Studio Portrait Master with Full Headroom Framing)
 """
 
@@ -242,12 +242,7 @@ STUDIO_BLUE_RGB = (205, 230, 248)
 STUDIO_BLUE_BGR = (248, 230, 205)
 
 
-def _offload_catvton():
-    try:
-        from pipelines.catvton_pipeline import CatVTONPipeline
-        CatVTONPipeline().offload()
-    except Exception:
-        pass
+def _clear_gpu_cache():
     try:
         import torch
         import gc
@@ -488,7 +483,7 @@ def finish_uniform_studio_passport(
     """Studio blue matte + ICAO crop that keeps the uniform in frame."""
     from pipelines.photo_restoration import photo_restorer
 
-    _offload_catvton()
+    _clear_gpu_cache()
     working = result_pil.convert("RGB")
 
     progress(0.78, desc="Preparing solid studio blue background...")
@@ -1408,7 +1403,7 @@ def _naturalize_person_studio(person: Image.Image, progress) -> Image.Image:
         "Fix blur, noise, poor lighting, and awkward crop. Do not change identity. "
         "Do not change or invent clothing."
     )
-    _offload_catvton()
+    _clear_gpu_cache()
     path = gusuq_pipeline.edit_image(
         image=person.convert("RGB"),
         prompt=prompt,
@@ -1509,45 +1504,23 @@ def process_uniform_swap(
                 logger.exception("Qwen VL uniform swap failed: %s", qwen_error)
                 return None, f"❌ Qwen VL uniform swap failed: {str(qwen_error)}"
 
-        _offload_catvton()
-        from pipelines.catvton_pipeline import CatVTONPipeline
-        catvton = CatVTONPipeline()
-        if not catvton.is_available():
-            progress(0.50, desc="Using studio uniform fallback...")
-            from pipelines.studio_uniform_pipeline import studio_uniform_pipeline
-            res_path = studio_uniform_pipeline.execute_swap(
-                person_image=person_image,
-                uniform_reference=uniform_image,
-                uniform_preset=uniform_type,
-                steps=25,
-                guidance_scale=7.5,
-                job_id=f"studio_uniform_{int(time.time())}",
-                progress_cb=lambda p, d: progress(p, desc=d),
-            )
-        else:
-            res_path = catvton.tryon(
-                person_image=person_image,
-                uniform_image=uniform_image,
-                steps=32,
-                guidance_scale=3.5,
-                apply_compositing=False,
-                # The direct fitter retains the supplied face/neck pixels and
-                # avoids diffusion artifacts such as false eyewear, a second
-                # shoulder, or a collar painted across the neck.
-                exact_drape=True,
-                bg_color=STUDIO_BLUE_RGB,
-                job_id=f"catvton_{int(time.time())}",
-            )
-            already_studio_matted = True
-            # The deterministic fitter never repaints the source face or neck.
-            # A second face-lock blend here caused a visible double-neck seam.
+        _clear_gpu_cache()
+        from pipelines.uniform_drape_pipeline import UniformDrapePipeline
+        res_path = UniformDrapePipeline().tryon(
+            person_image=person_image,
+            uniform_image=uniform_image,
+            apply_compositing=False,
+            bg_color=STUDIO_BLUE_RGB,
+            job_id=f"uniform_drape_{time.time_ns()}",
+        )
+        already_studio_matted = True
         res_img = Image.open(str(res_path)).convert("RGB")
         ai_fit_used = False
         ai_fit_note = "Template Exact fit"
         if fit_mode.startswith("AI Seam - Qwen VL") or fit_mode.startswith("AI Fit - Qwen 2511"):
             try:
                 progress(0.34, desc="Analyzing person and template with Qwen VL...")
-                _offload_catvton()
+                _clear_gpu_cache()
                 from pipelines.uniform_vl_analyzer import uniform_vl_analyzer
                 vl_constraints = uniform_vl_analyzer.analyze(person_image, uniform_image)
                 progress(0.45, desc="Starting Qwen seam-only refinement...")
@@ -1739,30 +1712,23 @@ def process_single_enhance(
             # face before selecting the diffusion schedule and before Qwen sees
             # the image, so the final passport crop is not an enlarged painted
             # reconstruction of a tiny face.
-            source_faces = []
-            try:
-                from pipelines.photo_restoration import _get_insight_app
-                source_faces = _get_insight_app().get(
-                    cv2.cvtColor(np.array(image.convert("RGB")), cv2.COLOR_RGB2BGR)
-                )
-            except Exception as face_error:
-                logger.warning("[QWEN_ENHANCE] Face geometry unavailable: %s", face_error)
-            if len(source_faces) == 1:
-                face_box = source_faces[0].bbox
-                face_height_pixels = max(1.0, float(face_box[3] - face_box[1]))
-                vl_brief["source_face_height_pixels"] = face_height_pixels
-                vl_brief["source_face_frame_ratio"] = face_height_pixels / max(source_h, 1)
-                measured_shoulder_asymmetry = _measure_source_shoulder_asymmetry(
-                    image, face_box,
-                )
-                if measured_shoulder_asymmetry is not None:
-                    vl_brief["measured_shoulder_asymmetry"] = (
-                        measured_shoulder_asymmetry
-                    )
-            measured_sunlight = _has_harsh_source_sunlight(
-                image,
-                source_faces[0].bbox if len(source_faces) == 1 else None,
+            from pipelines.enhancement_face_review import (
+                load_enhancement_face_provider,
+                require_matching_face,
             )
+
+            face_provider = load_enhancement_face_provider()
+            source_face = face_provider.inspect(cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR))
+            if source_face.count != 1 or source_face.status != "observed":
+                raise RuntimeError(f"Enhance requires one qualified source face ({source_face.status}).")
+            x, y, face_width, face_height = source_face.box
+            face_bbox = (x, y, x + face_width, y + face_height)
+            vl_brief["source_face_height_pixels"] = float(face_height)
+            vl_brief["source_face_frame_ratio"] = float(face_height) / max(source_h, 1)
+            measured_shoulder_asymmetry = _measure_source_shoulder_asymmetry(image, face_bbox)
+            if measured_shoulder_asymmetry is not None:
+                vl_brief["measured_shoulder_asymmetry"] = measured_shoulder_asymmetry
+            measured_sunlight = _has_harsh_source_sunlight(image, face_bbox)
             if measured_sunlight:
                 # The deterministic image measurement is a confirmation
                 # signal for the VL plan. Previously this affected validation
@@ -1801,47 +1767,35 @@ def process_single_enhance(
             # fine hair and copied those holes into both the generated image
             # and the identity-rejection fallback. Background cleanup belongs
             # after a candidate has passed identity verification.
-            from pipelines.photo_restoration import PhotoRestorationService
             from pipelines.qwen_edit_pipeline import qwen_service
             qwen_source = image.convert("RGB")
-            if len(source_faces) == 1:
-                face_bbox = source_faces[0].bbox
-                face_frame_ratio = float(
-                    vl_brief.get("source_face_frame_ratio") or 0.0
+            face_frame_ratio = float(
+                vl_brief.get("source_face_frame_ratio") or 0.0
+            )
+            source_aspect = image.width / max(image.height, 1)
+            if face_frame_ratio >= .24 and source_aspect <= 1.10:
+                # A close portrait already contains the authoritative hair
+                # silhouette and side accessories. A second face-centred
+                # crop can cut wide curls, flowers or bows before Qwen sees
+                # them, so preserve the complete uploaded frame.
+                qwen_source = image.convert("RGB")
+                logger.info(
+                    "[QWEN_ENHANCE] Close portrait: preserving complete "
+                    "source frame for hair/accessories (face_ratio=%.3f)",
+                    face_frame_ratio,
                 )
-                source_aspect = image.width / max(image.height, 1)
-                if face_frame_ratio >= .24 and source_aspect <= 1.10:
-                    # A close portrait already contains the authoritative hair
-                    # silhouette and side accessories. A second face-centred
-                    # crop can cut wide curls, flowers or bows before Qwen sees
-                    # them, so preserve the complete uploaded frame.
-                    qwen_source = image.convert("RGB")
-                    logger.info(
-                        "[QWEN_ENHANCE] Close portrait: preserving complete "
-                        "source frame for hair/accessories (face_ratio=%.3f)",
-                        face_frame_ratio,
-                    )
-                else:
-                    # Enhancement must use exactly one conditioning image.
-                    # Passing a second crop of the same person caused Qwen to
-                    # render two different people in one portrait.
-                    qwen_source = qwen_service._source_identity_reference(
-                        qwen_source, face_bbox, 630, 810,
-                    )
-                    logger.info(
-                        "[QWEN_ENHANCE] Prepared original-photo upper-chest "
-                        "conditioning crop %s -> %s",
-                        image.size, qwen_source.size,
-                    )
-            elif bool(vl_brief.get("crown_near_top_edge", False)):
-                source_rgb = selected_rgb
-                pad_side = max(4, int(image.width * 0.015))
-                pad_top = max(28, int(image.height * 0.12))
-                padded = Image.new(
-                    "RGB", (image.width + pad_side * 2, image.height + pad_top), source_rgb
+            else:
+                # Enhancement must use exactly one conditioning image.
+                # Passing a second crop of the same person caused Qwen to
+                # render two different people in one portrait.
+                qwen_source = qwen_service._source_identity_reference(
+                    qwen_source, face_bbox, 630, 810,
                 )
-                padded.paste(qwen_source, (pad_side, pad_top))
-                qwen_source = padded
+                logger.info(
+                    "[QWEN_ENHANCE] Prepared original-photo upper-chest "
+                    "conditioning crop %s -> %s",
+                    image.size, qwen_source.size,
+                )
 
             if direct_sunlight_confirmed:
                 # Do not pre-correct the image supplied to Qwen and do not
@@ -1998,153 +1952,10 @@ def process_single_enhance(
                 progress_cb=bridge,
             )
             qwen_pil = Image.open(str(res_path)).convert("RGB")
-            from pipelines.photo_restoration import _get_insight_app
-            generated_faces = _get_insight_app().get(
-                cv2.cvtColor(np.asarray(qwen_pil), cv2.COLOR_RGB2BGR)
+            similarity = require_matching_face(
+                face_provider, source_face, cv2.cvtColor(np.asarray(qwen_pil), cv2.COLOR_RGB2BGR),
             )
-            if len(generated_faces) != 1:
-                raise RuntimeError(
-                    "Qwen restoration generated more than one person or face; "
-                    "the invalid portrait was not delivered."
-                )
-            # Raw-Qwen restoration is always delivered in this mode. Identity
-            # analysis is advisory and must never substitute source pixels.
-            qwen_accepted = False
-            qwen_identity_review = None
-            try:
-                from pipelines.uniform_review import check_uniform_identity
-
-                qwen_identity_review = check_uniform_identity(
-                    image.convert("RGB"), qwen_pil,
-                    minimum_similarity=0.75,
-                    maximum_geometry_rmse=0.035,
-                )
-                qwen_accepted = bool(qwen_identity_review.get("accepted"))
-                logger.info(
-                    "[QWEN_ENHANCE_IDENTITY] accepted=%s similarity=%s geometry_rmse=%s",
-                    qwen_accepted,
-                    qwen_identity_review.get("similarity"),
-                    qwen_identity_review.get("geometry_rmse"),
-                )
-            except Exception as identity_error:
-                logger.warning(
-                    "[QWEN_ENHANCE_IDENTITY] Advisory review unavailable: %s",
-                    identity_error,
-                )
-            if (
-                direct_sunlight_confirmed
-                and not qwen_accepted
-                and isinstance(qwen_identity_review, dict)
-            ):
-                # InsightFace can under-score a clean studio result against a
-                # tiny face covered by hard orange sunlight. Re-evaluate only
-                # the *confirmation reference* after a geometry-preserving
-                # highlight compression, then retain whichever source view is
-                # more discriminative. This never modifies or copies pixels
-                # into the delivered Qwen portrait.
-                try:
-                    validation_source = (
-                        PhotoRestorationService.neutralize_direct_sunlight(
-                            image.convert("RGB")
-                        )
-                    )
-                    neutral_review = check_uniform_identity(
-                        validation_source, qwen_pil,
-                        minimum_similarity=.75,
-                        maximum_geometry_rmse=.035,
-                    )
-                    raw_similarity = qwen_identity_review.get("similarity")
-                    raw_geometry = qwen_identity_review.get("geometry_rmse")
-                    neutral_similarity = neutral_review.get("similarity")
-                    neutral_geometry = neutral_review.get("geometry_rmse")
-                    if (
-                        isinstance(neutral_similarity, (int, float))
-                        and (
-                            not isinstance(raw_similarity, (int, float))
-                            or float(neutral_similarity) > float(raw_similarity)
-                            or (
-                                isinstance(raw_geometry, (int, float))
-                                and isinstance(neutral_geometry, (int, float))
-                                and float(neutral_similarity) >= float(raw_similarity) - .02
-                                and float(neutral_geometry) < float(raw_geometry)
-                            )
-                        )
-                    ):
-                        qwen_identity_review = neutral_review
-                    logger.info(
-                        "[QWEN_ENHANCE_IDENTITY] raw_source=%s "
-                        "neutral_source=%s neutral_geometry=%s",
-                        raw_similarity, neutral_similarity,
-                        neutral_review.get("geometry_rmse"),
-                    )
-                except Exception as neutral_identity_error:
-                    logger.warning(
-                        "[QWEN_ENHANCE_IDENTITY] Neutral-source confirmation "
-                        "unavailable: %s", neutral_identity_error,
-                    )
-            if not qwen_accepted and qwen_identity_review:
-                similarity = qwen_identity_review.get("similarity")
-                geometry_rmse = qwen_identity_review.get("geometry_rmse")
-                geometry_limit = qwen_identity_review.get("maximum_geometry_rmse", .055)
-                # A hard sun/shadow pattern affects the face embedding even
-                # when the neutral result retains the same geometry. For
-                # enhancement only, accept a moderate embedding together with
-                # a very tight 106-point geometry match. The normal relighting
-                # preferred gates are 0.58/0.033 and 0.56/0.025. A neutralized
-                # comparison that improves dense geometry may use the bounded
-                # 0.53/0.035 fallback. All are available only when sunlight
-                # was independently confirmed. Ordinary portraits retain the
-                # strict 0.75 identity gate, and no source-face overlay is used.
-                relit_geometry_match = (
-                    direct_sunlight_confirmed
-                    and isinstance(similarity, (int, float))
-                    and isinstance(geometry_rmse, (int, float))
-                    and (
-                        # A very tight 106-point facial geometry match can
-                        # safely confirm identity when direct sun has shifted
-                        # the source embedding. This candidate measured 0.575
-                        # with 0.0238 RMSE: below the embedding-only gate, but
-                        # substantially inside the geometry safeguard.
-                        (
-                            float(similarity) >= .56
-                            and float(geometry_rmse) <= min(.025, float(geometry_limit))
-                        )
-                        or (
-                            float(similarity) >= .58
-                            and float(geometry_rmse) <= min(.033, float(geometry_limit))
-                        )
-                        or (
-                            # Strong relighting can shift a low-resolution,
-                            # sun-covered source embedding while making its
-                            # dense facial geometry *closer*. Admit this narrow
-                            # case only after the neutral-source comparison;
-                            # ordinary portraits still require 0.70.
-                            float(similarity) >= .53
-                            and float(geometry_rmse) <= min(.035, float(geometry_limit))
-                        )
-                    )
-                )
-                if relit_geometry_match:
-                    qwen_accepted = True
-                    qwen_identity_review["accepted"] = True
-                    qwen_identity_review["reason"] = (
-                        "identity accepted by relighting-aware embedding and geometry gate"
-                    )
-                    logger.info(
-                        "[QWEN_ENHANCE_IDENTITY] Accepted relit candidate by dual gate: "
-                        "similarity=%.3f geometry_rmse=%.4f",
-                        float(similarity), float(geometry_rmse),
-                    )
-            if not qwen_accepted:
-                score = (
-                    qwen_identity_review.get("similarity")
-                    if isinstance(qwen_identity_review, dict) else None
-                )
-                score_text = f" (score {score:.3f})" if isinstance(score, (int, float)) else ""
-                raise RuntimeError(
-                    "Qwen restoration was not delivered because the generated face "
-                    f"does not match the uploaded person{score_text}."
-                )
+            logger.info("[QWEN_ENHANCE_IDENTITY] Verified candidate with SFace (score %.3f)", similarity)
             # Match the previously accepted qwen_enh_b69eca39 delivery path:
             # once the generated portrait passes identity review, export its
             # Qwen pixels directly. Later skin-chroma and hotspot passes shifted
@@ -2169,12 +1980,7 @@ def process_single_enhance(
             )
             elapsed = time.time() - t0
             progress(1.0, desc="Completed!")
-            completion_message = (
-                f"✅ Qwen studio portrait completed in {elapsed:.2f}s. Saved as {named_path.name}"
-                if qwen_accepted
-                else f"⚠️ Qwen studio portrait completed in {elapsed:.2f}s with an identity warning. "
-                f"Saved as {named_path.name}."
-            )
+            completion_message = f"✅ Qwen studio portrait completed in {elapsed:.2f}s. Saved as {named_path.name}"
             return (
                 str(named_path),
                 completion_message,
@@ -2530,4 +2336,4 @@ if __name__ == "__main__":
 
     demo.queue(default_concurrency_limit=1)
     fastapi_app = gr.mount_gradio_app(fastapi_app, demo, path="/lab")
-    uvicorn.run(fastapi_app, host="0.0.0.0", port=7860, log_level="info")
+    uvicorn.run(fastapi_app, host="127.0.0.1", port=7860, log_level="info")

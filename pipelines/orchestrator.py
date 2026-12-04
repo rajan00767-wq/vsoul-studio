@@ -26,7 +26,7 @@ class PipelineOrchestrator:
     """
     Orchestrates the full AI pipeline:
     1. Image Analysis (OpenCV + YOLOv8 + face detection)
-    2. Face Restoration (GFPGAN / CodeFormer)
+    2. Face Restoration
     3. Background Processing (SAM + Stable Diffusion)
     4. Enhancement (denoise, sharpen, relight)
     5. Upscaling (Real-ESRGAN)
@@ -73,19 +73,6 @@ class PipelineOrchestrator:
             pass
         return torch.device("cpu")
 
-    @staticmethod
-    def _onnx_providers():
-        """Return ONNX Runtime execution providers ordered by speed."""
-        try:
-            import torch
-            if torch.cuda.is_available():
-                return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-            if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-                return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
-        except ImportError:
-            pass
-        return ["CPUExecutionProvider"]
-
     # ─── Cached model loaders ─────────────────────────────────────────────────
 
     def _get_rembg_session(self):
@@ -94,32 +81,7 @@ class PipelineOrchestrator:
         background_removal.warm_up()
 
     def _get_codeformer(self):
-        """Returns (net, device) with net cached across jobs."""
-        if "codeformer" not in self._lazy_models:
-            if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
-                raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: CodeFormer is non-commercial (S-Lab License 1.0)")
-            with self._model_init_lock:
-                if "codeformer" not in self._lazy_models:
-                    self._install_torchvision_compat()
-                    import torch
-                    from basicsr.archs.codeformer_arch import CodeFormer
-
-                    model_path = Path("models/codeformer/codeformer.pth")
-                    if not model_path.exists():
-                        raise FileNotFoundError("CodeFormer weights not found")
-
-                    device = self._torch_device()
-                    net = CodeFormer(
-                        dim_embd=512, codebook_size=1024, n_head=8,
-                        n_layers=9, connect_list=["32", "64", "128", "256"],
-                    ).to(device)
-                    checkpoint = torch.load(str(model_path), map_location=device)
-                    net.load_state_dict(checkpoint["params_ema"])
-                    net.eval()
-                    self._lazy_models["codeformer"] = (net, device)
-                    self._models_loaded["gfpgan"] = True
-                    logger.info("CodeFormer loaded on %s", device)
-        return self._lazy_models["codeformer"]
+        raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: CodeFormer checkpoint loading has been removed")
 
     def _get_controlnet_pipeline(self):
         """Lazily construct the canny-ControlNet SDXL wrapper (shared for
@@ -143,26 +105,9 @@ class PipelineOrchestrator:
         return self._lazy_models["ic_light"]
 
     def _get_face_analysis(self):
-        """Returns a cached InsightFace FaceAnalysis app (buffalo_l), used
-        for the identity-similarity quality gate. Deliberately forced onto
-        CPUExecutionProvider (not self._onnx_providers()'s CoreML/MPS
-        preference) — on Apple Silicon, onnxruntime's CoreMLExecutionProvider
-        does a first-run ANE compile of this model graph that took 10+
-        minutes in testing here, long enough to blow through ai_worker.py's
-        300s job timeout. buffalo_l is small enough that plain CPU inference
-        is fast (well under a second per face) and has no such stall risk."""
-        if "face_analysis" not in self._lazy_models:
-            if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
-                raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: InsightFace buffalo_l is non-commercial research-only")
-            with self._model_init_lock:
-                if "face_analysis" not in self._lazy_models:
-                    from insightface.app import FaceAnalysis
+        from pipelines.photo_restoration import _get_insight_app
 
-                    app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
-                    app.prepare(ctx_id=-1, det_size=(320, 320))
-                    self._lazy_models["face_analysis"] = app
-                    logger.info("InsightFace FaceAnalysis (buffalo_l, CPU) loaded")
-        return self._lazy_models["face_analysis"]
+        return _get_insight_app()
 
     def _detect_all_faces(self, bgr_img):
         """Returns list of dicts: {'bbox': (x,y,w,h), 'kps': landmarks, 'embedding': emb, 'det_score': score}"""
@@ -268,14 +213,17 @@ class PipelineOrchestrator:
         if "realesrgan" in self._lazy_models:
             return self._lazy_models["realesrgan"]
 
+        from scripts.commercial_model_admission import checked_file
+
+        models_root = (Path(__file__).resolve().parents[1] / "models").resolve()
+        model_file = checked_file(
+            models_root,
+            "realesrgan/RealESRGAN_x4plus.pth",
+            "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1",
+        )
         self._install_torchvision_compat()
         from realesrgan import RealESRGANer
         from basicsr.archs.rrdbnet_arch import RRDBNet
-        import torch
-
-        model_file = Path("models/realesrgan/RealESRGAN_x4plus.pth")
-        if not model_file.exists():
-            raise FileNotFoundError("RealESRGAN model not found")
 
         device = self._torch_device()
         half = device.type == "cuda"
@@ -312,17 +260,9 @@ class PipelineOrchestrator:
             logger.info("BiRefNet-lite pre-warm skipped: %s", e)
 
         try:
-            self._get_codeformer()
+            self._get_gfpgan()
         except Exception as e:
-            logger.info("CodeFormer pre-warm skipped: %s", e)
-
-        if "codeformer" not in self._lazy_models:
-            if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
-                raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: CodeFormer is non-commercial (S-Lab License 1.0)")
-            try:
-                self._get_gfpgan()
-            except Exception as e:
-                logger.info("GFPGAN pre-warm skipped: %s", e)
+            logger.info("GFPGAN pre-warm skipped: %s", e)
 
         spandrel_candidates = [
             Path("models/hat/HAT-L_SRx4_ImageNet-pretrain.pth"),
@@ -340,11 +280,6 @@ class PipelineOrchestrator:
                 self._get_realesrgan()
             except Exception as e:
                 logger.info("Real-ESRGAN pre-warm skipped: %s", e)
-
-        try:
-            self._get_face_analysis()
-        except Exception as e:
-            logger.info("InsightFace FaceAnalysis pre-warm skipped: %s", e)
 
         logger.info("Pre-warm complete")
 
@@ -999,68 +934,15 @@ class PipelineOrchestrator:
     # ─── Face Restoration ─────────────────────────────────────────────────────
 
     def _face_restore(self, input_path: str, job_id: str) -> Path:
-        """Face restoration chain: CodeFormer → GFPGAN → bilateral fallback.
+        """Face restoration chain: GFPGAN with bilateral fallback.
         Models are cached after first load; only FaceRestoreHelper is recreated per image."""
         import time as _t
-        _t0 = _t.time()
         out_path = OUTPUTS_DIR / f"{job_id}_face.png"
         logger.info(
             "[FACE_RESTORE_START] job=%s input=%s", job_id, input_path
         )
 
-        # ── 1. CodeFormer (best quality, preserves identity) ──────────────
-        # Fast settings: mobile0.25 detector (4× faster than resnet50),
-        # no BiSeNet parser (saves 8s), single center face only.
-        try:
-            import torch
-            import cv2
-            from facexlib.utils.face_restoration_helper import FaceRestoreHelper
-
-            net, device = self._get_codeformer()
-            logger.info("[CODEFORMER_START] job=%s device=%s", job_id, device)
-
-            face_helper = FaceRestoreHelper(
-                upscale_factor=1,
-                face_size=512,
-                crop_ratio=(1, 1),
-                det_model="retinaface_mobile0.25",  # 4× faster than resnet50 on CPU
-                save_ext="png",
-                use_parse=False,                    # skip BiSeNet parser — saves 8s
-                device=device,
-            )
-
-            img = cv2.imread(input_path, cv2.IMREAD_COLOR)
-            face_helper.read_image(img)
-            face_helper.get_face_landmarks_5(only_center_face=True, resize=480)
-            face_helper.align_warp_face()
-
-            with torch.inference_mode():
-                for cropped in face_helper.cropped_faces:
-                    t = (
-                        torch.from_numpy(cropped.transpose(2, 0, 1))
-                        .unsqueeze(0).float() / 255.0
-                    ).to(device)
-                    t = t * 2 - 1
-                    output = net(t, w=0.7, adain=True)[0]
-                    restored_face = ((output.squeeze(0).permute(1, 2, 0) + 1) / 2)
-                    restored_face = restored_face.clamp(0, 1).cpu().numpy()
-                    restored_face = (restored_face * 255).astype("uint8")
-                    face_helper.add_restored_face(restored_face)
-
-            face_helper.get_inverse_affine()
-            restored = face_helper.paste_faces_to_input_image()
-            cv2.imwrite(str(out_path), restored)
-            logger.info(
-                "[CODEFORMER_COMPLETE] job=%s elapsed=%.1fs", job_id, _t.time() - _t0
-            )
-            return out_path
-
-        except (ImportError, FileNotFoundError) as e:
-            logger.info("CodeFormer unavailable (%s), trying GFPGAN", e)
-        except Exception as e:
-            logger.warning("CodeFormer failed: %s — trying GFPGAN", e)
-
-        # ── 2. GFPGAN fallback ────────────────────────────────────────────
+        # GFPGAN restoration
         # Use lock.acquire(timeout=30) instead of "with lock:" so a crash in
         # another thread cannot permanently deadlock this job at 45%.
         try:
@@ -1976,45 +1858,16 @@ class PipelineOrchestrator:
         uniform_path: str,
         job_id: str,
         bg_color: tuple = (4, 126, 246),   # studio ID-photo blue
-        engine: str = "catvton",           # "catvton" | "idm_vton" | "vton" | "classic" | "controlnet" | "qwen_edit"
+        engine: str = "classic",
     ) -> Path:
         """
         Merge a person photo with a uniform image:
-        - engine="catvton" / "vton": Runs CatVTON virtual try-on diffusion followed by high-fidelity Image Compositing
-        - engine="idm_vton": Runs IDM-VTON virtual try-on diffusion followed by high-fidelity Image Compositing
         - engine="qwen_edit": Runs Qwen-Image-Edit AI try-on with biometric face recovery
         - engine="controlnet": Classic composite + Canny-ControlNet img2img restyle
         - engine="classic": BiRefNet + MediaPipe/InsightFace alignment + collar blend
         """
-        if engine in ("catvton", "vton"):
-            try:
-                logger.info("[UNIFORM_CATVTON] Starting CatVTON try-on + Image Compositing for job=%s", job_id)
-                from pipelines.catvton_pipeline import CatVTONPipeline
-                catvton = CatVTONPipeline()
-                return catvton.tryon(
-                    person_image=person_path,
-                    uniform_image=uniform_path,
-                    bg_color=bg_color,
-                    job_id=job_id,
-                    apply_compositing=True,
-                )
-            except Exception as e:
-                logger.warning("[UNIFORM_CATVTON] job=%s failed (%s) — falling back to classic pipeline", job_id, e)
-
-        elif engine == "idm_vton":
-            try:
-                logger.info("[UNIFORM_IDMVTON] Starting IDM-VTON try-on + Image Compositing for job=%s", job_id)
-                from pipelines.idm_vton_pipeline import IDMVTONPipeline
-                idm = IDMVTONPipeline()
-                return idm.tryon(
-                    person_image=person_path,
-                    uniform_image=uniform_path,
-                    bg_color=bg_color,
-                    job_id=job_id,
-                    apply_compositing=True,
-                )
-            except Exception as e:
-                logger.warning("[UNIFORM_IDMVTON] job=%s failed (%s) — falling back to classic pipeline", job_id, e)
+        if engine in ("catvton", "vton", "idm_vton"):
+            raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: Legacy virtual try-on model loading is unavailable")
 
         import cv2
         import numpy as np
@@ -2564,12 +2417,7 @@ class PipelineOrchestrator:
     # ─── Face Swap Helpers ────────────────────────────────────────────────────
 
     def _do_seamless_face_swap(self, person_bgr, person_face, dst_bgr, dst_face):
-        """
-        Face swap with progressive fallback:
-        1. InsightFace inswapper_128  (best quality, requires model)
-        2. MediaPipe eye-aligned warp + skin-tone match + MIXED_CLONE
-        3. Improved ellipse + skin-tone match + MIXED_CLONE
-        """
+        """Blend using MediaPipe alignment or an ellipse fallback."""
         import cv2
         import numpy as np
 
@@ -2577,15 +2425,6 @@ class PipelineOrchestrator:
         uFx, uFy, uFw, uFh = dst_face
         ph, pw = person_bgr.shape[:2]
         uh, uw = dst_bgr.shape[:2]
-
-        # ── 1. InsightFace ────────────────────────────────────────────────
-        try:
-            result = self._insightface_swap(person_bgr, dst_bgr)
-            if result is not None:
-                logger.info("[OK] InsightFace inswapper done")
-                return result
-        except Exception as e:
-            logger.info("InsightFace unavailable (%s), using OpenCV path", e)
 
         # ── Crop regions ──────────────────────────────────────────────────
         t_top  = max(0, uFy - int(uFh * 0.90))
@@ -2631,39 +2470,6 @@ class PipelineOrchestrator:
             (clone_cx, clone_cy),
             cv2.MIXED_CLONE,
         )
-
-    def _insightface_swap(self, person_bgr, dst_bgr):
-        """InsightFace inswapper_128 face swap. Raises if model/library missing."""
-        if os.environ.get("VSOUL_COMMERCIAL_STRICT", "1") == "1":
-            raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: InsightFace inswapper_128 is non-commercial research-only")
-        import insightface
-        from insightface.app import FaceAnalysis
-
-        # inswapper_128 requires InsightFace ≥ 0.6
-        from packaging.version import Version
-        if Version(insightface.__version__) < Version("0.6"):
-            raise RuntimeError(f"InsightFace {insightface.__version__} too old; need ≥ 0.6")
-
-        model_path = Path("models/insightface/inswapper_128.onnx")
-        if not model_path.exists():
-            raise FileNotFoundError("inswapper_128.onnx not at models/insightface/")
-
-        app = FaceAnalysis(name="buffalo_l", providers=self._onnx_providers())
-        app.prepare(ctx_id=0, det_size=(640, 640))
-
-        src_faces = app.get(person_bgr)
-        dst_faces = app.get(dst_bgr)
-        if not src_faces or not dst_faces:
-            raise ValueError("InsightFace: face not detected in one of the images")
-
-        swapper = insightface.model_zoo.get_model(
-            str(model_path), download=False, download_zip=False
-        )
-        src_face = max(src_faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-        dst_face = max(dst_faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-        result = dst_bgr.copy()
-        result = swapper.get(result, dst_face, src_face, paste_back=True)
-        return result
 
     def _get_mp_eye_centers(self, bgr_img):
         """Return ((lx,ly),(rx,ry)) eye centers via MediaPipe, or None on failure."""

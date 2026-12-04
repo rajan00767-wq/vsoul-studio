@@ -16,6 +16,7 @@ import torch.nn.functional as F
 from transformers import PreTrainedModel
 from transformers.utils import ModelOutput
 
+from . import raise_checkpoint_unavailable
 from .configuration_schp import SCHPConfig
 
 
@@ -315,17 +316,7 @@ class SCHPForSemanticSegmentation(PreTrainedModel):
     """
     SCHP ResNet-101 for human parsing / semantic segmentation.
 
-    Usage — loading from an original SCHP ``.pth`` checkpoint::
-
-        model = SCHPForSemanticSegmentation.from_schp_checkpoint(
-            "checkpoints/schp/exp-schp-201908301523-atr.pth"
-        )
-
-    Usage — loading after :meth:`save_pretrained`::
-
-        model = SCHPForSemanticSegmentation.from_pretrained(
-            "./my-schp-model", trust_remote_code=True
-        )
+    Pretrained checkpoint loading is disabled.
     """
 
     config_class = SCHPConfig
@@ -380,49 +371,14 @@ class SCHPForSemanticSegmentation(PreTrainedModel):
         )
 
     @classmethod
+    def from_pretrained(cls, *args, **kwargs):
+        raise_checkpoint_unavailable()
+
+    @classmethod
     def from_schp_checkpoint(
         cls,
         checkpoint_path: str,
         config: Optional[SCHPConfig] = None,
         map_location: str = "cpu",
     ) -> "SCHPForSemanticSegmentation":
-        """
-        Load from an original SCHP ``.pth`` checkpoint.
-
-        Handles the ``module.`` prefix added by ``DataParallel`` training and
-        remaps keys to the ``model.*`` namespace used by this wrapper.
-
-        Args:
-            checkpoint_path: Path to the ``.pth`` file.
-            config: :class:`SCHPConfig` instance. Defaults to ATR-18 config.
-            map_location: PyTorch device string (``"cpu"`` or ``"cuda"``).
-        """
-        if config is None:
-            config = SCHPConfig()
-
-        model = cls(config)
-
-        raw = torch.load(checkpoint_path, map_location=map_location)
-        state_dict = raw.get("state_dict", raw)
-
-        # Strip DataParallel module. prefix if present
-        if all(k.startswith("module.") for k in state_dict):
-            state_dict = {k[len("module.") :]: v for k, v in state_dict.items()}
-
-        # Remap to model.* namespace (self.model = _SCHPResNet)
-        state_dict = {"model." + k: v for k, v in state_dict.items()}
-
-        missing, unexpected = model.load_state_dict(state_dict, strict=False)
-        real_missing = [k for k in missing if "num_batches_tracked" not in k]
-        if real_missing:
-            raise RuntimeError(
-                f"Missing keys when loading SCHP checkpoint ({len(real_missing)} total): "
-                f"{real_missing[:5]}"
-            )
-        if unexpected:
-            raise RuntimeError(
-                f"Unexpected keys when loading SCHP checkpoint ({len(unexpected)} total): "
-                f"{unexpected[:5]}"
-            )
-
-        return model
+        raise_checkpoint_unavailable()
