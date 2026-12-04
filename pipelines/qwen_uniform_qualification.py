@@ -19,6 +19,8 @@ _EVIDENCE_KEYS = {"offline_cold_start", "missing_artifact", "native_runtime_inve
 _EIGHT_STEP_ADAPTER = "models/loras/Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors"
 _APP_FILES = {
     "main.py", "job_store.py", "index.html", "api/routes.py",
+    "api/private_operator.py", "api/private_review.py", "api/school_id_review.py",
+    "api/commercial_release.py", "scripts/issue_private_operator_grant.py",
     "pipelines/qwen_edit_pipeline.py", "pipelines/qwen_studio_background.py",
     "pipelines/qwen_uniform_qualification.py", "pipelines/uniform_encoder_inputs.py",
     # Decides the final crop geometry of every delivered photograph, so a
