@@ -35,6 +35,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _GRANTS = _ROOT / "scratch" / "uniform_qualification" / "operator_grants"
 
 SCOPES = frozenset({"execute", "view", "approve", "reject", "download"})
+ONE_SHOT_SCOPES = frozenset({"execute", "approve", "reject"})
 DEFAULT_TTL_SECONDS = 1800
 _MAX_TTL_SECONDS = 7200
 
@@ -133,6 +134,8 @@ def authorize(job_id: str, scope: str, presented: str | None) -> dict:
         raise OperatorAuthorityError("Operator authority has expired")
     if scope not in grant.get("scopes", ()):
         raise OperatorAuthorityError(f"Operator authority does not cover '{scope}'")
+    if scope in ONE_SHOT_SCOPES and scope in grant.get("used_scopes", ()):
+        raise OperatorAuthorityError(f"Operator authority for '{scope}' was already used")
     # Constant-time comparison: a timing oracle would let a secret be guessed
     # byte by byte.
     if not hmac.compare_digest(_digest(presented, grant["salt"]), grant["secret_sha256"]):

@@ -108,6 +108,21 @@ def test_modified_hash_and_unresolved_finding_cannot_approve(private_api):
     assert exc.value.status_code == 409 and jobs[second]["status"] == "needs_review"
 
 
+def test_correctable_checklist_error_does_not_consume_approval_grant(private_api):
+    _, jobs = private_api
+    job_id, candidate = add_job(private_api)
+    token = grant(job_id, "approve")
+    digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    invalid = checklist()
+    invalid["identity"]["note"] = ""
+    with pytest.raises(HTTPException) as exc:
+        invoke(approve_private(job_id, Approval(checklist=invalid, reviewed_sha256=digest,
+                                                operator_approval=True), token))
+    assert exc.value.status_code == 422 and jobs[job_id]["status"] == "needs_review"
+    assert invoke(approve_private(job_id, Approval(checklist=checklist(), reviewed_sha256=digest,
+                                                   operator_approval=True), token))["status"] == "approved_private"
+
+
 def test_rejection_requires_a_scoped_one_shot_grant(private_api):
     _, jobs = private_api
     job_id, _ = add_job(private_api)
