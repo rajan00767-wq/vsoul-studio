@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 import job_store
 from api import private_operator as authority
-from api.school_id_review import CHECKS, approve_reviewed_job
+from api.school_id_review import CHECKS, approve_reviewed_job, validate_checklist
 
 router = APIRouter(prefix="/private", tags=["private-review"])
 
@@ -206,12 +206,20 @@ async def private_preview(job_id: str, x_vsoul_operator: str | None = Header(def
 
 @router.post("/jobs/{job_id}/approve")
 async def approve_private(job_id: str, body: Approval, x_vsoul_operator: str | None = Header(default=None)):
-    grant = _authorize(job_id, "approve", x_vsoul_operator, once=True)
+    # Validate correctable form errors before consuming a one-shot decision
+    # grant. The credential is still consumed atomically before the state
+    # transition, so concurrent or replayed approvals cannot succeed twice.
+    _authorize(job_id, "approve", x_vsoul_operator)
     job = _job(job_id)
     if job.get("status") not in {"needs_review", "qualification_review"}:
         raise HTTPException(409, "Candidate is no longer awaiting review")
     if body.checklist.keys() != dict.fromkeys(CHECKS).keys():
         raise HTTPException(422, "Complete every photographic checklist item")
+    try:
+        validate_checklist(body.checklist)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    grant = _authorize(job_id, "approve", x_vsoul_operator, once=True)
     try:
         # This is the one validated state-transition service. Its hash check
         # binds approval to the exact image shown in the browser.
