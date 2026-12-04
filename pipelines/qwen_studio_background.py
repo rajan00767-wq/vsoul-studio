@@ -84,7 +84,18 @@ def separate_qwen_background(image: Image.Image):
     # Fully remove only the outer two-pixel contour when it is still close
     # to the sampled pale backdrop. This clears opaque white/gray halos but
     # retains dark hair strands, skin, and coloured garment boundaries.
-    foreground_alpha[(~subject_core) & (old_distance < 120.0)] = 0.0
+    #
+    # ~subject_core is a poor name for that contour: erosion also swallows any
+    # structure thinner than its element, so a narrow accessory lands in this
+    # branch alongside the fringe. Q02 lost its viewer-right organza hair bow
+    # that way -- 67px and wispy, 11% survived erosion, against 89% for the
+    # 174px left bow of identical colour and alpha. Morphology cannot separate
+    # the two cases: opening a thin strip returns most of it. Colour can.
+    # Measured over every saved qualification decode, the fringe class (within
+    # 25 of the sampled backdrop) peaks at p99 = 23, while ribbon pixels start
+    # at p5 = 70 -- a threefold gap that 120 sat far above, taking the bow with
+    # it. 48 is twice the measured fringe ceiling and well under that floor.
+    foreground_alpha[(~subject_core) & (old_distance < 48.0)] = 0.0
     return source_rgb, old_background, foreground_alpha, alpha <= 4
 
 
