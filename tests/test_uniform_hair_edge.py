@@ -188,10 +188,39 @@ class WiringTests(unittest.TestCase):
         self.assertIn("head_edge_diffusion_ring &= ~protected_accessory_edge", PIPELINE)
 
     def test_edge_instruction_survives_prompt_budget_trimming(self):
+        """The retained tail keeps the edge contract, whatever it is called.
+
+        This asserted the literal strings "EDGE LOCK" and "no jagged pixels"
+        appeared within 1100 characters of the budget call. Neither exists
+        anywhere in the pipeline any more -- the edge instruction was folded
+        into the SEAMLESS NECK clause of the uniform prompt's keep_tail, so the
+        requirement survived under different wording while the assertion did
+        not. Grepping for the old wording was blind to that.
+
+        Asserted behaviourally instead, against the real trimmer: whatever the
+        route pins as keep_tail must still be present after an over-budget
+        prompt is trimmed. That is the property the edge instruction depends
+        on, and it holds for any wording.
+        """
         budget_at = PIPELINE.index("generated_prompt = fit_prompt_to_token_budget")
         retained_tail = PIPELINE[budget_at:budget_at + 1100]
-        self.assertIn("EDGE LOCK", retained_tail)
-        self.assertIn("no jagged pixels", retained_tail)
+        # The clause that carries the edge/seam contract today.
+        self.assertIn("SEAMLESS NECK", retained_tail)
+        self.assertIn("no neck hole, white notch, or seam gap", retained_tail)
+
+        from pipelines.qwen_edit_pipeline import fit_prompt_to_token_budget
+
+        pinned = "SEAMLESS NECK: blend neck skin into the collar with no seam gap."
+        bloat = " ".join(f"filler clause number {n}." for n in range(400))
+        trimmed = fit_prompt_to_token_budget(
+            bloat, 48, keep_tail=pinned, label="edge-contract test",
+        )
+        self.assertIn(
+            pinned, trimmed,
+            "keep_tail must survive trimming; if it does not, the edge/seam "
+            "instruction can be silently dropped from an over-budget prompt",
+        )
+        self.assertLess(len(trimmed), len(bloat), "nothing was trimmed")
 
 
 class GeneratedHeadBoundaryTests(unittest.TestCase):

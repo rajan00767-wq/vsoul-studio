@@ -9,6 +9,10 @@ No test was deleted or skipped.
 ## Full suite
 
 ```
+# after rewriting the 2 genuinely-retired class-F assertions
+.venv/Scripts/python.exe -m pytest tests -q --junit-xml=scratch/_junit_f2.xml
+95 failed, 945 passed, 12 skipped, 19 subtests passed in 160.50s
+
 # after deleting the dead static wrapper + fixing _run_static_job.py
 .venv/Scripts/python.exe -m pytest tests -q --junit-xml=scratch/_junit_p12.xml
 97 failed, 943 passed, 12 skipped, 19 subtests passed in 165.88s
@@ -60,9 +64,10 @@ model-free instead.
 | After P3 (passport framing) | 105 | 934 | −1 |
 | After P4-G (harness defects) | 99 | 939 | −6 |
 | After `static_test` retirement | 98 | 942 | −1 |
-| **After dead-wrapper deletion + runner fix** | **97** | **943** | **−1** |
+| After dead-wrapper deletion + runner fix | 97 | 943 | −1 |
+| **After rewriting 2 retired class-F assertions** | **95** | **945** | **−2** |
 
-Total reduction from the working-tree high: **133 → 97 (−36)**. Every previously
+Total reduction from the working-tree high: **133 → 95 (−38)**. Every previously
 passing test still passes at every step. The first 27 came from test corrections
 with no production change; the rest from four authorised production fixes
 (P0, P1, P3, the dead-wrapper deletion), the P4-G harness work, and the
@@ -98,7 +103,7 @@ three being pre-existing class D/E failures unrelated to mock targeting.
 
 | Class | Count | Cause |
 |---|---|---|
-| F | 66 | Source-text assertions grepping production `.py` |
+| F | 63 | Source-text assertions grepping production `.py` (was 66; 3 resolved) |
 | E | 28 | Pixel/numeric fixtures written for the retired semantic path |
 | D | 4 | Quality-gate verdict / threshold calibration |
 | A | 1 | Test expects a retired restricted capability (`test_pose_analyzer`) |
@@ -117,6 +122,13 @@ found and corrected during this work:
   explanatory comment. Classifying on the failure *message* rather than the
   whole traceback restores A to 1.
 
+- The class-F sub-classification was wrong too, and in the dangerous direction.
+  Ten assertions were triaged as "retired requirement — safe to retire"; on
+  direct checking, **two** were. Eight name features that are still live under a
+  different spelling, and one (`VSOUL_ENABLE_POST_VL_REVIEW`) was never absent —
+  it is in `pipelines/uniform_swap/__init__.py`, outside the files the
+  classifier read. Acting on that triage would have deleted working coverage.
+
 Source-text assertions are self-poisoning for triage as well as for validation:
 their failure messages embed whole production files, so any keyword-based
 classifier will match on file content rather than on the actual failure. Treat
@@ -128,9 +140,11 @@ Detail: [REMAINING_108_TEST_FAILURE_CLASSIFICATION.md](REMAINING_108_TEST_FAILUR
 
 918 passing tests is not 918 validated behaviours.
 
-- **59 source-text assertions** remain in the suite. They pass or fail on string
-  presence in production files and are blind to behaviour. Their passing is not
-  evidence.
+- **~57 source-text assertions** remain in the suite. They pass or fail on
+  string presence in production files and are blind to behaviour. Their passing
+  is not evidence. The two rewritten in this step show the failure mode in both
+  directions: one requirement survived a rewording while its assertion did not,
+  and one assertion outlived the feature it named.
 - **4 garment-lock tests pass while production cannot execute that path.** They
   assert their stub is reached and carry a docstring explaining why, plus a
   tripwire test, but they still cannot validate production until the un-migrated

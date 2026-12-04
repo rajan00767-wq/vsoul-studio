@@ -171,8 +171,9 @@ production to satisfy it would be tuning to a fixture. It belongs in P4-E.
 
 ## P4 — Test-suite honesty (largest count, lowest risk)
 
-- **66 class-F failures — NOT mechanical, and NOT executed.** Investigated and
-  stopped; see
+- **63 class-F failures remain — NOT mechanical.** 3 resolved (the
+  `static_test` contradiction, plus the 2 genuinely-retired assertions below).
+  Investigated and stopped on the rest; see
   [SOURCE_TEXT_ASSERTION_REWRITE_ASSESSMENT.md](SOURCE_TEXT_ASSERTION_REWRITE_ASSESSMENT.md).
   Three blockers: 12 assertions target symbols that exist only inside the
   15k-line `qwen_vl_image_edit_uniform_swap` and have no observable without
@@ -283,10 +284,23 @@ Both follow-ups have since been authorised and **done** (98 → 97):
   `TypeError` before loading a model — the documented GPU escape hatch was
   unusable. Verified by signature binding, not by running it.
 
-Then the honest order is: retire the 10 retired-requirement assertions
-(unambiguous), raise route decomposition as its own proposal (12 untestable
-assertions depend on it), then retarget the remainder with a verified observable
-for each.
+**"Retire the 10 retired-requirement assertions" is DONE, and the count was
+wrong: only 2 were real** (97 → 95). The other 8 name features that are still
+live under different names — `badges_removed`, `face_width_px`, `flat_backdrop`,
+`subject_alpha`, `identity_prepass`, `compact_color_lock` — and one
+(`VSOUL_ENABLE_POST_VL_REVIEW`) is not absent at all; it sits in
+`pipelines/uniform_swap/__init__.py`, a file the classifier did not search.
+Retiring those 8 would have deleted live coverage. Verified before touching
+anything: `scratch/_f_retire_probe.py`. Detail in
+[SOURCE_TEXT_ASSERTION_REWRITE_ASSESSMENT.md](SOURCE_TEXT_ASSERTION_REWRITE_ASSESSMENT.md).
+
+Generalisable lesson: a literal missing from a file says nothing about whether
+the feature still exists. Every remaining class-F item needs its live spelling
+checked before it is called stale, retired or safe.
+
+So the honest order is now: raise route decomposition as its own proposal (12
+untestable assertions depend on it), then retarget the ~52 stale literals one at
+a time, finding the live spelling and verifying an observable for each.
 
 Two newly-surfaced production defects also need triage: the
 `_hair_review_has_concrete_change` count-evidence gap (P4-G section) and the

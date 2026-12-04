@@ -207,13 +207,77 @@ ever loaded, so the documented GPU escape hatch was unusable.
 The script was not otherwise changed and was **not executed** — running it would
 be a real Qwen inference, which remains out of scope.
 
+## Follow-up — "retire the 10 retired-requirement assertions" — **only 2 were real**
+
+Authorised and executed. **This document's own Finding 2 was wrong**, and the
+error mattered: it treated 10 assertions as unambiguously safe to retire when 8
+of them name features that are **still live under a different name**. Retiring
+those 8 would have deleted working coverage and hidden future defects — the
+opposite of the intent.
+
+Each of the 10 was checked against the working tree *and* against alternative
+spellings of its feature before anything was touched
+(`scratch/_f_retire_probe.py`, results in `scratch/_f_retire_probe.json`):
+
+| Test | Literal | Verdict |
+|---|---|---|
+| `test_edge_instruction_survives_prompt_budget_trimming` | `EDGE LOCK` | **removed — rewritten** |
+| `test_portrait_vl_uses_focused_hair_analysis` | `hair_prompt = {self._HAIR_RETRY_PROMPT!r}` | **removed — rewritten** |
+| `test_advisory_vl_review_failure_does_not_discard_valid_uniform` | `VSOUL_ENABLE_POST_VL_REVIEW` | literal is **still present** — `pipelines/uniform_swap/__init__.py:39-61`. The classifier read the wrong target file. |
+| `test_uniform_boundary_has_a_two_latent_soft_transition` | `else max(20.0, min(h, w) * .025)` | `0.025` still live; the expression was reformatted |
+| `test_details_reach_generation` | `TEST DYNAMIC PALETTE LOCK` | renamed → `compact_color_lock` |
+| `test_generated_badge_cleanup_is_reference_matched_and_texture_based` | `generated_template_badges_removed` | renamed → `badges_removed` (9 sites) |
+| `test_insufficient_source_detail_is_measured_and_reported` | `delivered_face_width_px = 260.0` | `face_width_px` still live (6 sites) |
+| `test_uniform_identity_prepass_is_adaptive_for_harsh_low_detail_inputs` | `VSOUL_ENABLE_UNIFORM_IDENTITY_PREPASS` | `identity_prepass` still live (13 sites) |
+| `test_uniform_prompt_preserves_prepared_flat_backdrop` | `BACKDROP LOCK` | `flat_backdrop` still live (6 sites) |
+| `test_uniform_qwen_canvas_uses_selected_background_directly` | `conditioning_subject_alpha` | `subject_alpha` still live across 3 modules |
+
+So **8 of the 10 are stale literals, not retired requirements** — they belong in
+Finding 2's first row (retarget), not its second. The lesson generalises: a
+literal's absence from a file proves nothing about whether the feature it names
+still exists. "NOT_IN_PIPELINE" in `scratch/_f_feasible.txt` means only that the
+exact string is gone.
+
+### The two that were genuinely removed
+
+Both were rewritten to assert behaviour, not deleted and not relaxed.
+
+**`test_edge_instruction_survives_prompt_budget_trimming`.** Asserted
+`"EDGE LOCK"` and `"no jagged pixels"` within 1100 chars of the budget call.
+Neither string exists anywhere in the pipeline; the edge instruction was folded
+into the prompt's `SEAMLESS NECK` keep_tail clause, so the *requirement* survived
+under new wording while the assertion did not. Now asserts the live clause plus
+the underlying property, against the real `fit_prompt_to_token_budget`
+(importable and model-free): an over-budget prompt is trimmed and `keep_tail`
+still survives. That property is what the edge instruction depends on, and it
+holds for any wording.
+
+**`test_portrait_vl_uses_focused_hair_analysis`.** Six of eight assertions named
+a second, hair-only Qwen2.5-VL retry pass. That model is retired, so the pass was
+removed deliberately — restoring the assertions would mean restoring a
+restricted model. The *geometric* half survived: `make_hair_inspection_crop` is
+pure OpenCV, and `hair_observations_raw` is still read by three consumers
+(`qwen_edit_pipeline` ×2, `gradio_app`). Now asserts the retired names stay
+absent, and exercises the real crop on a synthetic portrait with a guard that it
+has not degenerated to a face-tight box — the failure mode that would put tied
+hair ends outside the inspected region.
+
+**Verification**: full suite **95 failed / 945 passed / 12 skipped**. Zero new
+failures, zero lost passes by JUnit set-difference; the only deltas are these two
+tests passing.
+
 ## What was not done
 
-No test was deleted, skipped or relaxed. Beyond the Finding 3 resolution and its
-two authorised follow-ups, no class-F assertion was retargeted. The 65 remaining
-class-F failures stand, and Findings 1 and 2 still apply to them: 12 have no
-observable without decomposing `qwen_vl_image_edit_uniform_swap`, and 10 assert
-features the licensing remediation deliberately removed.
+No test was deleted, skipped or relaxed. **63 class-F failures stand.** Finding 1
+still applies in full: 12 have no observable without decomposing
+`qwen_vl_image_edit_uniform_swap`.
+
+Finding 2's second row is now **empty** — the retired-requirement count was 10
+by estimate and **2** by measurement. The other 8 moved into the retarget row,
+which is where the remaining work is: ~52 stale literals whose features are
+live under new names. Each needs its live spelling found and a real observable
+verified, as these two did. That is per-assertion investigation, not a
+mechanical pass.
 
 No inference was run; `_run_static_job.py` was repaired but not executed.
 Release remains HELD; no commits.
