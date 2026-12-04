@@ -53,7 +53,7 @@ def _create_mock_portrait(h=1024, w=800):
     return img, face_m, hair_m
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_4_removed_bindi_fails_validation(mock_insight):
     """Negative Test: A portrait with source bindi that is erased in candidate returns FAIL on bindi_preservation."""
     qv = QualityValidator()
@@ -80,7 +80,7 @@ def test_v12_4_removed_bindi_fails_validation(mock_insight):
     assert res["passed"] is False
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_4_missing_bow_fails_validation(mock_insight):
     """Negative Test: Erasing one of two source bows returns FAIL on bow_and_ribbon_preservation."""
     qv = QualityValidator()
@@ -119,7 +119,7 @@ def test_v12_4_missing_bow_fails_validation(mock_insight):
     assert res["passed"] is False
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_4_added_braids_on_short_hair_fails_validation(mock_insight):
     """Negative Test: Adding long hair or braids to a short-haired portrait returns FAIL on added_hair."""
     qv = QualityValidator()
@@ -142,7 +142,7 @@ def test_v12_4_added_braids_on_short_hair_fails_validation(mock_insight):
     assert res["passed"] is False
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_4_white_buttons_fails_validation(mock_insight):
     """Negative Test: Rendering white buttons instead of black returns FAIL on button_color."""
     qv = QualityValidator()
@@ -167,7 +167,7 @@ def test_v12_4_white_buttons_fails_validation(mock_insight):
     assert res["passed"] is False
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_4_smoothed_skin_texture_fails_validation(mock_insight):
     """Negative Test: Heavily blurred/smoothed face skin returns FAIL on face_texture_preservation."""
     qv = QualityValidator()
@@ -190,7 +190,7 @@ def test_v12_4_smoothed_skin_texture_fails_validation(mock_insight):
     assert res["passed"] is False
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_4_mandatory_check_gating(mock_insight):
     """Verification: Any mandatory check with status FAIL or UNCERTAIN causes passed=False and needs_review=True."""
     qv = QualityValidator()
@@ -216,3 +216,99 @@ def test_v12_4_mandatory_check_gating(mock_insight):
     # Gating policy must mark passed=False and needs_review=True
     assert res["passed"] is False
     assert res["needs_review"] is True
+
+
+# --- P1: the skin-texture gate must not fail open -----------------------------
+#
+# Every path below used to produce {"status": "PASS", "score": 1.0,
+# "details": "N/A"} -- an absence of evidence reported as positive evidence of
+# natural skin texture. An airbrushed delivery whose face box simply failed to
+# resolve shipped as texture-verified. These assert the gate now routes to
+# review instead. No threshold is relaxed: the measurable bands are covered by
+# test_v12_4_smoothed_skin_texture_fails_validation above.
+
+def _texture_status(res):
+    return res["checks"]["face_texture_preservation"]
+
+
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
+def test_texture_gate_routes_to_review_without_a_source_face_mask(mock_insight):
+    qv = QualityValidator()
+    src_img, face_m, hair_m = _create_mock_portrait()
+    id_layer = {"original_hair_mask": hair_m}          # no original_face_mask
+
+    res = qv.validate_candidate(src_img.copy(), src_img, identity_layer=id_layer)
+    chk = _texture_status(res)
+    assert chk["status"] == "UNCERTAIN", chk
+    assert chk["score"] is None, "an unmeasured gate must not report a score"
+    assert any("facial_texture_unmeasurable" in w for w in res["warnings"])
+    assert res["needs_review"] is True
+
+
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
+def test_texture_gate_routes_to_review_on_an_empty_eroded_roi(mock_insight):
+    """A face mask thinner than the 11x11 erosion kernel leaves no ROI.
+
+    This previously defaulted both variances to 100.0, so the ratio was exactly
+    1.0 and the gate passed on no measurement at all.
+    """
+    qv = QualityValidator()
+    src_img, _, hair_m = _create_mock_portrait()
+    sliver = np.zeros(src_img.shape[:2], dtype=bool)
+    sliver[300:304, 300:600] = True                    # 4 px tall, erodes away
+
+    id_layer = {"original_face_mask": sliver, "original_hair_mask": hair_m}
+    res = qv.validate_candidate(src_img.copy(), src_img, identity_layer=id_layer)
+    chk = _texture_status(res)
+    assert chk["status"] == "UNCERTAIN", chk
+    assert "ROI empty" in chk["details"]
+    assert res["needs_review"] is True
+
+
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
+def test_texture_gate_routes_to_review_on_a_featureless_source(mock_insight):
+    """A flat source carries no texture to compare against.
+
+    The old max(1.0, src_var) denominator clamp turned this into a usable-looking
+    ratio: a smoothed candidate over a clamped 1.0 landed in PASS rather than
+    FAIL. Calibration (scratch/_texture_calib.json) shows real facial skin
+    measures src_var 171-594 and even sigma=3 blurred skin still measures 2.4+,
+    so below 1.0 there is no photograph to ratio against.
+    """
+    qv = QualityValidator()
+    src_img, face_m, hair_m = _create_mock_portrait()
+    flat_src = src_img.copy()
+    flat_src[face_m] = (190, 150, 130)                 # perfectly uniform skin
+
+    id_layer = {"original_face_mask": face_m, "original_hair_mask": hair_m}
+    res = qv.validate_candidate(src_img.copy(), flat_src, identity_layer=id_layer)
+    chk = _texture_status(res)
+    assert chk["status"] == "UNCERTAIN", chk
+    assert "no measurable texture" in chk["details"]
+    assert res["needs_review"] is True
+
+
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
+def test_unmeasurable_texture_is_never_reported_as_a_pass(mock_insight):
+    """The specific regression: status PASS with details 'N/A' must not recur."""
+    qv = QualityValidator()
+    src_img, _, hair_m = _create_mock_portrait()
+    res = qv.validate_candidate(
+        src_img.copy(), src_img, identity_layer={"original_hair_mask": hair_m},
+    )
+    chk = _texture_status(res)
+    assert not (chk["status"] == "PASS" and chk["details"] == "N/A")
+
+
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
+def test_measurable_faithful_texture_still_passes(mock_insight):
+    """Guard against over-correction: a genuine match must still PASS."""
+    qv = QualityValidator()
+    src_img, face_m, hair_m = _create_mock_portrait()
+    id_layer = {"original_face_mask": face_m, "original_hair_mask": hair_m}
+
+    res = qv.validate_candidate(src_img.copy(), src_img, identity_layer=id_layer)
+    chk = _texture_status(res)
+    assert chk["status"] == "PASS", chk
+    assert chk["score"] is not None
+    assert not any("excessive_skin_smoothing" in d for d in res["defects"])

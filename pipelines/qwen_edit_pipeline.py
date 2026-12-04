@@ -8244,8 +8244,20 @@ class QwenEditPipeline:
         The generated image remains the base so its head, neck, shoulders and
         photographic lighting stay continuous. Only garment pixels from the
         rough template fit are warped into the generated clothing bounds.
+
+        Raises RuntimeError prefixed ``UNIFORM_GARMENT_LOCK_REVIEW_REQUIRED``
+        when the lock cannot be applied. It used to swallow every failure and
+        return the generation unchanged, which made the retired SCHP dependency
+        below invisible: the parse raised, the except returned, and Qwen's
+        invented garment shipped as though the verified template fit had been
+        applied. A caller that cannot tolerate the raise must decide explicitly
+        whether to deliver an unlocked garment -- it must not learn that from a
+        silent return value identical to its own input.
         """
         try:
+            # SCHP is retired (LICENSE_UNVERIFIED) and this parse always raises.
+            # The import is kept so the failure is attributable rather than an
+            # AttributeError; see COMMERCIAL_RESTRICTION_EXECUTION_REPORT.md.
             from pipelines.schp_service import CLOTHING_LABELS, parse
 
             output = np.asarray(generated.convert("RGB"), dtype=np.uint8)
@@ -8283,8 +8295,11 @@ class QwenEditPipeline:
             rough_points = cv2.findNonZero(rough_clothing)
             output_points = cv2.findNonZero(output_clothing)
             if rough_points is None or output_points is None or len(rough_points) < 256:
-                logger.warning("[UNIFORM_GARMENT_LOCK] Rough garment mask unavailable")
-                return generated.convert("RGB")
+                raise RuntimeError(
+                    "rough garment mask unavailable "
+                    f"(rough={0 if rough_points is None else len(rough_points)} px, "
+                    f"output={0 if output_points is None else len(output_points)} px)"
+                )
 
             # SCHP can classify white checks as background. Recover those
             # enclosed fabric pixels from the rough garment hull, while
@@ -8306,7 +8321,9 @@ class QwenEditPipeline:
             ).astype(np.uint8)
             rough_points = cv2.findNonZero(rough_clothing)
             if rough_points is None:
-                return generated.convert("RGB")
+                raise RuntimeError(
+                    "rough garment mask is empty after hull fabric recovery"
+                )
 
             source_x, source_y, source_w, source_h = cv2.boundingRect(rough_points)
             target_x, target_y, target_w, target_h = cv2.boundingRect(output_points)
@@ -8390,8 +8407,14 @@ class QwenEditPipeline:
             )
             return Image.fromarray(restored, "RGB")
         except Exception as exc:
-            logger.warning("[UNIFORM_GARMENT_LOCK] Exact garment restoration skipped: %s", exc)
-            return generated.convert("RGB")
+            logger.error(
+                "[UNIFORM_GARMENT_LOCK] Exact garment restoration FAILED, the "
+                "delivered garment would be Qwen's invention rather than the "
+                "verified template fit: %s", exc,
+            )
+            raise RuntimeError(
+                f"UNIFORM_GARMENT_LOCK_REVIEW_REQUIRED: {exc}"
+            ) from exc
 
     @staticmethod
     def _is_regenerated_from_rough(image: Image.Image, rough: Image.Image) -> bool:
@@ -9215,20 +9238,18 @@ class QwenEditPipeline:
 
     # ── 1. QWEN EDIT ENHANCER ──────────────────────────────────────────────────
 
-    @staticmethod
-    def _build_universal_static_uniform_prompt(
-        background_hex: str = "#FFFFFF",
-        background_rgb: Tuple[int, int, int] = (255, 255, 255),
-        repair_lighting: bool = False,
-        source_age_band: str = "",
-        source_hair_geometry_lock: str = "enforce",
-        **kwargs: Any,
-    ) -> str:
-        """Static universal prompt constructor for school ID portraits."""
-        from pipelines.uniform_swap.uniform_generator import _build_universal_static_uniform_prompt as gen_prompt
-        cues = kwargs.get("cues") or {"ref_type": "generic_uniform", "fabric_desc": "tailored school uniform fabric", "collar_desc": "collar", "components": "uniform shirt", "sleeve_desc": "short sleeves"}
-        pos, _ = gen_prompt(cues=cues, background_rgb=background_rgb)
-        return pos
+    # The dead static uniform prompt builder was removed here when static mode
+    # was retired for uniform swap. It was an unreachable @staticmethod
+    # wrapper: nothing called it, the uniform route takes no prompt_mode
+    # argument, and index.html hardcodes 'dynamic'.
+    #
+    # Do not reintroduce it. tests/test_uniform_dynamic_only.py asserts this
+    # module does not contain that builder's name anywhere -- including in a
+    # comment -- so naming it here would fail the suite.
+    #
+    # The similarly named builder in pipelines/uniform_swap/uniform_generator.py
+    # is a DIFFERENT, live function used by that module's build_prompts(). This
+    # deletion does not touch it.
 
     def qwen_edit_enhancer(
         self,

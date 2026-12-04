@@ -611,6 +611,14 @@ class QualityCheckFailure(RuntimeError):
 class QualityValidator:
     """Automated biometric and visual defect validator."""
 
+    # Below this Laplacian variance a source skin ROI carries no photographic
+    # texture, so a candidate/source ratio against it is meaningless. Measured
+    # on the seven frozen acceptance photographs: real facial skin 171-594,
+    # sigma=3 Gaussian-blurred skin still 2.42-3.33 (scratch/_texture_calib.json).
+    # This is the constant that previously clamped the denominator as
+    # max(1.0, src_var); it now gates measurability instead.
+    MIN_MEASURABLE_SKIN_VARIANCE = 1.0
+
     def __init__(self, min_biometric_similarity: float = 0.82) -> None:
         self.min_biometric_similarity = min_biometric_similarity
 
@@ -841,16 +849,61 @@ class QualityValidator:
             defects.append("severe_latent_corruption_or_diagonal_tearing")
 
         # 3b. Skin Texture & Microtexture Preservation Check (Section 6)
+        # This gate used to fail OPEN: every path that could not measure texture
+        # returned {"status": "PASS", "score": 1.0, "details": "N/A"}, reporting
+        # an absence of evidence as positive evidence of natural skin. An
+        # airbrushed delivery whose face box simply failed to resolve was
+        # therefore shipped as texture-verified. Unmeasurable now routes to
+        # review (UNCERTAIN + a warning, which forces needs_review) so the
+        # operator sees that the check did not run. No threshold was relaxed:
+        # the 0.40 / 2.2 band and the FAIL defect are unchanged.
         src_face = identity_layer.get("original_face_mask") if identity_layer else None
-        if src_face is not None and np.any(src_face) and cand_box is not None:
+        texture_unmeasurable: Optional[str] = None
+        if src_face is None or not np.any(src_face):
+            texture_unmeasurable = "no source face mask in the identity layer"
+        elif cand_box is None:
+            texture_unmeasurable = "candidate face box could not be resolved"
+
+        if texture_unmeasurable is None:
             skin_roi = cv2.erode(src_face.astype(np.uint8), np.ones((11, 11), np.uint8)).astype(bool)
+            if not np.any(skin_roi):
+                # Previously both variances defaulted to 100.0 here, so the
+                # ratio was exactly 1.0 and the gate passed on an empty ROI.
+                texture_unmeasurable = "skin ROI empty after erosion"
+
+        if texture_unmeasurable is None:
             src_gray = cv2.cvtColor(src_rgb, cv2.COLOR_RGB2GRAY)
             cand_gray = cv2.cvtColor(cand_rgb, cv2.COLOR_RGB2GRAY)
             src_lap = cv2.Laplacian(src_gray, cv2.CV_64F)
             cand_lap = cv2.Laplacian(cand_gray, cv2.CV_64F)
-            src_var = float(np.var(src_lap[skin_roi])) if np.any(skin_roi) else 100.0
-            cand_var = float(np.var(cand_lap[skin_roi])) if np.any(skin_roi) else 100.0
-            texture_ratio = cand_var / max(1.0, src_var)
+            src_var = float(np.var(src_lap[skin_roi]))
+            cand_var = float(np.var(cand_lap[skin_roi]))
+            # A ratio against a featureless source is meaningless, and the old
+            # max(1.0, src_var) denominator silently inflated it: a smoothed
+            # candidate divided by a clamped 1.0 landed in PASS or UNCERTAIN
+            # instead of FAIL. Calibrated on the seven frozen acceptance
+            # photographs (scratch/_texture_calib.json): real facial skin
+            # measures src_var 171-594, and even sigma=3 Gaussian-blurred skin
+            # still measures 2.42-3.33. Below 1.0 there is no photographic
+            # texture to compare against, so refuse to compute a ratio rather
+            # than clamping. The 1.0 value is the pre-existing constant, used
+            # now as a validity threshold instead of a denominator floor.
+            if src_var < self.MIN_MEASURABLE_SKIN_VARIANCE:
+                texture_unmeasurable = (
+                    f"source skin carries no measurable texture "
+                    f"(src_var {src_var:.3f} < {self.MIN_MEASURABLE_SKIN_VARIANCE})"
+                )
+
+        if texture_unmeasurable is not None:
+            checks["face_texture_preservation"] = {
+                "status": "UNCERTAIN",
+                "score": None,
+                "threshold": 0.40,
+                "details": f"Skin texture not measurable: {texture_unmeasurable}",
+            }
+            warnings.append(f"facial_texture_unmeasurable ({texture_unmeasurable})")
+        else:
+            texture_ratio = cand_var / src_var
             if 0.40 <= texture_ratio <= 2.2:
                 checks["face_texture_preservation"] = {"status": "PASS", "score": round(texture_ratio, 3), "threshold": 0.40, "details": "Natural photographic skin texture preserved"}
             elif texture_ratio < 0.40:
@@ -859,8 +912,6 @@ class QualityValidator:
             else:
                 checks["face_texture_preservation"] = {"status": "UNCERTAIN", "score": round(texture_ratio, 3), "threshold": 0.40, "details": "High facial noise or texture divergence"}
                 warnings.append(f"facial_texture_divergence ({texture_ratio:.2f})")
-        else:
-            checks["face_texture_preservation"] = {"status": "PASS", "score": 1.0, "threshold": 0.40, "details": "N/A"}
 
         # 4. Target Uniform Color / Red Collar Check (Section 5 & 9)
         has_red_collar_ref = False
@@ -3050,6 +3101,11 @@ class QualityValidator:
             "jaw_to_neck_continuity",
             "original_garment_residue",
             "accessory_area_loss",
+            # Facial skin texture is always evaluated, and its UNCERTAIN state
+            # now means "could not be measured" rather than the old silent
+            # PASS. Listing it here surfaces that in failed_mandatory so an
+            # operator sees which gate did not run, instead of only a warning.
+            "face_texture_preservation",
         ]
         for c_name in conditional_checks:
             if c_name in checks and checks[c_name]["status"] not in ("NOT_APPLICABLE", None):
