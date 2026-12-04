@@ -135,6 +135,107 @@ def test_v12_5_head_height_uses_crown_to_chin_not_bbox():
     )
 
 
+# --- P3: the crown clamp must not be anchored to the detector bbox height -----
+#
+# The crown sanity clamp used to be built from the face bbox height. A tight box
+# (eyes-to-mouth) produced a window that could not reach a correctly measured
+# crown, so the clamp discarded the hair mask and substituted a bbox-derived
+# value -- exactly the quantity this function's contract says must not drive
+# head height. These pin the fix across detector box tightness.
+
+@pytest.mark.parametrize("tight_bbox,label", [
+    ((260, 250, 540, 400), "eyes-to-mouth (150px)"),
+    ((260, 280, 540, 380), "mouth-only (100px)"),
+    ((260, 200, 540, 450), "forehead-to-chin (250px)"),
+    ((260, 150, 540, 460), "generous, taller than the face mask (310px)"),
+])
+def test_head_height_is_independent_of_detector_box_tightness(tight_bbox, label):
+    """head_h must come from crown-to-chin regardless of how tight the box is."""
+    h, w = 1024, 800
+    crown_y, chin_y = 80, 450
+    portrait_pil, face_m, hair_m = _create_synthetic_portrait(h, w, crown_y=crown_y, chin_y=chin_y)
+    id_layer = {
+        "original_face_mask": face_m,
+        "original_hair_mask": hair_m,
+        "original_accessory_mask": np.zeros((h, w), dtype=bool),
+    }
+
+    _, meta = produce_passport_crop(
+        portrait_pil, face_info={"bbox": tight_bbox}, identity_layer=id_layer,
+        output_size=(800, 1024), return_meta=True,
+    )
+
+    expected = chin_y - crown_y
+    assert abs(meta["actual_head_height"] - expected) < 10.0, (
+        f"bbox {label}: head height {meta['actual_head_height']} drifted from the "
+        f"measured crown-to-chin span ({expected})"
+    )
+    # The measured crown must be honoured, not replaced by a bbox-derived value.
+    assert abs(meta["actual_crown_y"] - crown_y) < 10.0, (
+        f"bbox {label}: crown {meta['actual_crown_y']} drifted from the hair mask ({crown_y})"
+    )
+
+
+def test_under_measured_head_would_break_the_framing_ratios():
+    """Why the 96px under-measurement mattered: every ratio derives from head_h.
+
+    Guards the consequence, not just the measurement -- occupancy, headroom and
+    chest space must all land inside their documented bands.
+    """
+    h, w = 1024, 800
+    portrait_pil, face_m, hair_m = _create_synthetic_portrait(h, w, crown_y=80, chin_y=450)
+    id_layer = {
+        "original_face_mask": face_m,
+        "original_hair_mask": hair_m,
+        "original_accessory_mask": np.zeros((h, w), dtype=bool),
+    }
+
+    _, meta = produce_passport_crop(
+        portrait_pil, face_info={"bbox": (260, 250, 540, 400)}, identity_layer=id_layer,
+        output_size=(800, 1024), target_head_occupancy=0.58,
+        target_headroom_ratio=0.10, return_meta=True,
+    )
+
+    # Documented in produce_passport_crop's own docstring.
+    assert 0.55 <= meta["final_head_occupancy"] <= 0.65, meta["final_head_occupancy"]
+    assert 0.08 <= meta["final_headroom_ratio"] <= 0.12, meta["final_headroom_ratio"]
+    assert 0.25 <= meta["final_chest_space_ratio"] <= 0.35, meta["final_chest_space_ratio"]
+    # Single uniform scale: no aspect distortion.
+    assert abs(meta["scale_x"] - meta["scale_y"]) < 0.001
+
+
+def test_crown_clamp_still_rejects_an_anatomically_impossible_crown():
+    """The clamp must keep working: a 'crown' below the face top is impossible.
+
+    Guards against over-correction -- widening the window must not disable the
+    sanity check that the clamp exists for.
+    """
+    h, w = 1024, 800
+    portrait_pil, face_m, _ = _create_synthetic_portrait(h, w, crown_y=80, chin_y=450)
+
+    # A corrupt hair mask sitting entirely across the lower face.
+    bad_hair = np.zeros((h, w), dtype=bool)
+    bad_hair[380:430, 300:500] = True
+
+    _, meta = produce_passport_crop(
+        portrait_pil,
+        face_info={"bbox": (260, 200, 540, 450)},
+        identity_layer={
+            "original_face_mask": face_m,
+            "original_hair_mask": bad_hair,
+            "original_accessory_mask": np.zeros((h, w), dtype=bool),
+        },
+        output_size=(800, 1024), return_meta=True,
+    )
+
+    yf = np.where(face_m)[0]
+    assert meta["actual_crown_y"] < yf.min(), (
+        f"crown {meta['actual_crown_y']} must be clamped above the face top "
+        f"({yf.min()}), not taken from a corrupt mask"
+    )
+    assert meta["actual_head_height"] >= 50.0
+
+
 def test_v12_5_wide_bows_expand_crop_and_pad_with_white():
     """Test 3: Wide bows extending beyond standard crop: verify crop expands / pads with white, bows bounds >= 5px inside boundary."""
     h, w = 1024, 800
@@ -181,7 +282,7 @@ def test_v12_5_wide_bows_expand_crop_and_pad_with_white():
         assert by2 <= 1024.0 - 5.0, f"Bow {i} bottom bound {by2} must be <= 1019.0"
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_5_missing_mandatory_validation_check_fails_gating(mock_insight):
     """Test 4: Missing mandatory validation check: verify missing key fails gating (UNCERTAIN or ERROR)."""
     qv = QualityValidator()
@@ -217,7 +318,7 @@ def test_v12_5_missing_mandatory_validation_check_fails_gating(mock_insight):
     assert res["needs_review"] is True
 
 
-@patch("pipelines.photo_restoration._get_insight_app", return_value=MockInsightApp())
+@patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
 def test_v12_5_unwanted_accessories_outside_hair_mask_detected(mock_insight):
     """Test 5: Unwanted accessories outside original hair mask: verify detection flags added accessories."""
     qv = QualityValidator()
