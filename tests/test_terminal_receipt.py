@@ -82,6 +82,17 @@ class StrictReadTests(unittest.TestCase):
             self.assertEqual(
                 job_store.get_job("job-1", strict=True)["status"], "qualification_review")
 
+    def test_review_approval_object_round_trips_from_redis_hash(self):
+        approval = {"candidate_sha256": "abc", "operator_approved": True,
+                    "checklist": {"lighting": {"status": "pass", "note": ""}}}
+
+        class Live:
+            def hgetall(self, _key):
+                return {"status": "done", "school_id_review": json.dumps(approval)}
+
+        with mock.patch.object(job_store, "_r", return_value=Live()):
+            self.assertEqual(job_store.get_job("job-1", strict=True)["school_id_review"], approval)
+
 
 class TerminalReceiptTests(unittest.TestCase):
     def setUp(self):
