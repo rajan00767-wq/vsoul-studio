@@ -84,7 +84,7 @@ def _serialize(v):
 def _deserialize(raw: dict) -> dict:
     result = {}
     for k, v in raw.items():
-        if k in ("config", "metadata", "_timing", "analysis", "quality_gate"):
+        if k in ("config", "metadata", "_timing", "analysis", "quality_gate", "school_id_review"):
             try:
                 result[k] = json.loads(v) if isinstance(v, str) and v else (v if isinstance(v, dict) else {})
             except Exception:
