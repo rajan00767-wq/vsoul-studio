@@ -3,6 +3,7 @@
 .env.*
 *.pem
 .venv/
+.venv_*/
 venv/
 __pycache__/
 *.py[cod]
@@ -18,6 +19,16 @@ debug_cutout.png
 _diag_*.py
 _run_*.py
 scratch_*.py
+scratch_*.png
+# Redis persists job records here; it is runtime state, not source.
+dump.rdb
+# _run_*.py is for one-off throwaway investigations, but two of these scripts
+# are documented in CLAUDE.md as standard commands, so they belong in version
+# control: a fresh clone needs them. _run_tests.py is the test entry point that
+# pre-disables transformers' optional `kernels` DLL, and _run_static_job.py is
+# the only way to exercise the full GPU path, since tests never load models.
+!_run_tests.py
+!_run_static_job.py
 external/
 third_party/
 Ultralytics/
