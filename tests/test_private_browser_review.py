@@ -177,3 +177,10 @@ def test_temporary_redis_failure_is_not_reported_as_missing(private_api, monkeyp
     with pytest.raises(HTTPException) as exc: invoke(private_job_status(job_id, token))
     assert exc.value.status_code == 503
     assert "temporarily unavailable" in exc.value.detail
+
+
+def test_private_browser_modules_are_bound_to_qualification_runtime():
+    from pipelines.qwen_uniform_qualification import _APP_FILES
+
+    assert {"api/private_operator.py", "api/private_review.py", "api/school_id_review.py",
+            "api/commercial_release.py", "scripts/issue_private_operator_grant.py"} <= _APP_FILES
