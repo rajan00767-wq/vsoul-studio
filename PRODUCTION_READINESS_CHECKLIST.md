@@ -50,3 +50,16 @@ The V13.3.4 pipeline has achieved **100% automated quality gate delivery** with 
 High-resolution 8-panel visual comparison sheets have been generated in `outputs/production_acceptance/comparisons/`. In accordance with engineering governance rules, the pipeline release status remains:
 
 **NOT PRODUCTION READY · AUTOMATED VERIFICATION PASSED · HUMAN ACCEPTANCE PENDING**
+
+## D. Private Operator Review UI Supplement (internal qualification only)
+
+This supplement records private qualification review work and grants no commercial release credit. The public production release remains **HELD**.
+
+| # | Criterion | Status | Evidence |
+| --: | :--- | :--- | :--- |
+| D1 | Private review and decision controls are scoped to separate expiring job grants | **PASS** | `api/private_operator.py`; `tests/test_private_browser_review.py` |
+| D2 | Approval requires all ten resolved photographic checks, reviewer notes, explicit confirmation, and exact candidate SHA-256 | **PASS** | Existing `approve_reviewed_job()` transition; private browser regression tests |
+| D3 | Rejection state, findings, and actions remain bound to the selected job | **PASS** | Live synthetic browser navigation and refresh validation; `PRIVATE_REVIEW_UI_POLISH_REPORT.md` |
+| D4 | Private download and ZIP expose only approved, hash-verified results | **PASS** | Live synthetic browser download; approved-only ZIP regression test |
+| D5 | Private qualification approval enables customer delivery | **FAIL CLOSED** | No customer delivery eligibility; commercial release hold unchanged |
+| D6 | Human acceptance and public release authorization | **PENDING** | Requires independent release review; this supplement does not authorize production release |

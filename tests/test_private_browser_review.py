@@ -8,7 +8,9 @@ import pytest
 from fastapi import HTTPException
 
 from api import private_operator
-from api.private_review import Approval, Rejection, approve_private, download_approved_private, private_job_status, private_preview, reject_private
+from api.private_review import (Approval, PrivateZip, Rejection, ZipItem, approve_private,
+    download_approved_private, private_approved_zip, private_job_status,
+    private_preview, reject_private)
 
 
 def invoke(coroutine):
@@ -108,6 +110,25 @@ def test_modified_hash_and_unresolved_finding_cannot_approve(private_api):
     assert exc.value.status_code == 409 and jobs[second]["status"] == "needs_review"
 
 
+def test_approval_requires_explicit_confirmation_and_complete_resolved_checklist(private_api):
+    _, jobs = private_api
+    job_id, candidate = add_job(private_api)
+    token = grant(job_id, "approve")
+    digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    with pytest.raises(HTTPException) as exc:
+        invoke(approve_private(job_id, Approval(checklist=checklist(), reviewed_sha256=digest,
+                                                operator_approval=False), token))
+    assert exc.value.status_code == 409 and jobs[job_id]["status"] == "needs_review"
+    # The decision credential is one-shot; a fresh scoped grant is required.
+    token = grant(job_id, "approve")
+    invalid = checklist()
+    invalid["identity"]["status"] = "review_required"
+    with pytest.raises(HTTPException) as exc:
+        invoke(approve_private(job_id, Approval(checklist=invalid, reviewed_sha256=digest,
+                                                operator_approval=True), token))
+    assert exc.value.status_code == 409 and jobs[job_id]["status"] == "needs_review"
+
+
 def test_correctable_checklist_error_does_not_consume_approval_grant(private_api):
     _, jobs = private_api
     job_id, candidate = add_job(private_api)
@@ -164,6 +185,71 @@ def test_expired_credential_is_rejected(private_api):
     record_path.write_text(json.dumps(record))
     with pytest.raises(HTTPException) as exc: invoke(private_job_status(job_id, token))
     assert exc.value.status_code == 403
+
+
+def test_rejected_pending_modified_and_cross_job_results_cannot_download(private_api):
+    _, jobs = private_api
+    rejected, _ = add_job(private_api)
+    invoke(reject_private(rejected, Rejection(reason="Quality issue"), grant(rejected, "reject")))
+    with pytest.raises(HTTPException) as exc:
+        invoke(download_approved_private(rejected, grant(rejected, "download")))
+    assert exc.value.status_code == 403
+
+    pending, candidate = add_job(private_api)
+    other, _ = add_job(private_api)
+    with pytest.raises(HTTPException) as exc:
+        invoke(download_approved_private(pending, grant(other, "download")))
+    assert exc.value.status_code == 403
+
+    digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    invoke(approve_private(pending, Approval(checklist=checklist(), reviewed_sha256=digest,
+        operator_approval=True), grant(pending, "approve")))
+    candidate.write_bytes(b"changed after approval")
+    with pytest.raises(HTTPException) as exc:
+        invoke(download_approved_private(pending, grant(pending, "download")))
+    assert exc.value.status_code == 409
+
+
+def test_synthetic_fixture_is_explicit_in_authoritative_status(private_api):
+    _, jobs = private_api
+    job_id, _ = add_job(private_api)
+    jobs[job_id]["status"] = "done"
+    jobs[job_id]["metadata"]["synthetic_fixture"] = True
+    result = invoke(private_job_status(job_id, grant(job_id, "view")))
+    assert result["synthetic_fixture"] is True
+    assert result["status"] == "done"
+
+
+def test_private_zip_contains_only_approved_hash_verified_results(private_api, monkeypatch):
+    _, jobs = private_api
+    first, first_candidate = add_job(private_api, "Student.jpeg", b"approved one")
+    duplicate, duplicate_candidate = add_job(private_api, "Student.jpg", b"approved two")
+    rejected, _ = add_job(private_api, "Rejected.png", b"rejected")
+    pending, _ = add_job(private_api, "Pending.png", b"pending")
+    for job_id, candidate in ((first, first_candidate), (duplicate, duplicate_candidate)):
+        invoke(approve_private(job_id, Approval(checklist=checklist(),
+            reviewed_sha256=hashlib.sha256(candidate.read_bytes()).hexdigest(),
+            operator_approval=True), grant(job_id, "approve")))
+    invoke(reject_private(rejected, Rejection(reason="Not suitable"), grant(rejected, "reject")))
+
+    captured = {}
+    class CaptureResponse:
+        def __init__(self, content, **kwargs):
+            captured["bytes"] = content.getvalue()
+            captured.update(kwargs)
+    monkeypatch.setattr("api.private_review.StreamingResponse", CaptureResponse)
+    body = PrivateZip(items=[ZipItem(job_id=jid, authority=grant(jid, "download"))
+        for jid in (first, duplicate, rejected, pending)])
+    invoke(private_approved_zip(body))
+    with zipfile.ZipFile(__import__("io").BytesIO(captured["bytes"])) as archive:
+        assert archive.namelist() == ["Student.png", "Student_1.png"]
+        assert archive.read("Student.png") == first_candidate.read_bytes()
+        assert archive.read("Student_1.png") == duplicate_candidate.read_bytes()
+
+    first_candidate.write_bytes(b"modified approved result")
+    with pytest.raises(HTTPException) as exc:
+        invoke(private_approved_zip(PrivateZip(items=[ZipItem(job_id=first, authority=grant(first, "download"))])))
+    assert exc.value.status_code == 409
 
 
 def test_temporary_redis_failure_is_not_reported_as_missing(private_api, monkeypatch):
