@@ -74,6 +74,19 @@ def test_v12_3_uniform_reference_matching():
     ref_arr[200:900, 150:650, 3] = 255
     # Red collar at top
     ref_arr[200:340, 220:580, :3] = [210, 20, 20]
+    # Carve a V-notch into the collar's own silhouette (not just colour): the
+    # front opens in a point, cut progressively wider going up from the
+    # collar band's base at the garment's horizontal centre. Without this the
+    # fixture is a flat rectangle with no shape information at all, and
+    # "pointed" can only come from the colour heuristic -- exactly the bug
+    # this test is supposed to catch (see CLAUDE.md: "collar type from edges
+    # not pattern").
+    cx = (150 + 649) // 2
+    for y in range(200, 341):
+        depth = y - 200
+        half_width = max(0, 150 - int(depth * 1.1))
+        if half_width > 0:
+            ref_arr[y, max(150, cx - half_width) : min(650, cx + half_width), 3] = 0
     # Plaid torso
     ref_arr[340:900, 150:650, :3] = [30, 45, 85]
     # Red placket

@@ -249,3 +249,32 @@ is always described as "rounded" regardless of its measured geometry. That
 contradicts the project's own documented rule that collar type comes from edges,
 not pattern. It is a production design question, not a fixture to retune, and no
 change was made.
+
+**Update — fixed.** Investigated before changing anything: no real template in
+`uploads/` demonstrated a wrong classification under the old colour-only rule
+(both real red-collar references were already classified correctly by
+accident), and the failing test's own fixture painted a flat rectangle for the
+collar — zero geometric information, so it could not have passed from a
+production fix alone.
+
+Added a real geometric signal (`_locate_collar_band`, `_measure_collar_notch`
+in `reference_analyzer.py`): per-column, where the garment's silhouette
+begins scanning down through the collar band, compared at the horizontal
+centre vs. the sides. A V-notch front measures markedly lower at centre; a
+flat/rounded front does not. On a worn photo this band can land on the head
+instead of the collar, so face detection (the existing admitted
+`phase2_planner.classify_uniform_reference`/YuNet, not a new dependency)
+relocates the band below the chin when a face is found, and falls back to the
+old fixed fraction otherwise. The measured notch now overrides the colour
+default for red collars; a second, independently-hardcoded instance of the
+same bug in `_build_collar_description` and a third in
+`_build_components_description` were found and fixed the same way.
+
+Verified: both real templates unaffected (no regression on the only ground
+truth available), the flat-rectangle case still falls back to "rounded" (no
+false positive from the new signal), a synthetic red+V-notch fixture
+correctly flips to "pointed" end-to-end. The test fixture itself was rewritten
+to carve a real V-notch into its collar silhouette instead of a flat
+rectangle, so its assertion is now backed by actual geometry. Full suite:
+91→90 failures, zero new regressions (`test_v12_3_uniform_reference_matching`
+is the one that now passes).
