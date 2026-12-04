@@ -149,13 +149,51 @@ def run_photo(config, evidence):
             sys.argv = ["queue_qwen_uniform_qualification", job_id]
             submit()
 
+            # The terminal receipt lived only in Redis, so a single unanswered
+            # read lost it for good: Q05 generated correctly, the monitor read
+            # None mid-diffusion and died, and redis_result.json was never
+            # written for a job that had in fact succeeded. The worker now
+            # records every terminal state to disk as it happens, so the
+            # receipt survives independently of whether the monitor can read
+            # Redis at that instant.
+            terminal_receipt = directory / "terminal_receipt.json"
+            terminal_states = {"qualification_review", "failed", "cancelled"}
+
+            def record_terminal(record):
+                """Persist the first terminal state seen. Idempotent."""
+                if not record or record.get("status") not in terminal_states:
+                    return False
+                if not terminal_receipt.exists():
+                    tmp = terminal_receipt.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+                    tmp.replace(terminal_receipt)
+                return True
+
+            original_update = job_store.update_job
+
+            def update_and_record(jid, **fields):
+                original_update(jid, **fields)
+                if jid == job_id and fields.get("status") in terminal_states:
+                    # Build the receipt from the fields written, not from a
+                    # follow-up read, so it cannot depend on Redis answering.
+                    record_terminal({"job_id": jid, **fields})
+
+            job_store.update_job = update_and_record
+
             async def monitor():
                 worker = asyncio.create_task(main._queue_worker_loop())
                 process = psutil.Process()
                 peak_rss = peak_gpu = None
+                unavailable = 0
                 try:
                     while True:
-                        current = job_store.get_job(job_id)
+                        try:
+                            current = job_store.get_job(job_id, strict=True)
+                        except job_store.JobStoreUnavailable:
+                            # Redis is busy, not empty. Keep waiting; the
+                            # on-disk receipt is the authority on completion.
+                            unavailable += 1
+                            current = None
                         rss = process.memory_info().rss
                         for child in process.children(recursive=True):
                             if child.pid != server.pid:
@@ -177,16 +215,30 @@ def run_photo(config, evidence):
                         write(directory, "execution_memory.json", {
                             "peak_process_tree_rss_bytes_sampled": peak_rss,
                             "peak_device_used_mib_sampled": peak_gpu,
+                            "job_store_unavailable_polls": unavailable,
                         })
-                        status = current["status"]
-                        if status in {"qualification_review", "failed", "cancelled"}:
-                            write(directory, "redis_result.json", current)
-                            if (status != "qualification_review" or current.get("result_url")
-                                    or current.get("output_path")):
+                        record_terminal(current)
+                        if terminal_receipt.exists():
+                            receipt = json.loads(terminal_receipt.read_bytes())
+                            if current:
+                                write(directory, "redis_result.json", current)
+                            status = receipt["status"]
+                            # A missing or non-review terminal state is a
+                            # failure, never a pass. Private outputs must also
+                            # stay unpublished: a result_url or output_path on
+                            # a qualification job means it escaped review.
+                            if (status != "qualification_review" or receipt.get("result_url")
+                                    or receipt.get("output_path")):
                                 raise RuntimeError(f"Private qualification ended with {status}")
                             return
+                        if worker.done():
+                            # The worker stopped without any terminal state.
+                            # Never report success from silence.
+                            raise RuntimeError(
+                                "Worker stopped before recording a terminal job state")
                         await asyncio.sleep(0.5)
                 finally:
+                    job_store.update_job = original_update
                     worker.cancel()
                     await worker
 

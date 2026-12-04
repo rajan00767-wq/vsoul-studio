@@ -127,15 +127,33 @@ def create_job(job_id: str, data: dict) -> None:
     logger.info("[JOB_CREATED] job=%s (Memory)", job_id)
 
 
-def get_job(job_id: str) -> dict | None:
+class JobStoreUnavailable(RuntimeError):
+    """Redis could not answer; the job's existence is unknown, not disproved."""
+
+def get_job(job_id: str, *, strict: bool = False) -> dict | None:
+    """Read a job. None means 'no such job'; it never means 'Redis was busy'.
+
+    The Q05 qualification lost its terminal receipt here. Redis was competing
+    with GPU-saturated diffusion, hgetall exceeded the 1s socket timeout, this
+    function swallowed the error, fell through to an empty in-process
+    _MEM_JOBS and returned None -- indistinguishable from a deleted job. The
+    caller treated that as the job vanishing and crashed, although the
+    pipeline went on to finish normally.
+
+    Callers that act on absence (terminal-state monitors, receipt writers)
+    pass strict=True and get JobStoreUnavailable instead of a false None.
+    Ordinary status polls keep the lenient default so the in-memory fallback
+    still works when Redis is genuinely absent.
+    """
     r = _r()
     if r is not None:
         try:
             raw = r.hgetall(_jkey(job_id))
             if raw:
                 return _deserialize(raw)
-        except Exception:
-            pass
+        except Exception as error:
+            if strict:
+                raise JobStoreUnavailable(f"Redis did not answer for {job_id}: {error}") from error
 
     raw = _MEM_JOBS.get(job_id)
     if not raw:
