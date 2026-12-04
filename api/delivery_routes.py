@@ -23,6 +23,18 @@ async def get_job_status(job_id: str):
     job = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
         raise HTTPException(404, f"Job {job_id} not found")
+    metadata = job.get("metadata") or {}
+    if isinstance(metadata, str):
+        try:
+            import json
+            metadata = json.loads(metadata)
+        except ValueError:
+            metadata = {}
+    if job.get("private_qualification") or metadata.get("type") == "qwen_uniform_internal_qualification":
+        # Public polling can never reveal private source/candidate paths,
+        # checklist evidence or result URLs.
+        return {"job_id": job_id, "status": job.get("status"), "progress": int(job.get("progress") or 0),
+                "stage": job.get("stage"), "message": job.get("message") or "Private operator review required"}
 
     # Add live queue position for queued jobs (so frontend can show "#3 in queue")
     if job.get("status") == "queued":

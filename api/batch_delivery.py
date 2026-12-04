@@ -17,6 +17,9 @@ def approved_entries(job_ids, get_job):
         job = get_job(job_id)
         if not job or job.get("status") != "done" or not job.get("output_path"):
             continue
+        # Private qualification approvals are never customer delivery entries.
+        if str(job.get("private_qualification", "")).lower() in {"true", "1"}:
+            continue
         original = job.get("metadata", {}).get("original_filename") or job.get("original_filename")
         stem = Path(original).stem if original else job_id[:8]
         name = f"{stem}.png"

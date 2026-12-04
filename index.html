@@ -1193,6 +1193,45 @@
 
   </div>
 
+  <!-- ─── Private operator review ─── -->
+  <section id="private-review" style="max-width:1500px;width:calc(100% - 4rem);margin:0 auto 2rem;padding:1.25rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);">
+    <h2 style="font-family:var(--font-display);font-size:1.1rem;color:var(--gold);margin-bottom:.4rem">Private operator review</h2>
+    <p style="font-size:.78rem;color:var(--muted);margin-bottom:1rem">Local, expiring job grants required. Credentials stay in this tab's memory and are cleared on refresh. Private approvals never enable customer delivery.</p>
+    <details style="margin-bottom:1rem"><summary style="cursor:pointer;color:var(--text)">Submit an already authorized private qualification</summary>
+      <p style="font-size:.7rem;color:var(--muted);margin-top:.5rem">Create one short-lived grant per scope on the local machine: <code>python -m scripts.issue_private_operator_grant JOB_UUID --operator "Name" --scope view</code> (repeat with execute, approve, reject, and download as needed). Browser grants cannot be minted here.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.6rem;margin-top:.8rem;align-items:end">
+        <label style="font-size:.72rem">Job UUID<input id="pr-submit-id" autocomplete="off" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
+        <label style="font-size:.72rem">One-shot execute grant<input id="pr-execute-token" type="password" autocomplete="off" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
+        <label style="font-size:.72rem">Separate view grant<input id="pr-view-token" type="password" autocomplete="off" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
+        <label style="font-size:.72rem">Private source photo<input id="pr-source-file" type="file" accept="image/*" style="display:block;width:100%;margin-top:.25rem"></label>
+        <label style="font-size:.72rem">Uniform reference<input id="pr-reference-file" type="file" accept="image/*" style="display:block;width:100%;margin-top:.25rem"></label>
+        <label style="font-size:.72rem">Background RGB<input id="pr-background" value="4,126,246" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
+        <label style="font-size:.72rem">Output dimensions<input id="pr-size" value="600 x 800" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
+        <button class="btn-action" onclick="privateSubmit()" style="color:var(--gold);border-color:var(--gold-dim)">Submit private job</button>
+      </div>
+    </details>
+    <div style="display:flex;gap:.6rem;align-items:end;flex-wrap:wrap;margin:.8rem 0">
+      <label style="font-size:.72rem;flex:1;min-width:380px">Job UUID, then separate view / approve / reject / download grants (tab separated)<textarea id="pr-job-list" rows="3" placeholder="UUID<TAB>view grant<TAB>approve grant<TAB>reject grant<TAB>download grant" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></textarea></label>
+      <button class="btn-action" onclick="privateLoadJobs()">Load authorized jobs</button>
+      <button class="btn-action" onclick="privatePrev()">← Pending</button><button class="btn-action" onclick="privateNext()">Next pending →</button>
+      <button id="pr-zip" class="btn-action" onclick="privateDownloadZip()" disabled>Download approved ZIP</button>
+    </div>
+    <div id="pr-counts" style="display:flex;gap:1rem;flex-wrap:wrap;font: .72rem var(--font-mono);color:var(--muted);margin:.6rem 0">Total 0 · Processing 0 · Pending review 0 · Approved 0 · Rejected 0 · Failed 0</div>
+    <div id="pr-jobs" style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem"></div>
+    <div id="pr-current" style="color:var(--muted);font-size:.78rem">No authorized job selected.</div>
+    <div id="pr-pictures" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem;margin-top:.8rem"></div>
+    <div id="pr-findings" style="margin:.8rem 0;color:var(--warn);font-size:.78rem"></div>
+    <div id="pr-checklist" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.5rem"></div>
+    <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.8rem">
+      <label style="font-size:.72rem;flex:1;min-width:240px">Rejection reason<input id="pr-reject-reason" maxlength="2000" placeholder="Required to reject" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
+      <button id="pr-approve" class="btn-action" onclick="privateApprove()" disabled style="color:var(--success)">Approve reviewed photo</button>
+      <button id="pr-reject" class="btn-action" onclick="privateReject()" disabled style="color:var(--error)">Reject photo</button>
+      <button id="pr-download" class="btn-action" onclick="privateDownload()" disabled>Download approved private result</button>
+    </div>
+    <div id="pr-message" role="status" style="margin-top:.65rem;color:var(--muted);font-size:.75rem"></div>
+  </section>
+  <dialog id="pr-zoom" style="max-width:95vw;max-height:95vh;padding:.5rem;background:#08090b;border:1px solid var(--border);border-radius:8px" onclick="this.close()"><img alt="Enlarged private photograph" style="max-width:92vw;max-height:90vh;object-fit:contain"></dialog>
+
   <!-- ─── Toast Container ─── -->
   <div class="toast-wrap" id="toasts"></div>
 
@@ -1200,6 +1239,70 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script>
     const API = '/api';
+
+    // Private operator review keeps bearer secrets in memory only. Refreshing
+    // the page is safe: polling never queues or retries an inference.
+    const privateReview = { jobs: [], current: 0, imageUrls: [] };
+    const privateChecks = ['identity','uniform','collar_placket','original_clothing_leakage','hair_accessories','lighting','camera_facing','background','framing','source_resolution'];
+    function privateAuth(job,scope='view') { return {'X-VSoul-Operator': job[scope]||''}; }
+    function privateSetMessage(message, error=false) { const el=document.getElementById('pr-message'); el.textContent=message; el.style.color=error?'var(--error)':'var(--muted)'; }
+    async function privateFetch(job, path, options={}) { const scope=path==='/approve'?'approve':path==='/reject'?'reject':path==='/download'?'download':'view';const response=await fetch(`${API}/private/jobs/${encodeURIComponent(job.id)}${path}`,{...options,headers:{...privateAuth(job,scope),...(options.headers||{})}}); if(!response.ok){let d={};try{d=await response.json()}catch{} throw new Error(d.detail||`Private request failed (${response.status})`)} return response; }
+    async function privateSubmit() {
+      try {
+        const id=document.getElementById('pr-submit-id').value.trim(), token=document.getElementById('pr-execute-token').value, viewToken=document.getElementById('pr-view-token').value;
+        const person=document.getElementById('pr-source-file').files[0], uniform=document.getElementById('pr-reference-file').files[0];
+        const size=document.getElementById('pr-size').value.match(/^\s*(\d+)\s*x\s*(\d+)\s*$/i);
+        if(!id||!token||!viewToken||!person||!uniform||!size) throw new Error('Enter a job UUID, separate execute and view grants, two photographs and dimensions such as 600 x 800.');
+        const form=new FormData(); form.append('person_file',person); form.append('uniform_file',uniform); form.append('background_rgb',document.getElementById('pr-background').value.trim()); form.append('width',size[1]); form.append('height',size[2]);
+        const r=await fetch(`${API}/private/jobs/${encodeURIComponent(id)}/submit`,{method:'POST',headers:{'X-VSoul-Operator':token},body:form}); const d=await r.json(); if(!r.ok) throw new Error(d.detail||'Private submission failed');
+        const rows=document.getElementById('pr-job-list'); rows.value += `${rows.value?'\n':''}${id}\t${viewToken}\t\t\t`; document.getElementById('pr-execute-token').value=''; document.getElementById('pr-view-token').value=''; privateSetMessage(`${d.message}. Job ${d.job_id} is queued.`); await privateLoadJobs();
+      } catch(e) { privateSetMessage(e.message,true); }
+    }
+    async function privateLoadJobs() {
+      try {
+        const rows=document.getElementById('pr-job-list').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+        const jobs=rows.map(row=>{const [id='',view='',approve='',reject='',download='']=row.split('\t');return {id:id.trim(),view:view.trim(),approve:approve.trim(),reject:reject.trim(),download:download.trim()}}).filter(j=>j.id&&j.view);
+        for(const j of jobs){const d=await (await privateFetch(j,'' )).json(); Object.assign(j,d)}
+        privateReview.jobs=jobs; privateReview.current=Math.min(privateReview.current,Math.max(0,jobs.length-1)); privateRenderList(); privateRenderCurrent(); privateSetMessage(`Loaded ${jobs.length} job(s).`);
+      } catch(e) { privateSetMessage(e.message,true); }
+    }
+    async function privateRefreshStatuses() {
+      if(!privateReview.jobs.length)return;
+      let changed=false;
+      for(const job of privateReview.jobs){try{const fresh=await(await privateFetch(job,'')).json();if(fresh.status!==job.status||fresh.progress!==job.progress||fresh.message!==job.message){Object.assign(job,fresh);changed=true}}catch(e){privateSetMessage(e.message,true)}}
+      if(changed){privateRenderList();privateRenderCurrent()}
+    }
+    function privateRenderList() {
+      const counts={total:privateReview.jobs.length,processing:0,pending:0,approved:0,rejected:0,failed:0};
+      const list=document.getElementById('pr-jobs'); list.replaceChildren();
+      privateReview.jobs.forEach((j,i)=>{if(['queued','processing'].includes(j.status))counts.processing++;else if(['needs_review','qualification_review'].includes(j.status))counts.pending++;else if(j.status==='done')counts.approved++;else if(j.status==='rejected')counts.rejected++;else if(['failed','error','timeout','cancelled'].includes(j.status))counts.failed++;const b=document.createElement('button');b.className='btn-action';b.textContent=`${j.original_filename||j.id.slice(0,8)} · ${j.status}`;b.onclick=()=>{privateReview.current=i;privateRenderCurrent()};list.appendChild(b)});
+      document.getElementById('pr-counts').textContent=`Total ${counts.total} · Processing ${counts.processing} · Pending review ${counts.pending} · Approved ${counts.approved} · Rejected ${counts.rejected} · Failed ${counts.failed}`;
+      document.getElementById('pr-zip').disabled=!privateReview.jobs.some(j=>j.status==='done');
+    }
+    async function privateRenderCurrent() {
+      privateReview.imageUrls.forEach(URL.revokeObjectURL); privateReview.imageUrls=[];
+      const j=privateReview.jobs[privateReview.current]; const pics=document.getElementById('pr-pictures'), checklist=document.getElementById('pr-checklist'); pics.replaceChildren(); checklist.replaceChildren();
+      if(!j){document.getElementById('pr-current').textContent='No authorized job selected.';privateRenderList();return}
+      document.getElementById('pr-current').textContent=`${j.original_filename||j.id} · ${j.status} · ${j.progress||0}% · ${j.message||''}${j.error?` · ${j.error}`:''}${j.candidate_sha256?` · reviewed SHA-256 ${j.candidate_sha256}`:''}`;
+      privateRenderList();
+      if(['needs_review','qualification_review','done'].includes(j.status)) {
+        try { for(const [label,path] of [['Original photograph','/source'],['Processed preview','/preview']]){const response=await privateFetch(j,path);const url=URL.createObjectURL(await response.blob());privateReview.imageUrls.push(url);const figure=document.createElement('figure');figure.style.cssText='padding:.5rem;background:var(--surface-2);border-radius:8px';const image=document.createElement('img');image.src=url;image.alt=label;image.style.cssText='width:100%;max-height:650px;object-fit:contain;cursor:zoom-in';image.onclick=()=>{const dialog=document.getElementById('pr-zoom');dialog.querySelector('img').src=url;dialog.showModal()};const caption=document.createElement('figcaption');caption.textContent=`${label} · click to enlarge`;caption.style.cssText='font-size:.72rem;color:var(--muted);padding:.4rem';figure.append(image,caption);pics.appendChild(figure)} }catch(e){privateSetMessage(e.message,true)}
+        const findings=Array.isArray(j.findings)?j.findings:[];document.getElementById('pr-findings').textContent=findings.length?`Quality findings: ${findings.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' · ')}`:'No automated quality findings recorded; complete the visual checklist.';
+        if(['needs_review','qualification_review'].includes(j.status)) for(const check of privateChecks){const row=document.createElement('label');row.style.cssText='display:block;padding:.55rem;background:var(--surface-2);border-radius:6px;font-size:.7rem';const title=document.createElement('strong');title.textContent=check.replaceAll('_',' ');const select=document.createElement('select');select.dataset.check=check;select.style.cssText='display:block;width:100%;margin:.3rem 0;padding:.35rem;background:var(--surface);color:var(--text)';for(const [value,name] of [['review_required','Unresolved — inspect'],['pass','Pass'],['accepted_with_note','Accept with note'],['fail','Fail']]){const op=document.createElement('option');op.value=value;op.textContent=name;select.appendChild(op)}const note=document.createElement('input');note.dataset.note=check;note.placeholder='Required finding or acceptance note';note.style.cssText='width:100%;padding:.35rem;background:var(--surface);color:var(--text);border:1px solid var(--border)';row.append(title,select,note);checklist.appendChild(row)}
+      }
+      const reviewStatus=j.review?.operator_approved===true||j.status==='done'; const waiting=['needs_review','qualification_review'].includes(j.status);document.getElementById('pr-approve').disabled=!waiting;document.getElementById('pr-reject').disabled=!waiting;document.getElementById('pr-download').disabled=!(j.status==='done'&&reviewStatus);
+    }
+    async function privateApprove() {
+      const j=privateReview.jobs[privateReview.current]; if(!j)return;
+      const checklist={};document.querySelectorAll('#pr-checklist select').forEach(select=>{checklist[select.dataset.check]={status:select.value,note:document.querySelector(`[data-note="${select.dataset.check}"]`).value.trim()}});
+      try {const r=await privateFetch(j,'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checklist,reviewed_sha256:j.candidate_sha256,operator_approval:true})});const d=await r.json();j.status='done';j.review={operator_approved:true};privateSetMessage(d.message);privateRenderList();privateRenderCurrent()}catch(e){privateSetMessage(e.message,true)}
+    }
+    async function privateReject() {const j=privateReview.jobs[privateReview.current];if(!j)return;try{const r=await privateFetch(j,'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:document.getElementById('pr-reject-reason').value.trim()})});const d=await r.json();j.status='rejected';privateSetMessage(d.message);privateRenderList();privateRenderCurrent()}catch(e){privateSetMessage(e.message,true)}}
+    async function privateDownload() {const j=privateReview.jobs[privateReview.current];if(!j)return;try{const r=await privateFetch(j,'/download');const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=`${(j.original_filename||'approved-private').replace(/\.[^.]+$/,'')}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){privateSetMessage(e.message,true)}}
+    async function privateDownloadZip() {try{const items=privateReview.jobs.filter(j=>j.status==='done').map(j=>({job_id:j.id,authority:j.download}));const r=await fetch(`${API}/private/zip`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})});if(!r.ok){const d=await r.json();throw new Error(d.detail||'Private ZIP failed')}const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download='vsoul_private_approved.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){privateSetMessage(e.message,true)}}
+    function privateMovePending(direction){if(!privateReview.jobs.length)return;for(let step=1;step<=privateReview.jobs.length;step++){const i=(privateReview.current+direction*step+privateReview.jobs.length)%privateReview.jobs.length;if(['needs_review','qualification_review','queued','processing'].includes(privateReview.jobs[i].status)){privateReview.current=i;privateRenderCurrent();return}}}
+    function privatePrev(){privateMovePending(-1)} function privateNext(){privateMovePending(1)}
+    setInterval(privateRefreshStatuses,4000);
 
     // ─── State ─────────────────────────────────────────────────────────────
     let enhanceState = {
