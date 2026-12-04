@@ -4,7 +4,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 
-from commercial_model_admission import Artifact, admit
+if __package__:
+    from .commercial_model_admission import Artifact, admit
+else:
+    from commercial_model_admission import Artifact, admit
 
 
 FACE_FILES = {
