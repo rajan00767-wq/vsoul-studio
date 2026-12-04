@@ -515,23 +515,48 @@ def produce_passport_crop(
             # Filter isolated noisy pixels using 2nd percentile
             crown_y = int(np.percentile(yh, 2.0))
 
-    if face_info and "bbox" in face_info:
-        fy1 = int(face_info["bbox"][1])
-        fh_box = max(1.0, float(face_info["bbox"][3] - face_info["bbox"][1]))
-        if crown_y is None:
-            crown_y = max(0, int(fy1 - 0.28 * fh_box))
-        else:
-            crown_y = int(np.clip(crown_y, max(0.0, fy1 - 0.50 * fh_box), fy1 - 0.05 * fh_box))
-    elif identity_layer and identity_layer.get("original_face_mask") is not None:
+    # The measured hair crown is sanity-checked against the face's own vertical
+    # extent, NOT against the detector's bounding-box height.
+    #
+    # Anchoring the clamp to bbox height contradicted this function's contract
+    # ("Calculates framing from actual hair crown to chin"): a detector that
+    # returns a tight box -- eyes to mouth rather than forehead to chin -- gave
+    # a narrow window that could not reach a correctly measured crown, so the
+    # clamp silently discarded the hair mask and substituted a value derived
+    # from exactly the bbox height the crown measurement exists to avoid. With a
+    # 150 px tight box on a portrait whose true head spans 370 px, the clamp
+    # floor landed at 175 against a measured crown of 82, yielding head_h 274 --
+    # a 96 px (26%) under-measurement that propagated into head occupancy,
+    # headroom and chest space for the whole crop.
+    #
+    # The face mask is the more faithful anchor: it is the same evidence the
+    # chin is read from, so crown and chin stay on one coordinate basis. The
+    # bbox is used only when no face mask is available.
+    face_top: Optional[float] = None
+    face_extent: Optional[float] = None
+    if identity_layer and identity_layer.get("original_face_mask") is not None:
         f_mask = identity_layer["original_face_mask"]
         if np.any(f_mask):
             yf, _ = np.where(f_mask)
-            fy1 = int(yf.min())
-            fh_mask = max(1.0, float(yf.max() - yf.min()))
-            if crown_y is None:
-                crown_y = max(0, int(fy1 - 0.28 * fh_mask))
-            else:
-                crown_y = int(np.clip(crown_y, max(0.0, fy1 - 0.50 * fh_mask), fy1 - 0.05 * fh_mask))
+            face_top = float(yf.min())
+            face_extent = max(1.0, float(yf.max() - yf.min()))
+    if face_top is None and face_info and "bbox" in face_info:
+        face_top = float(face_info["bbox"][1])
+        face_extent = max(1.0, float(face_info["bbox"][3] - face_info["bbox"][1]))
+
+    if face_top is not None and face_extent is not None:
+        if crown_y is None:
+            crown_y = max(0, int(face_top - 0.28 * face_extent))
+        else:
+            # Hair legitimately sits well above the face, so the upper bound is
+            # generous; the lower bound only rejects a "crown" at or below the
+            # top of the face, which is anatomically impossible. The 2nd
+            # percentile above already removes isolated mask noise.
+            crown_y = int(np.clip(
+                crown_y,
+                max(0.0, face_top - 0.75 * face_extent),
+                face_top - 0.02 * face_extent,
+            ))
 
     if crown_y is None:
         crown_y = int(0.12 * h)
