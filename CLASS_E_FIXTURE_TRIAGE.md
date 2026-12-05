@@ -242,6 +242,45 @@ ordinary drift, not segmentation:
   question, not a fixture to retune.
 - The remaining 4 are vocabulary and threshold drift of the same kind.
 
+**Three more resolved in the same pass:**
+
+`test_v12_5_passport_framing::test_v12_5_unwanted_accessories_outside_hair_mask_detected`
+— fixture bug. Detection only looks within a 25px dilation of genuine hair
+([quality_validator.py:1205](pipelines/uniform_swap/quality_validator.py#L1205)).
+The fixture's hair mask sits at rows 100-239, cols 240-559; the added "bow"
+patches at cols 150-220/580-650 fell entirely outside even the dilated zone
+and were structurally invisible to the check. Moved the patches to overlap
+the hair-adjacent margin the check actually scans.
+
+`test_v11_modular_pipeline_integration::test_orchestrator_invokes_all_modular_components`
+— **real production defect.** The compositor hands back both a repair-mask
+array and the path it's meant to live at
+([compositor.py:256](pipelines/uniform_swap/compositor.py#L256),
+`17_localized_repair_mask.png`), but nothing in `orchestrator.py` ever saves
+it — every other numbered debug artifact gets written explicitly; this one
+was never actually called. Added the save at the point the compositor result
+is unpacked.
+
+`test_uniform_matte::test_strict_flat_background_keeps_blue_clothing_and_pale_accessory`
+— **real production defect**, found and fixed directly in production code
+(this test extracts `_replace_flat_border_background_strict` straight from
+`qwen_edit_pipeline.py` via AST, so it exercises the real method, not a mock).
+The "residual white wall halo" cleanup
+([qwen_edit_pipeline.py:5239](pipelines/qwen_edit_pipeline.py#L5239)) flags
+any desaturated, bright pixel near the backdrop boundary as halo to erase —
+with no texture gate, unlike every other candidate test in the same
+function. A pale flower's own sharp edge against the backdrop measured
+texture ~49-51 (confirmed via direct recomputation,
+`scratch/_debug_matte7.py`) and got caught at its boundary pixels even though
+its interior survived every earlier gate untouched. Added the same
+`texture <= 10.0` gate the rest of the function already uses.
+
+All three verified individually and against the full suite together: 91→81
+failures, zero regressions. This clears every test in the original "real
+class-E, builds arrays, asserts computed pixels" group of 16 (4 corrected
+earlier in `test_uniform_composite`, 3 incompatible-geometry rejection, 3
+P5-blocked, and these remaining 6).
+
 **`test_v12_5_passport_framing::test_v12_5_student2_crop_preserves_chin_and_collar`
 — fixture bug, not a production defect.** The three checks the test names
 (`complete_chin_visibility`, `visible_neck_and_chest`,
