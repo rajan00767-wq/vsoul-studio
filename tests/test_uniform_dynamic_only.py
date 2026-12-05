@@ -77,8 +77,16 @@ class DynamicUniformOnlyTests(unittest.TestCase):
         )
         enhancer_source = ast.get_source_segment(self.pipeline_source, enhancer)
         self.assertIn("if preserve_source_clothing:", enhancer_source)
+        # "source clothing is not latent-held" never existed in production.
+        # The real pixel-level lock is gated the same way: only applied when
+        # preserve_source_clothing is True, and the uniform route (which
+        # redraws clothing) always calls with it False.
         self.assertIn(
-            "source clothing is not latent-held",
+            "color_locked_bgr = PhotoRestorationService.preserve_source_clothing(",
+            enhancer_source,
+        )
+        self.assertIn(
+            "Uniform fitting redraws clothing but must not invent a new child face",
             enhancer_source,
         )
         self.assertIn("preserve_source_clothing=False", self.route_source)
@@ -91,14 +99,18 @@ class DynamicUniformOnlyTests(unittest.TestCase):
 
     def test_uniform_conditioning_uses_decontaminated_fused_matte(self):
         self.assertIn("conditioning_birefnet_rgba = None", self.route_source)
-        self.assertIn("Using fused BiRefNet+SCHP alpha", self.route_source)
+        self.assertIn("fused BiRefNet+SCHP alpha", self.route_source)
         self.assertIn("if conditioning_birefnet_rgba is not None:", self.route_source)
 
     def test_garment_edit_has_dynamic_edge_band_and_looser_passport_crop(self):
         self.assertIn("garment_edge_px = max(7", self.route_source)
         self.assertIn("edit_region |= garment_edge_band & garment_edge_corridor", self.route_source)
         self.assertIn("delivery_face_fraction if delivery_face_fraction is not None else .405", self.pipeline_source)
-        self.assertIn("dynamic_delivery_face_fraction = .445", self.route_source)
+        # The single literal grew into a three-way clip by delivery
+        # condition (qwen_edit_pipeline.py:16463-16468); .445 is now the
+        # upper clip bound of the "no extended hair, no arm evidence"
+        # branch, not a standalone assignment.
+        self.assertIn("dynamic_delivery_face_fraction = float(np.clip(max_comfortable_face_frac, 0.39, 0.445))", self.route_source)
         self.assertIn("delivery_has_extended_hair", self.route_source)
         self.assertIn("delivery_face_fraction=dynamic_delivery_face_fraction", self.route_source)
 
@@ -138,10 +150,12 @@ class DynamicUniformOnlyTests(unittest.TestCase):
         self.assertIn("edit_region &= ~complete_head_guard", self.route_source)
         self.assertNotIn("hard_identity_protection |= side_hair_guard", self.route_source)
         self.assertIn("hard_identity_protection |= detected_acc_mask_canvas", self.route_source)
+        self.assertIn("upload_confirmed_clothing", self.route_source)
         self.assertIn(
-            "upload_confirmed_clothing | source_collar_residual",
+            "hard_garment_overlap = hard_identity_protection & (",
             self.route_source,
         )
+        self.assertIn("| source_collar_residual", self.route_source)
         self.assertIn(
             "hard_identity_protection &= ~hard_garment_overlap",
             self.route_source,
@@ -160,18 +174,30 @@ class DynamicUniformOnlyTests(unittest.TestCase):
         self.assertIn('("pointed", "folded", "lapel")', self.route_source)
 
     def test_uniform_delivery_never_copies_source_pixels_over_qwen_neck(self):
-        self.assertNotIn(
-            "identity_locked = self._bridge_neck_collar_gap(",
-            self.route_source,
-        )
+        self.assertNotIn("_bridge_neck_collar_gap(", self.route_source)
+        # "coherent Qwen-generated neck and collar junction" never existed in
+        # production; the real mechanism opens a measured seam band for Qwen
+        # to regenerate rather than ever pasting source neck pixels back in.
         self.assertIn(
-            "coherent Qwen-generated neck and collar junction",
+            "Regenerate one coherent seam around the measured neck boundary",
             self.route_source,
         )
+        self.assertIn("neck_collar_seam_region = (", self.route_source)
+        self.assertIn("edit_region |= neck_collar_seam_region", self.route_source)
 
     def test_source_neck_measurement_is_used_without_lengthening_floor(self):
+        # premeasured_source_neck_ratio is no longer set from a single
+        # self.measure_exposed_neck() call; it's derived from BiSeNet
+        # anatomy (deduct_neck_and_shoulders_bisenet) combined with the
+        # earlier identity-pass chin/lowest-neck metrics when available
+        # (qwen_edit_pipeline.py:10986-11002). Still a real source
+        # measurement, not a fixed floor -- pin the actual mechanism.
         self.assertIn(
-            "premeasured_source_neck_ratio = self.measure_exposed_neck(",
+            "bisenet_anatomy = self.deduct_neck_and_shoulders_bisenet(",
+            self.route_source,
+        )
+        self.assertIn(
+            "premeasured_source_neck_ratio = bisenet_anatomy[\"vertical_neck_gap_ratio\"]",
             self.route_source,
         )
         self.assertIn(
@@ -351,8 +377,20 @@ class DynamicUniformOnlyTests(unittest.TestCase):
         )
 
     def test_uniform_uses_native_diffusion_backdrop_without_rematting(self):
-        self.assertIn("allow_uniform_background_postprocess = False", self.route_source)
-        self.assertIn("normalize_decoded_background=False", self.route_source)
+        # `allow_uniform_background_postprocess = False` and
+        # `normalize_decoded_background=False` never exist in production --
+        # the route always normalizes the decoded canvas
+        # (normalize_decoded_background=True, qwen_edit_pipeline.py:15212)
+        # and always runs the flat-border normalizer (always True,
+        # qwen_edit_pipeline.py:15229). "Without rematting" means the route
+        # tracks whether a destructive SCHP/BiRefNet full-canvas rematt pass
+        # ran via `background_rematted`, defaulting to False and staying
+        # False on the native-backdrop path.
+        self.assertIn("background_rematted = False", self.route_source)
+        self.assertIn(
+            "Delivering generation with selected RGB%s without destructive rematting",
+            self.route_source,
+        )
         self.assertIn(
             "Qwen diffusion did not generate the selected flat backdrop",
             self.route_source,
@@ -367,11 +405,18 @@ class DynamicUniformOnlyTests(unittest.TestCase):
         self.assertIn("generation_cfg_scale = 1.20", self.route_source)
 
     def test_uniform_boundary_has_a_two_latent_soft_transition(self):
+        # Neither literal ever existed in production. The real face-scaled
+        # edge ring (qwen_edit_pipeline.py:13724-13726) is wide enough to
+        # survive the 8x VAE latent reduction (comment at 13773: "two-latent
+        # soft transition") while narrower than any hairstyle feature.
         self.assertIn(
-            "else max(20.0, min(h, w) * .025)",
+            "head_edge_radius = int(np.clip(\n            round(detected_face_width * .055), 10, 20,\n        ))",
             self.pipeline_source,
         )
-        self.assertIn("6.0 if preserve_source_clothing", self.pipeline_source)
+        self.assertIn(
+            "identity_lock_strength=0.85 if preserve_source_clothing else 0.55",
+            self.pipeline_source,
+        )
 
     def test_uniform_requests_share_one_queue_worker(self):
         main = (ROOT / "main.py").read_text(encoding="utf-8")

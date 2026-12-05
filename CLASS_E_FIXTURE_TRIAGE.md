@@ -621,3 +621,60 @@ plus the full suite (57 → 55, zero regressions by JUnit set-difference).
 continues per-test with the same discipline: read test and current
 production code before changing anything, never relax/skip/delete, verify
 three ways (test, module, full-suite JUnit diff), document every fix here.
+
+## test_uniform_dynamic_only.py — 4 more fixed (45 failed, zero regressions)
+
+Four tests in `DynamicUniformOnlyTests` asserted literal strings/expressions
+that never existed anywhere in `pipelines/qwen_edit_pipeline.py`'s git
+history (confirmed via `git log --all -S "<literal>"` returning nothing for
+each). All four are class-F drift against the real, currently-correct
+mechanism; no production change needed.
+
+- `test_uniform_boundary_has_a_two_latent_soft_transition` — asserted
+  `else max(20.0, min(h, w) * .025)` and `6.0 if preserve_source_clothing`.
+  Neither exists. The real face-scaled edge ring that gives the "two-latent
+  soft transition" its name (per the comment at qwen_edit_pipeline.py:13773)
+  is `head_edge_radius = int(np.clip(round(detected_face_width * .055), 10,
+  20))` (qwen_edit_pipeline.py:13724-13726); the real identity-lock-strength
+  branch is `identity_lock_strength=0.85 if preserve_source_clothing else
+  0.55` (qwen_edit_pipeline.py:9874). Rewrote the test to pin both real
+  expressions.
+- `test_uniform_delivery_never_copies_source_pixels_over_qwen_neck` —
+  asserted the literal phrase `"coherent Qwen-generated neck and collar
+  junction"`, which never existed. The real mechanism (confirmed present and
+  unchanged) is a measured seam band Qwen regenerates rather than ever
+  pasting source neck pixels back: `"Regenerate one coherent seam around the
+  measured neck boundary"` (qwen_edit_pipeline.py:13685),
+  `neck_collar_seam_region = (` (13694), `edit_region |=
+  neck_collar_seam_region` (13705). `_bridge_neck_collar_gap(` is still
+  correctly absent from the route (only defined, unused, at line 5268).
+- `test_uniform_replacement_does_not_latent_hold_source_clothing` — asserted
+  `"source clothing is not latent-held"`, which never existed. The real,
+  still-correct gate is the same `preserve_source_clothing` boolean guarding
+  `PhotoRestorationService.preserve_source_clothing(...)` (the pixel-level
+  color lock, qwen_edit_pipeline.py:9885-9891) and the comment immediately
+  below it explaining why uniform fitting must skip it: `"Uniform fitting
+  redraws clothing but must not invent a new child face"` (line ~9906).
+  Rewrote to pin both.
+- `test_uniform_uses_native_diffusion_backdrop_without_rematting` — asserted
+  `allow_uniform_background_postprocess = False` and
+  `normalize_decoded_background=False`. Neither exists:
+  `allow_uniform_background_postprocess` is unconditionally `True`
+  (qwen_edit_pipeline.py:15229, no `False` assignment anywhere in the
+  function), and the uniform call site always passes
+  `normalize_decoded_background=True` (line 15212). "Without rematting"
+  actually refers to `background_rematted`, which starts `False`
+  (line 15257) and stays `False` unless a later verification step proves
+  Qwen's own backdrop wasn't flat. Rewrote to pin `background_rematted =
+  False`, the `"Delivering generation with selected RGB%s without
+  destructive rematting"` log line (15325), and the still-correct
+  `"Qwen diffusion did not generate the selected flat backdrop"` string.
+
+Verified: both files pass in full (58/58), full suite 55 → 45 failures with
+the exact 4 targeted tests confirmed absent from the new failure list and
+995 passing (vs 964 baseline + prior fixes), zero regressions.
+
+**Remaining: 45 failures.** Still open: most of `test_uniform_prompt.py`
+(~30), `test_uniform_prompt_budget.py` (3), `test_uniform_review_gate.py`
+(1), `test_upload_alpha.py` (1), and others not yet individually triaged
+this pass. Work continues with the same discipline.

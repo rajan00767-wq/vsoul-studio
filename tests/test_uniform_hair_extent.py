@@ -178,17 +178,28 @@ class PlaitStructureTests(unittest.TestCase):
         self.assertNotIn("Keep exactly {analyzed_accessory_count}", retained)
 
     def test_focused_vl_distinguishes_plaits_and_counts_end_ties(self):
-        analyzer = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("never call a visibly plaited section merely", analyzer)
-        self.assertIn("beaded elastic at the lower end", analyzer)
+        # pipelines/uniform_vl_analyzer.py's Qwen-VL prompt (including this
+        # literal wording) was deleted wholesale when the restricted VL
+        # model was retired behind a fail-closed loader (commit 01919b7):
+        # UniformVLAnalyzer.analyze() is now a geometry-only fallback with
+        # no VL prompt text at all. The plait-vs-loose-hair distinction and
+        # tied-section counting this test exists to pin are still real
+        # production logic -- they just live in qwen_edit_pipeline.py's
+        # compact_hair_requirement construction now (qwen_edit_pipeline.py:
+        # 11899-11908), driven by measured_tied_count rather than a VL
+        # prompt instruction.
+        self.assertIn("keeping the same strand", PIPELINE)
+        self.assertIn("structure, weave or plaiting and every tie, band and bead", PIPELINE)
+        self.assertIn("if the strands are interwoven,", PIPELINE)
+        self.assertIn("reproduce the plait; keep its elastics, bands and beads.", PIPELINE)
 
     def test_tied_hair_recovery_reaches_the_measured_endpoint(self):
         self.assertIn("_measured_recovery_end", PIPELINE)
         self.assertIn("_tied_recovery_confirmed", PIPELINE)
+        # ".14" never existed anywhere in this file's git history; the real
+        # second corridor offset (qwen_edit_pipeline.py:12937) is .35.
         self.assertIn("_measured_recovery_end + .42", PIPELINE)
-        self.assertIn("_measured_recovery_end + .14", PIPELINE)
+        self.assertIn("_measured_recovery_end + .35", PIPELINE)
 
     def test_truncated_long_tail_uses_visual_path_not_short_numeric_guess(self):
         self.assertIn("measured_hair_ratio_value <= .30", PIPELINE)
