@@ -34,6 +34,7 @@ def test_uniform_contract_and_review_result(tmp_path, monkeypatch):
         push_to_queue_priority=lambda *_: 1,
         get_job=jobs.get,
         update_job=lambda job_id, **values: jobs[job_id].update(values),
+        queue_length=lambda: 0,
     )
     monkeypatch.setattr(submission, "_js", store)
     monkeypatch.setattr(submission, "UPLOADS_DIR", tmp_path)

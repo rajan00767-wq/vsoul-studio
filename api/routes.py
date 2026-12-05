@@ -829,6 +829,11 @@ async def api_qwen_uniform_swap(
     Qwen Formal School Uniform Swap with FIFO Queue:
     - Enqueues job and executes strictly 1-by-1 sequentially.
     """
+    q_len = _js.queue_length()
+    if q_len >= _MAX_QUEUE_LENGTH:
+        raise HTTPException(503,
+            f"Server queue is full ({q_len} jobs). Please try again in a few minutes.")
+
     job_id = f"qwen_unif_{uuid.uuid4().hex[:8]}"
     content = await file.read()
     if len(content) > _MAX_UPLOAD_BYTES:
