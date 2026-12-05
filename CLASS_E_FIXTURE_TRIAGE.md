@@ -955,3 +955,101 @@ above (`test_accessory_v2.py` ×2, `test_studio_quality_gates.py` ×3,
 findings were ordinary re-derivation, one real wiring bug fixed, and one
 confirmed-dead-scaffolding case left alone and documented rather than
 guessed at.
+
+## Round N+1 — 10 more class-F fixes in `test_uniform_prompt.py`
+
+All ordinary literal/mechanism drift; none required a production change.
+Checked each asserted literal against `git log --all -S` on the real file
+content (not pickaxe-diff noise) before rewriting:
+
+- `test_template_badge_cleanup_is_reference_matched_and_texture_based`
+  (renamed): `generated_template_badges_removed` never existed in any
+  commit's actual file content — a pickaxe false positive. Its own
+  introducing commit (`72ba926`) *also* added the post-generation repair's
+  permanent disable (`output_badges_removed = 0`, "Skipped unsafe
+  post-generation plaid patch repair") because re-running the badge
+  detector on a finished plaid portrait produced false positives (large
+  duplicate shirt patches, regression `377be29b`). Template badge cleanup
+  only ever runs pre-generation, with `repair_mode="periodic"`, not
+  `"auto"`. Rewrote to pin that reality.
+- `test_qwen_uses_selected_background_during_first_generation`: the
+  backdrop-prohibition sentence drifted ("no scenery, gradient, texture,
+  shadow or color spill", qwen_edit_pipeline.py:14587, not "Do not add
+  scenery, texture, blocks, shadows or gradients"). The `gradio_app.py`
+  output-section checks asserted `len(generated_faces) != 1` /
+  `qwen_accepted`, both retired with InsightFace in `01919b7` — current
+  identity gate is the single SFace-backed `require_matching_face` (raises
+  on mismatch rather than setting a flag). Also asserted
+  `_replace_flat_border_background_strict` / smooth-border repainting
+  inside the *enhancement* output section, which never touches the
+  backdrop post-generation at all (that logic is uniform-swap only); the
+  enhancement path explicitly preserves the accepted raw Qwen decode
+  ("Preserving accepted Qwen face, skin and hair pixels" log line).
+- `test_selected_backdrop_validation_checks_the_full_semantic_background`:
+  two independent drift points. (1)
+  `_replace_background_with_foreground_matte` genuinely *is* called inside
+  the route — as a last-resort fallback only when the non-destructive
+  border normalize already failed to verify the selected backdrop
+  (qwen_edit_pipeline.py:16602-16609), not indiscriminate rematting of an
+  accepted border; flipped the `assertNotIn` to `assertIn` with that
+  context. (2) "must be rejected and regenerated" never existed in
+  production (zero hits in real file content across all commits); the real
+  gating mechanism is `concrete_background_failure` /
+  `blocking_failures.append("background_mismatch")`
+  (qwen_edit_pipeline.py:16209-16218, 16392-16393), which only fires when
+  both the semantic reviewer *and* the measured backdrop-match check agree
+  the backdrop is wrong.
+- `test_uniform_delivery_runs_full_review_then_passport_crop` +
+  `test_uniform_delivery_does_not_overprocess_accepted_qwen_face`: both
+  asserted `delivery_upper_chest=True` and `cropped.save(output_path`.
+  Real call is `delivery_upper_chest=False` (qwen_edit_pipeline.py:16528) —
+  that flag only widens an *initial* canvas-level crop; this later re-crop
+  deliberately preserves the already-established framing. Delivery itself
+  is an atomic write (`cropped.save(_tmp_deliverable, ...)` then
+  `os.replace(_tmp_deliverable, output_path)`,
+  qwen_edit_pipeline.py:16722-16725) so a crash mid-write never leaves a
+  truncated deliverable — not a direct save to `output_path`.
+- `test_single_generation_keeps_quality_settings`: two literal-vs-variable
+  drifts. `negative_prompt` is no longer `None` — `generation_negative_prompt`
+  (qwen_edit_pipeline.py:14996) now builds a real backdrop/artifact negative
+  list from measured decode defects. `image_input` is bound to
+  `generation_input`, not the retired `direct_uniform_seed` name (matches
+  the rename already documented in
+  `test_qwen_edits_real_person_instead_of_rough_composite`).
+- `test_uniform_generation_balances_identity_and_complete_garment`:
+  `generation_cfg_scale` was raised from an earlier `1.0` to `1.20`
+  (qwen_edit_pipeline.py:15045) — measured to tighten the jaw-to-collar gap
+  by 0.004 face-heights while staying inside the Lightning adapter's
+  1.0-1.5 photographic range. Documented in-line in production; not a
+  threshold to invent, just to read.
+- `test_uniform_generation_dimension_scales_with_selected_steps`: the
+  asserted `uniform_generation_dimension = 640` never existed (zero hits).
+  Dimension selection is a 3-way branch — an explicit `generation_dimension`
+  argument wins, else `"turbo"`/`"fast"` mode selects 1024px, else the
+  env-overridable `DEFAULT_UNIFORM_GENERATION_DIMENSION` (default 1024,
+  qwen_edit_pipeline.py:73-75, 10272-10277). Rewrote to pin the branch
+  structure instead of a single stale literal.
+
+Verified: all 10 pass individually, `test_uniform_prompt.py` module 10
+failed / 121 passed (down from 18), full suite **24 → 16 failures, 1016 →
+1024 passing, zero regressions** (`scratch/_full_check1.txt`: the 6
+previously-documented deliberately-failing tests are the only carryover,
+plus 10 `test_uniform_prompt.py` tests not yet reached this round).
+
+**Remaining: 16 failures.** 10 still in `test_uniform_prompt.py`
+(`test_uniform_generation_uses_stable_single_subject_conditioning`,
+`test_uniform_identity_prepass_is_adaptive_for_harsh_low_detail_inputs`,
+`test_uniform_keeps_untouched_head_conditioning_like_enhancement`,
+`test_uniform_pass_uses_fitted_person_and_face_free_garment_reference`,
+`test_uniform_prompt_preserves_prepared_flat_backdrop`,
+`test_uniform_prompt_uses_bounded_qwen_relight_and_edge_finish`,
+`test_uniform_qwen_canvas_uses_selected_background_directly`,
+`test_uniform_reuses_enhancement_style_head_contract_before_garment_prose`,
+`test_uniform_steps_are_not_forced_back_to_twenty`,
+`test_uniform_uses_one_person_tensor_and_person_free_references`), not yet
+triaged. The same 6 deliberately-left tests from all prior rounds remain
+untouched and still correctly red on purpose
+(`test_accessory_v2.py` ×2 self-documented known defect,
+`test_studio_quality_gates.py` ×3 YuNet/InsightFace calibration gap,
+`test_pose_analyzer.py` ×1 P5-blocked licensing decision). No human decision
+needed yet.
