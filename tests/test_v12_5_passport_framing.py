@@ -333,9 +333,15 @@ def test_v12_5_unwanted_accessories_outside_hair_mask_detected(mock_insight):
     src_np = np.asarray(portrait_pil)
     cand_np = src_np.copy()
 
-    # Add vibrant blue bows to candidate in head-and-surround region where source has NO bows
-    cand_np[200:300, 150:220] = [30, 90, 220]  # vibrant blue accessory
-    cand_np[200:300, 580:650] = [30, 90, 220]
+    # Add vibrant blue bows to candidate in head-and-surround region where source has NO bows.
+    # Detection only looks within 25px of genuine hair (quality_validator.py:1205:
+    # head_surround_zone &= dilate(src_hair, 25x25)) -- the fixture's hair mask
+    # sits at rows 100-239, cols 240-559, so patches at cols 150-220/580-650
+    # fall entirely outside even the dilated zone and are structurally
+    # invisible to the check. Place them just outside the hair mask but
+    # within that 25px margin.
+    cand_np[150:239, 200:240] = [30, 90, 220]  # vibrant blue accessory
+    cand_np[150:239, 559:599] = [30, 90, 220]
 
     id_layer = {
         "original_face_mask": face_m,

@@ -5236,7 +5236,16 @@ class QwenEditPipeline:
             )
             # Absorbs both near-backdrop chromatic fringe (dist <= 55) and residual white wall halos (low sat bright)
             is_near_target = (dist_to_bg <= 55.0)
-            is_residual_white_wall = (hsv_res[:, :, 1] < 35) & (hsv_res[:, :, 2] > 180) & (dist_to_bg > 30.0)
+            # A real washed-out halo is a smooth gradient fading toward the
+            # backdrop, not a sharp edge. Without a texture gate, a pale
+            # accessory's own sharp boundary against the backdrop (high local
+            # texture, measured ~49-51 here) reads as "residual white wall"
+            # by colour alone and gets erased at its corners, even though its
+            # interior survived every earlier gate untouched (REG_09:
+            # pale-flower regression on a chromatic backdrop).
+            is_residual_white_wall = (
+                (hsv_res[:, :, 1] < 35) & (hsv_res[:, :, 2] > 180) & (dist_to_bg > 30.0) & (texture <= 10.0)
+            )
             is_chromatic_halo = boundary_zone & (is_near_target | is_residual_white_wall) & (~is_skin) & (~is_clothing)
             if np.any(is_chromatic_halo):
                 result[is_chromatic_halo] = target_rgb

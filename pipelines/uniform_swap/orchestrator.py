@@ -624,6 +624,19 @@ class UniformSwapOrchestrator:
             if config.v13_3_14_ownership or config.v13_3_15_foreground:
                 unresolved_source_garment = comp_res.get("unresolved_source_garment_px", 0)
 
+            # 17_localized_repair_mask.png: the compositor hands back both the
+            # mask array and the path it is meant to live at
+            # (compositor.py:256), but never writes the file itself -- saving
+            # it is the orchestrator's job, same as every other numbered debug
+            # artifact in this function. It was never actually called.
+            repair_mask_arr = comp_res.get("localized_repair_mask")
+            if repair_mask_arr is not None:
+                try:
+                    Image.fromarray(repair_mask_arr).save(deb_path_dir / f"{job_id}_17_localized_repair_mask.png")
+                    Image.fromarray(repair_mask_arr).save(deb_path_dir / "17_localized_repair_mask.png")
+                except Exception as exc:
+                    logger.warning("[ORCHESTRATOR] Could not save localized repair mask: %s", exc)
+
             # V12.6 Task 2: Incompatible Collar Registration Handling
             # If generated candidate collar registration is incompatible (faces != 1 or rmse > 0.040),
             # never force unaligned source pixels onto the candidate. Keep candidate for gating & review.
