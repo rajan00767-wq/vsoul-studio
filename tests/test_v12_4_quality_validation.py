@@ -143,17 +143,20 @@ def test_v12_4_added_braids_on_short_hair_fails_validation(mock_insight):
 
 
 @patch("pipelines.phase2_planner.get_admitted_face_app", return_value=MockInsightApp())
-def test_v12_4_white_buttons_fails_validation(mock_insight):
+def test_v12_4_white_buttons_fails_validation(mock_insight, tmp_path):
     """Negative Test: Rendering white buttons instead of black returns FAIL on button_color."""
     qv = QualityValidator()
     h, w = 1024, 800
     src_img, face_m, hair_m = _create_mock_portrait(h, w)
     cand_img = src_img.copy()
 
-    # Candidate has white buttons down the placket:
+    # Candidate has white buttons down the placket as discrete button-sized
+    # blobs (measure_button_blobs rejects one tall solid rectangle as too
+    # large an area to be a button, so each button is its own small square):
     # cand_box: chin_y=500, fh=300 -> placket_y1 = 500 + 300*0.15 = 545, placket_y2 = 500 + 300*0.85 = 755
     # mid_x = 400 -> placket_box is [545:755, 370:430]
-    cand_img[550:750, 390:410] = [245, 245, 245]
+    for by in [570, 620, 670, 720]:
+        cand_img[by:by + 14, 390:410] = [245, 245, 245]
 
     id_layer = {
         "original_face_mask": face_m,
@@ -161,7 +164,22 @@ def test_v12_4_white_buttons_fails_validation(mock_insight):
         "original_accessory_mask": np.zeros((h, w), dtype=bool),
     }
 
-    res = qv.validate_candidate(cand_img, src_img, identity_layer=id_layer)
+    # button_color only FAILs against a measured reference button colour
+    # (quality_validator.py:1296: with no uniform_reference/uniform_path, cues
+    # stays {} and _measure_button_fidelity's button_presence check is always
+    # False, which is an automatic PASS regardless of the candidate). The
+    # original fixture omitted the reference entirely, so this test could
+    # never have exercised the FAIL path it names. Supply a real reference
+    # with black buttons on its placket so the comparison has ground truth.
+    ref_arr = np.zeros((1024, 800, 4), dtype=np.uint8)
+    ref_arr[200:900, 150:650, :3] = [230, 230, 230]
+    ref_arr[200:900, 150:650, 3] = 255
+    for by in [320, 420, 520, 620, 720]:
+        ref_arr[by:by + 14, 393:407, :3] = [20, 20, 20]
+    ref_path = tmp_path / "ref_black_buttons.png"
+    Image.fromarray(ref_arr, mode="RGBA").save(ref_path)
+
+    res = qv.validate_candidate(cand_img, src_img, identity_layer=id_layer, uniform_reference=str(ref_path))
     assert res["checks"]["button_color"]["status"] == "FAIL"
     assert any("incorrect_button_color" in d for d in res["defects"])
     assert res["passed"] is False

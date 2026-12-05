@@ -240,7 +240,27 @@ ordinary drift, not segmentation:
   That contradicts the project's documented rule that collar type comes from
   edges, not pattern — worth its own look, but it is a production design
   question, not a fixture to retune.
-- The remaining 7 are vocabulary and threshold drift of the same kind.
+- The remaining 6 are vocabulary and threshold drift of the same kind.
+
+**`test_v12_4_quality_validation::test_v12_4_white_buttons_fails_validation`
+— fixture bug, not a production defect.** The test calls
+`validate_candidate` with neither `uniform_reference` nor `uniform_path`.
+`quality_validator.py:1296` only measures a reference's button colour when
+one of those is supplied; with neither, `cues = {}`, and
+`_measure_button_fidelity`'s `ref_cues.get("button_presence", False)` is
+always `False` — an automatic `PASS` regardless of what the candidate's
+buttons look like. The fixture never gave the check anything to compare
+against, so it could not have exercised the `FAIL` path it names.
+
+Fixed by building a real uniform reference with measurable black button
+blobs on its placket and passing it as `uniform_reference`, so
+`reference_analyzer.analyze()` has real ground truth
+(`button_color="black"`) to compare the white-buttoned candidate against.
+Also had to split the candidate's single tall white rectangle into discrete
+button-sized blobs — `measure_button_blobs` correctly rejects one large
+rectangle as too big an area to be a button (it would otherwise be
+indistinguishable from a bright patch of fabric). Full suite: 91→86
+failures, zero regressions.
 
 **`test_studio_quality_gates`'s 3 failures — real production defect found and
 fixed, plus a separate, unfixed geometry-convention gap exposed by the fix.**
