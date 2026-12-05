@@ -124,8 +124,12 @@ def normalize_portrait_aspect_ratio(
     # ── 1. Facial Landmark Detection ──
     face_info: Optional[Dict[str, Any]] = None
     try:
-        from pipelines.photo_restoration import _get_insight_app
-        app = _get_insight_app()
+        # YuNet+SFace (commercially admitted) mimics InsightFace's .get()
+        # surface -- see phase2_planner.py's _AdmittedFaceApp. Real
+        # InsightFace is non-commercially licensed and its loader is
+        # hard-blocked.
+        from pipelines.phase2_planner import get_admitted_face_app
+        app = get_admitted_face_app()
         np_bgr = cv2.cvtColor(np.asarray(pil_img), cv2.COLOR_RGB2BGR)
         faces = app.get(np_bgr)
         if faces and len(faces) > 0:
@@ -142,7 +146,7 @@ def normalize_portrait_aspect_ratio(
                 "face_cy": float(bbox[1] + bbox[3]) * 0.5,
             }
     except Exception as exc:
-        logger.warning("[IMAGE_NORMALIZER] InsightFace face detection failed, using geometrical fallback: %s", exc)
+        logger.warning("[IMAGE_NORMALIZER] Face detection failed, using geometrical fallback: %s", exc)
 
     # ── 2. Landmark-Aware Geometrical Framing ──
     orig_aspect = orig_w / max(1, orig_h)

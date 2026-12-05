@@ -54,12 +54,16 @@ class GarmentRegistrar:
         self._insight_app = None
 
     def _get_app(self):
+        # YuNet+SFace (commercially admitted) mimics InsightFace's .get()
+        # surface (.bbox, .kps, .normed_embedding) -- see phase2_planner.py's
+        # _AdmittedFaceApp. Real InsightFace is non-commercially licensed and
+        # its loader is hard-blocked.
         if self._insight_app is None:
             try:
-                from pipelines.photo_restoration import _get_insight_app
-                self._insight_app = _get_insight_app()
+                from pipelines.phase2_planner import get_admitted_face_app
+                self._insight_app = get_admitted_face_app()
             except Exception as e:
-                logger.warning("[GARMENT_REGISTRAR] Could not load InsightFace app: %s", e)
+                logger.warning("[GARMENT_REGISTRAR] Could not load admitted face app: %s", e)
         return self._insight_app
 
     def extract_landmarks(
