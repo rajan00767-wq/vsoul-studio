@@ -472,6 +472,63 @@ rectangle, so its assertion is now backed by actual geometry. Full suite:
 91→90 failures, zero new regressions (`test_v12_3_uniform_reference_matching`
 is the one that now passes).
 
+## P4-F continued — round 6 (35 → 31 failures)
+
+Resuming after commits `d4c4d65`, `e70a0d7`, `cb3abaf`, `c218917` (76 → 35).
+All four fixes below are `test_uniform_prompt.py` AST-extraction tests
+pinned to prose/logic that moved; `git log --all -S` on each literal
+confirmed what changed and when, so none were blind test edits.
+
+- **Two seed-stability tests** (`test_enhancement_seed_is_stable_...`,
+  `test_repeated_inputs_use_a_content_stable_seed`). Both pinned to a
+  `qwen_source.tobytes()`-keyed enhancement seed salted with `selected_hex`
+  and a `"content_and_generation_contract_stable_v22..."` policy string that
+  no longer exist. Current code (`gradio_app.py:1862-1874`) seeds
+  Enhancement from the untouched upload (`image.convert("RGB").tobytes()`)
+  plus one canonical `b"#FFFFFF"` salt — deliberately independent of the
+  selected backdrop colour, per its own comment: letting blue/white choose
+  different seeds changed facial lighting and reintroduced sun. The uniform
+  route's live seed (`qwen_edit_pipeline.py:13599-13601`, the one that
+  actually reaches the audit record at line 15107) now reuses that exact
+  policy — `"seed_policy": "enhancement_source_pixels_plus_canonical_neutral_marker"`
+  — not the old job/template/background-salted v22 scheme at line 10344
+  (which belongs to a different function, `two_stage_studio_enhance`, not
+  the uniform route this test's docstring targets). Rewrote both tests to
+  pin the live seed construction instead.
+- **`test_extreme_measured_sunlight_uses_one_neutralized_first_generation`**
+  and **`test_uniform_sunlight_is_repaired_in_qwen_not_baked_into_conditioning`**.
+  Both asserted `_prepare_extreme_sunlight_uniform_guide` (or an equivalent
+  pre-generation pixel guide) is applied to the conditioning image before
+  Qwen sees it. Traced with `git log --all -S` on the call site: introduced
+  in `72ba926`, the call was deleted in `0d2336c` ("universal uniform
+  generalization...") while the function itself, its gating variables
+  (`source_has_direct_light`, `extreme_source_sunlight`), and even a stale
+  comment above the call site ("Severe clipped light must not remain
+  embedded...") were all left behind — `_prepare_extreme_sunlight_uniform_guide`
+  is unreachable leftover scaffolding, in the same class as
+  `_build_universal_static_uniform_prompt` (already documented as retired
+  elsewhere in this project). This is a deliberate, documented design
+  change, confirmed by the diff and by the second test's own name: sunlight
+  repair moved entirely into the Qwen prompt ("remove sunlight glare", "Use
+  soft neutral frontal light and remove confirmed harsh light") on the
+  untouched person tensor, one coherent four-step pass, rather than a
+  pre-generation pixel guide. Not a production bug — no production file
+  touched. Also updated the stale `maximum_geometry_rmse=0.030` literal to
+  the live `0.045` used at the actual identity-check call sites
+  (qwen_edit_pipeline.py:15704, 15979).
+
+Verified: all 4 tests pass individually, `test_uniform_prompt.py` module
+29→25 remaining failures (zero new failures in-module), full suite
+35→31 failures, 1005→1009 passing, zero regressions.
+
+**Remaining: 31 failures** — 25 still in `test_uniform_prompt.py` (same
+AST-extraction drift pattern, each needs individual `git log -S`
+investigation; not yet triaged this round), plus the 6 previously
+confirmed deliberately-left (2 `test_accessory_v2.py` self-documented known
+defect, 3 `test_studio_quality_gates.py` YuNet/InsightFace calibration gap,
+1 `test_pose_analyzer.py` P5-blocked licensing decision) — untouched this
+round, still correctly red on purpose.
+
 ## P4-F — class-F source-text assertions (continued)
 
 After the class-E/vocabulary-drift work above closed, a scoped-correctly
