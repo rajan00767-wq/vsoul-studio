@@ -747,3 +747,49 @@ Deliberately left and already confirmed in earlier rounds: 2
 `test_accessory_v2.py` (self-documented known defect), 3
 `test_studio_quality_gates.py` (YuNet/InsightFace calibration gap), 1
 `test_pose_analyzer.py` (P5-blocked licensing). Work continues per-test.
+
+## Round 5 (4 fixed: 39 → 35, one real production bug, zero regressions)
+
+**Real production bug found and fixed:**
+`test_one_sided_ponytail_is_not_mirrored` asserted wording that never
+existed (`"visible ONLY on {measured_ponytail_side}"` etc.), but
+investigating the real mechanism it was trying to pin found a genuine gap:
+`one_sided_ponytail_instruction` and `ponytail_position_instruction`
+(built at qwen_edit_pipeline.py:11330-11352 from
+`measured_ponytail_side`/`vl_plan.get("ponytail_anchor"/"ponytail_extent")`)
+were assigned but **never referenced again anywhere** - confirmed by
+grepping every occurrence of both names. This is the exact "built and
+never sent" bug class line 11899's own comment already names for hair
+length (the `retained_hair_generation_lock`/`arm_generation_instruction`
+fix from round 3). Without it, a single-sided ponytail had zero guard
+against Qwen mirroring it onto both sides or regenerating it at the wrong
+anchor (crown/top instead of the measured low/nape position). Fixed by
+folding both into `tied_geometry_lock` (qwen_edit_pipeline.py:14672-14698),
+which does reach the live prompt via `compact_hair_generation_lock`/
+`retained_hair_generation_lock`. Rewrote the test to pin the actual
+mechanism and the new fold-in lines.
+
+**Drift fixes (3):**
+- `test_uniform_prompt_rejects_uncertain_ponytail_geometry` - 5 of its 9
+  assertions (`"Keep exactly one low tied hairstyle at the nape"` and 4
+  others) never existed in this file at any point in its history. The
+  `git log -S` match that originally flagged them was a pickaxe false
+  positive (matches diff-context changes, not file content - confirmed by
+  extracting the flagged commit's full file content directly and finding
+  no occurrence). Re-derived against the real uncertain-geometry rejection
+  mechanism: `hair_geometry_trusted` gates whether any tied-section
+  count/sides are read from VL at all (qwen_edit_pipeline.py:14617-14635);
+  when untrusted, `trusted_tied_section_count` is forced to 0 so no guessed
+  tied-hair lock is ever emitted, which is the real rejection behaviour.
+- `test_tied_hair_prompt_ignores_inferred_tail_length_and_side`
+  (`gradio_app.py::build_dynamic_identity_prompt`) - `"hair, accessories"`
+  drifted to `"hair and accessories"`, and `"do not recompose it"` was
+  replaced by `"Copy the exact source hairstyle and silhouette; invent no
+  accessories."` Re-pinned to current wording.
+
+Verified: all touched modules pass individually (`test_uniform_prompt.py`
+29 failing / 106 passing, down from 33 failing in this module), full suite
+39 → 35 failures, 1001 → 1005 passing, zero regressions.
+
+**Remaining: 35 failures**, almost entirely `test_uniform_prompt.py` (~29).
+Work continues per-test.

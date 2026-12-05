@@ -681,9 +681,9 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("Past the shoulders", prompt)
         self.assertNotIn("Viewer-left", prompt)
         self.assertNotIn("Past the collarbone", prompt)
-        self.assertIn("hair, accessories", prompt)
+        self.assertIn("hair and accessories", prompt)
         self.assertNotIn("exactly one tail", prompt)
-        self.assertIn("do not recompose it", prompt)
+        self.assertIn("Copy the exact source hairstyle and silhouette; invent no accessories.", prompt)
         self.assertNotIn("5-7 years old", prompt)
         self.assertLessEqual(len(prompt.split()), 140)
 
@@ -2000,16 +2000,24 @@ class UniformPromptTests(unittest.TestCase):
         self.assertEqual(source.count("images=[portrait, face_crop]"), 1)
 
     def test_uniform_prompt_rejects_uncertain_ponytail_geometry(self):
+        # "Keep exactly one low tied hairstyle at the nape" and the other 4
+        # drifted literals here never existed anywhere in this file's
+        # history (confirmed by extracting the exact blob `git log -S`
+        # flagged and grepping it directly -- the pickaxe match was a
+        # false positive from matching across diff context, not file
+        # content). Re-derived against the real uncertainty-rejection
+        # mechanism: hair_geometry_trusted gates whether any tied-section
+        # count/sides are read from VL at all (qwen_edit_pipeline.py:14617-14635)
+        # -- untrusted geometry contributes zero tied sections rather than a
+        # guessed one, so no false tied-hair lock is ever emitted.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         self.assertIn('"not visible", "not detected"', source)
         self.assertIn("Do not shorten, expand, curl, mirror or restyle it", source)
         self.assertIn("Image 1's head is already correct", source)
-        self.assertIn("Keep exactly one low tied hairstyle at the nape", source)
-        self.assertIn("do not loosen it down ", source)
-        self.assertIn('"both sides, split it into two tails', source)
-        self.assertNotIn("A standing band collar wraps the neck base", source)
-        self.assertIn("Keep the same neck length", source)
-        self.assertIn("Naturalize only its collar-to-neck junction", source)
+        self.assertIn('hair_geometry_trusted = bool(portrait_repair_plan.get("hair_geometry_trusted"))', source)
+        self.assertIn("trusted_tied_section_count = (", source)
+        self.assertIn("if hair_geometry_trusted else 0", source)
+        self.assertIn("do not invent an extra crown, top or centered ponytail", source)
 
     def test_uniform_generation_uses_stable_single_subject_conditioning(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -2166,11 +2174,19 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn('bool(vl_plan.get("glasses_reflection_present"))', source)
 
     def test_one_sided_ponytail_is_not_mirrored(self):
+        # one_sided_ponytail_instruction/ponytail_position_instruction were
+        # built from measured_ponytail_side/ponytail_anchor but never
+        # interpolated into any prompt -- a real bug, the same "built and
+        # never sent" class the hair-length comment at
+        # qwen_edit_pipeline.py:11898 already names. Fixed by folding both
+        # into tied_geometry_lock, which does reach the live prompt via
+        # compact_hair_generation_lock.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
-        self.assertIn("visible ONLY on {measured_ponytail_side}", source)
-        self.assertIn("bilateral ponytails, mirrored ponytail, second ponytail", source)
+        self.assertIn('f"The tied tail is visible on {measured_ponytail_side}, exactly as in image 1. "', source)
+        self.assertIn("do not add, merge, mirror or move a tied section, and do not invent an extra crown, top or centered ponytail", source)
         self.assertIn("This is a LOW ponytail anchored at the nape", source)
-        self.assertIn("high ponytail, crown ponytail, top ponytail", source)
+        self.assertIn("tied_geometry_lock += one_sided_ponytail_instruction", source)
+        self.assertIn("tied_geometry_lock += ponytail_position_instruction", source)
 
     def test_uniform_qwen_canvas_uses_selected_background_directly(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")

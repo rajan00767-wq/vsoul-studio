@@ -14683,6 +14683,19 @@ class QwenEditPipeline:
                 )
                 + "; do not untie, shorten, merge or move them. "
             )
+        # one_sided_ponytail_instruction and ponytail_position_instruction
+        # (built earlier from measured_ponytail_side / ponytail_anchor/extent)
+        # were never interpolated into any prompt - the same "built and
+        # never sent" bug line 11899's own comment names for hair length.
+        # Fold them into the geometry lock that does reach the live prompt
+        # (compact_hair_generation_lock below), so a single-sided ponytail
+        # is guarded against being mirrored onto both sides or regenerated
+        # at the wrong anchor (crown/top instead of the measured low/nape
+        # position).
+        if one_sided_ponytail_instruction:
+            tied_geometry_lock += one_sided_ponytail_instruction
+        if ponytail_position_instruction:
+            tied_geometry_lock += ponytail_position_instruction
         # Preserve the semantic facts which reconciled the VL observation with
         # the parser even after the prompt is compacted.  Previously the
         # conflict resolver correctly rejected a jaw-length parser fragment,
