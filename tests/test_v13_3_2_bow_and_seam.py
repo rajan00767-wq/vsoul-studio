@@ -42,7 +42,9 @@ def test_chest_level_braid_bow_extraction():
     schp_labels[300:, 50:450] = 5  # Torso is clothing
 
     ext = IdentityExtractor()
-    acc_mask, acc_objs, badge_mask, badge_objs = ext.extract_semantic_hair_accessories(
+    # extract_semantic_hair_accessories now also returns diag_masks (a 5th
+    # value, already unpacked by its real caller at identity_extractor.py:577).
+    acc_mask, acc_objs, badge_mask, badge_objs, _diag_masks = ext.extract_semantic_hair_accessories(
         rgb=rgb,
         hair_mask=hair_mask,
         face_mask=face_mask,

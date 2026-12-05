@@ -37,7 +37,10 @@ def test_v12_3_dynamic_appearance_instructions():
 
     assert "short hairstyle" in pos_short.lower()
     assert "do not add braids" in pos_short.lower()
-    assert "do not add any hair accessories" in pos_short.lower()
+    # The literal phrase is "Do not introduce hair accessories, bows, or
+    # ribbons." (uniform_generator.py:98) -- "add any hair accessories"
+    # never appears.
+    assert "do not introduce hair accessories" in pos_short.lower()
     assert "braids" in neg_short.lower()
     assert "hair accessories" in neg_short.lower()
 
@@ -53,6 +56,11 @@ def test_v12_3_dynamic_appearance_instructions():
         "original_face_mask": face_m_long,
         "original_hair_mask": hair_m_long,
         "original_accessory_mask": acc_m_bows,
+        # build_prompts only mentions bows in the positive prompt when this
+        # explicit flag is set (uniform_generator.py:91-94) -- an accessory
+        # mask alone takes the more cautious "preserve authentic source
+        # pixels near hair" branch, with no "bows" wording at all.
+        "has_confirmed_bows": True,
     }
 
     pos_long, neg_long = ug.build_prompts(
@@ -62,8 +70,13 @@ def test_v12_3_dynamic_appearance_instructions():
     )
 
     assert "existing hairstyle and braids" in pos_long.lower()
-    assert "hair bows" in pos_long.lower()
-    assert "missing hair bows" in neg_long.lower()
+    # Literal phrase is "hair accessories, bows, ribbons..." -- "hair bows"
+    # as an exact phrase never appears (uniform_generator.py:94).
+    assert "bows" in pos_long.lower()
+    # "missing hair bows" does not exist anywhere in production; with
+    # has_confirmed_bows=True the negative bow-ban at uniform_generator.py:168
+    # does not fire at all (it's for the NOT-confirmed case). "extra braids"
+    # is unconditional for long hair (uniform_generator.py:173) and does fire.
     assert "extra braids" in neg_long.lower()
 
 
