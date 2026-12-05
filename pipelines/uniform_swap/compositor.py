@@ -257,6 +257,34 @@ class UniformCompositor:
                 "actions": ["bypassed_raw_only"],
             }
 
+        # V12.6 Task 2: Incompatible Collar Registration Handling. The
+        # registrar's warp (step 2 below) assumes the candidate's own face
+        # was found and the two faces roughly agree in geometry; forcing a
+        # garment onto a candidate where that failed can paste the garment
+        # at the wrong anatomy. Reject before touching pixels: keep the raw
+        # candidate untouched and flag it for review (the orchestrator's
+        # consumer at incompatible_geometry_rejected forces needs_review).
+        faces_detected = raw_quality.get("faces_detected")
+        geometry_rmse = raw_quality.get("geometry_rmse")
+        if faces_detected is not None and faces_detected != 1 or (
+            geometry_rmse is not None and geometry_rmse > 0.040
+        ):
+            logger.warning(
+                "[COMPOSITOR_V13_3_10] Rejecting incompatible collar registration "
+                "(faces_detected=%s, geometry_rmse=%s): keeping raw candidate for review.",
+                faces_detected, geometry_rmse,
+            )
+            repair_mask = np.zeros((h, w), dtype=np.uint8)
+            return {
+                "composite_img": raw_vae_img,
+                "composite_rgba": raw_vae_img.convert("RGBA"),
+                "assembled_fg_rgb": raw_rgb,
+                "assembled_fg_alpha": np.full((h, w), 255, dtype=np.uint8),
+                "localized_repair_mask": repair_mask,
+                "repair_mask_path": debug_dir / f"{job_id}_17_localized_repair_mask.png",
+                "actions": ["rejected_incompatible_collar_geometry"],
+            }
+
         repair_actions = ["v13_3_10_transformation_robust_compositor"]
 
         # Parse target background color

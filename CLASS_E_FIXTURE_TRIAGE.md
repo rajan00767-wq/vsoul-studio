@@ -175,6 +175,26 @@ when registration is incompatible. That changes delivery behaviour on a path
 with no admitted landmark source, so it needs its own authorisation rather than
 being folded into a fixture triage.
 
+**Update — authorised and fixed.** Chosen behaviour: force review, never
+auto-reject or auto-deliver. `_composite_v13_3_10` (the active compositor
+version) now reads `raw_quality["faces_detected"]` /
+`raw_quality["geometry_rmse"]` — the two fields `validate_candidate` already
+produces — before touching any pixels. When `faces_detected != 1` or
+`geometry_rmse > 0.040`, it returns the raw candidate untouched with
+`"rejected_incompatible_collar_geometry"` in `actions`, which the existing
+orchestrator consumer at line 734 was already wired to turn into
+`needs_review = True` and `pre_crop_quality["passed"] = False`. No new
+delivery path was built — the consumer existed, only the producer was
+missing.
+
+`test_v12_5_protected_source_compositing_rejection_never_delivers_raw`'s
+fixture used a defect string (`"severe_distortion"`) production never emits,
+and carried neither of the two fields the real trigger keys on — the same
+"fixture doesn't match the documented mechanism" pattern as the collar-shape
+fixture above. Corrected to use the real fields. Full suite: 91→88 failures,
+zero regressions (the two tests in this group plus the already-fixed collar
+test).
+
 ### P5-blocked — marked pending, not retuned (3)
 
 These genuinely need semantic segmentation that no admitted model provides.

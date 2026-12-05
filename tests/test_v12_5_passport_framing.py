@@ -364,7 +364,12 @@ def test_v12_5_protected_source_compositing_rejection_never_delivers_raw(tmp_pat
     }
 
     config = UniformSwapConfig(rgb_identity_restoration="protected_source")
-    raw_quality = {"checks": {}, "defects": ["severe_distortion"], "passed": False}
+    # "severe_distortion" is not a defect production ever emits, and the
+    # fixture carried neither of the two fields the documented rejection
+    # trigger actually keys on (faces_detected != 1 or geometry_rmse > 0.040,
+    # orchestrator.py:628). Use a real incompatible-geometry reading instead.
+    raw_quality = {"checks": {}, "defects": ["facial_geometry_distortion"],
+                    "passed": False, "faces_detected": 1, "geometry_rmse": 0.085}
 
     result = comp.composite(
         raw_vae_img=raw_vae,
