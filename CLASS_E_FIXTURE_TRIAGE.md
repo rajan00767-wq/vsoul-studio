@@ -240,7 +240,22 @@ ordinary drift, not segmentation:
   That contradicts the project's documented rule that collar type comes from
   edges, not pattern — worth its own look, but it is a production design
   question, not a fixture to retune.
-- The remaining 5 are vocabulary and threshold drift of the same kind.
+- The remaining 4 are vocabulary and threshold drift of the same kind.
+
+**`test_v12_5_passport_framing::test_v12_5_student2_crop_preserves_chin_and_collar`
+— fixture bug, not a production defect.** The three checks the test names
+(`complete_chin_visibility`, `visible_neck_and_chest`,
+`visible_collar_and_placket`) all correctly PASS; the overall `passed` was
+`False` from a fourth, unnamed gate: `floating_torso`
+([quality_validator.py:1816](pipelines/uniform_swap/quality_validator.py#L1816)),
+which FAILs when the bottom canvas row is mostly background colour instead of
+garment. `_create_synthetic_portrait`'s fixture painted face, hair, collar and
+placket buttons but never painted any torso fabric below the buttons down to
+the canvas bottom — the crop's lower frame was genuinely bare background, so
+production correctly flagged a floating torso.
+
+Fixed by extending the fixture's painted garment down to the full image
+height. Full suite: 91→84 failures, zero regressions.
 
 **`test_v13_3_4_skin_integration::test_integrate_continuous_skin_basic` —
 fixture bug, not a production defect.** `integrate_continuous_skin` only
