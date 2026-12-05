@@ -343,8 +343,15 @@ class UniformPromptTests(unittest.TestCase):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         route_source = ast.get_source_segment(source, self.route)
         self.assertIn("generation_steps = 4", route_source)
+        # v13.2 (commit 0d2336c) dropped the neutral-light conditioning guide
+        # (_prepare_extreme_sunlight_uniform_guide is defined but now
+        # unreachable leftover scaffolding) in favour of one coherent
+        # four-step Qwen pass on the untouched person tensor, repaired
+        # entirely through the prompt. "one neutralized first generation"
+        # is that single pass, not a pre-generation pixel guide.
+        self.assertIn("extreme_source_sunlight", route_source)
         self.assertIn(
-            "_prepare_extreme_sunlight_uniform_guide",
+            "Using the untouched person tensor and one %d-step Qwen relighting/garment edit",
             route_source,
         )
         self.assertNotIn("lighting-only Qwen correction pass", route_source)
@@ -635,12 +642,18 @@ class UniformPromptTests(unittest.TestCase):
     def test_enhancement_seed_is_stable_across_prompt_wording_changes(self):
         source = (ROOT / "gradio_app.py").read_text(encoding="utf-8")
         seed_section = source[
-            source.index("enhancement_seed = zlib.crc32(qwen_source.tobytes())"):
-            source.index("res_path = gusuq_pipeline.edit_image", source.index("enhancement_seed = zlib.crc32(qwen_source.tobytes())"))
+            source.index("enhancement_seed = zlib.crc32(image.convert(\"RGB\").tobytes())"):
+            source.index("res_path = gusuq_pipeline.edit_image", source.index("enhancement_seed = zlib.crc32(image.convert(\"RGB\").tobytes())"))
         ]
-        self.assertIn("selected_hex.encode", seed_section)
-        self.assertIn("enhancement_seed ^ 483368614", seed_section)
-        self.assertIn("Stable source/background seed", seed_section)
+        # The seed is now deliberately independent of the SELECTED backdrop
+        # colour too (gradio_app.py:1863-1868: a canonical "#FFFFFF" salt is
+        # used for every portrait, not the chosen qwen_bg_desc) -- letting
+        # blue/white backdrop choice select different seeds changed facial
+        # lighting and reintroduced sun. "selected_hex.encode" never appears;
+        # the salt is the literal b"#FFFFFF".
+        self.assertIn('b"#FFFFFF"', seed_section)
+        self.assertIn("enhancement_seed ^ 3201858918", seed_section)
+        self.assertIn("Stable source/canonical seed", seed_section)
         self.assertNotIn("prompt.encode", seed_section)
         self.assertIn("max_sequence_length=256", source)
 
@@ -1356,9 +1369,16 @@ class UniformPromptTests(unittest.TestCase):
             source.index("generation_source.save(person_matted_path")
         ]
         self.assertNotIn("normalize_uniform_conditioning_light(", preparation)
-        self.assertIn("Preserved original subject pixels", preparation)
-        self.assertIn("Remove harsh directional sunlight", source)
-        self.assertIn("maximum_geometry_rmse=0.030", source)
+        # v13.2 (commit 0d2336c) dropped the neutral-light conditioning guide
+        # that used to replace generation_source for extreme sunlight
+        # (_prepare_extreme_sunlight_uniform_guide is now unreachable
+        # leftover scaffolding, like _build_universal_static_uniform_prompt).
+        # The untouched person tensor is kept and the repair moved entirely
+        # into the Qwen prompt instead.
+        self.assertIn("Using the untouched person tensor and one %d-step Qwen relighting/garment edit", preparation)
+        self.assertIn("remove sunlight glare", source)
+        self.assertIn("Use soft neutral frontal light and remove confirmed harsh light", source)
+        self.assertIn("maximum_geometry_rmse=0.045", source)
 
     def test_uniform_prompt_preserves_prepared_flat_backdrop(self):
         source = ast.get_source_segment(
@@ -1551,8 +1571,14 @@ class UniformPromptTests(unittest.TestCase):
     def test_repeated_inputs_use_a_content_stable_seed(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         self.assertNotIn('zlib.crc32(job_id.encode("utf-8"), uniform_seed)', source)
-        self.assertIn('"seed_policy": "content_and_generation_contract_stable_v22_compact_uniform_refine"', source)
-        self.assertIn("uniform-local-uniform-refine-v22", source)
+        # The live seed (qwen_edit_pipeline.py:13599-13601, the one that
+        # actually reaches the audit record at line 15107) now reuses
+        # Enhancement's validated policy exactly: content-derived from the
+        # untouched person portrait plus one canonical neutral marker, with
+        # no job_id, template or background-colour salt and no "v22" tag.
+        self.assertIn('"seed_policy": "enhancement_source_pixels_plus_canonical_neutral_marker"', source)
+        self.assertIn('uniform_seed = zlib.crc32(person_pil.convert("RGB").tobytes())', source)
+        self.assertIn('uniform_seed = zlib.crc32(b"#FFFFFF", uniform_seed)', source)
 
     def test_uniform_steps_are_not_forced_back_to_twenty(self):
         source = ast.get_source_segment(
