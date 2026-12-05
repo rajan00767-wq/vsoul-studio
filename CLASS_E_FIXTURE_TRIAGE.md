@@ -1125,6 +1125,52 @@ guard, and the pattern-repeat fact — all now wired into the live prompt).
 No test was deleted, skipped, or relaxed anywhere in this entire pass. No
 threshold was invented. This closes the complete P4-E/P4-F brief.
 
+## Round N+2 — production-acceptance run surfaced a systemic post-SCHP-removal
+## regression in `jaw_to_neck_continuity` (not a test, a real PA defect)
+
+Ran the remaining 10/17 pending production-acceptance cases (PA_06-10,
+PA_13-17; see `outputs/production_acceptance/`). 9 of the 10 flagged
+`jaw_to_neck_continuity` FAIL, min_alpha clustering at exactly 194 or 162
+across unrelated photo categories -- not content noise. All 7 cases run
+*before* this session's SCHP removal (`a3f1427`, Nov 27 batch) pass; all 10
+run *after* it (Dec 5 batch) that hit this gate fail. Confirmed by diff:
+`fuse_with_birefnet` (removed with `a3f1427`, correctly, for licensing) used
+to force `alpha = max(alpha, 0.985)` wherever SCHP confidently labelled the
+subject's solid interior -- exactly the throat corridor this gate measures.
+Its removal is an accepted, authorized tradeoff (not a mistake), but it
+silently loosened this gate's effective pass rate.
+
+**Attempted fix, reverted, no working fix landed:** added a BiSeNet-derived
+(commercially clean, zero new license) neck-alpha boost in
+`identity_extractor.py` right after `orig_neck_mask` is computed, scoped
+narrowly to avoid `birefnet_service.py`'s documented "no erosion on the
+production alpha" rule (that rule exists to protect hair/accessory edges
+elsewhere in the frame and applies to every job, not just uniform swap).
+Re-ran PA_06 after the change: **zero effect, identical min_alpha=194.**
+Traced why: `identity_extractor.py`'s `full_person_alpha` is NOT what
+reaches the gate. `compositor.py:636` overwrites
+`identity_layer["full_person_alpha"]` with `subject_alpha`, assembled later
+from `visible_skin_alpha` (itself a binary 0/255 mask gated on
+`authentic_head_neck_mask`, already fully opaque where that mask is true)
+combined with `warped_garment_alpha` and `joint_alpha` via a transmittance
+formula (`compositor.py` ~540-559). The softening happens somewhere in that
+combine step or in `authentic_head_neck_mask` itself not fully covering the
+corridor -- not in BiRefNet's raw matte as first suspected. Reverted the
+ineffective edit (net zero diff on `identity_extractor.py`).
+
+**Not re-attempted this round**: tracing the actual combine formula needs
+more care than remaining session budget allows, given the risk of silently
+changing compositing behaviour for every job. Scoped as a follow-up:
+"trace `compositor.py`'s subject_alpha assembly (visible_skin_alpha /
+warped_garment_alpha / joint_alpha / transmittance combine, lines ~540-560)
+against a real PA_06-style photo to find where throat alpha actually drops
+below 220, then fix at that exact stage."
+
+Evidence generated this round: 17/17 PA cases now have run data (was 7/17).
+7 completed clean (PA_01-05, 11, 12); 10 flagged `needs_review` with real,
+specific defects for human visual sign-off -- this is the acceptance
+process working as intended, not a regression in the harness itself.
+
 ## Round N+1 — 2 of 5 fixed, 3 re-diagnosed more precisely
 
 **Fixed** (commit `285a931`, full suite 1012/5/12 -> 1014/3/12, zero
