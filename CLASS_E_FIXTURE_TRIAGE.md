@@ -240,7 +240,26 @@ ordinary drift, not segmentation:
   That contradicts the project's documented rule that collar type comes from
   edges, not pattern — worth its own look, but it is a production design
   question, not a fixture to retune.
-- The remaining 6 are vocabulary and threshold drift of the same kind.
+- The remaining 5 are vocabulary and threshold drift of the same kind.
+
+**`test_v13_3_4_skin_integration::test_integrate_continuous_skin_basic` —
+fixture bug, not a production defect.** `integrate_continuous_skin` only
+ever looks for missing skin inside
+`registered_garment.collar_opening_mask`
+([garment_registrar.py:373-374](pipelines/uniform_swap/garment_registrar.py#L373)):
+`missing_skin_mask = collar_opening_intended & ~all_authentic_skin & ...`,
+where `collar_opening_intended` is built from that mask. The fixture built a
+`RegisteredGarment` with `collar_opening_mask=np.zeros(...)` and never set it
+to anything afterward — only `collar_lapels_mask` and `body_mask` were
+painted. An all-`False` opening mask can never intersect anything, so
+`missing_m` was mathematically guaranteed to be all-`False` regardless of
+what the neck mask or original garment mask contained. The test was asserting
+a condition its own fixture made unreachable.
+
+Fixed by painting the actual gap between the lapels and above the body
+(`collar_opening_mask[220:280, 110:190] = True`) — the region the garment
+intends to show skin through where the fixture's neck mask already stops
+short. Full suite: 91→85 failures, zero regressions.
 
 **`test_v12_4_quality_validation::test_v12_4_white_buttons_fails_validation`
 — fixture bug, not a production defect.** The test calls

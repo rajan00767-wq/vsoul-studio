@@ -58,6 +58,14 @@ def test_integrate_continuous_skin_basic():
     reg_garment.collar_lapels_mask[220:300, :110] = True
     reg_garment.collar_lapels_mask[220:300, 190:] = True
     reg_garment.body_mask[280:400, :] = True
+    # The collar's own opening (integrate_continuous_skin only ever looks for
+    # missing skin inside registered_garment.collar_opening_mask -- left at
+    # all-False this mask can never produce a missing-skin void, no matter
+    # what orig_garment_mask or neck_mask say). Between the lapels (cols
+    # <110/>190) and above the body (row 280), where neck_mask stops at row
+    # 240 and the throat below it has no authentic skin mask at all: a real
+    # anatomical void the garment intends to show skin through.
+    reg_garment.collar_opening_mask[220:280, 110:190] = True
 
     skin_rgb, skin_alpha, opening_m, missing_m, recon_skin = garment_registrar.integrate_continuous_skin(
         src_rgb=src_rgb,
