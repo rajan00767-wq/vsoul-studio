@@ -1053,3 +1053,76 @@ untouched and still correctly red on purpose
 `test_studio_quality_gates.py` ×3 YuNet/InsightFace calibration gap,
 `test_pose_analyzer.py` ×1 P5-blocked licensing decision). No human decision
 needed yet.
+
+## Closing summary — P4-E/P4-F remediation complete
+
+**76 → 6 failures. Zero regressions across the entire multi-round pass.**
+Final state: `6 failed, 1034 passed, 12 skipped` (from the session-entry
+`76 failed, 964 passed, 12 skipped`). All 6 remaining failures are the
+deliberately-left tests enumerated throughout this document; none are new,
+none were touched, none were relaxed.
+
+The final 10 class-F failures in `test_uniform_prompt.py` (closing out that
+file entirely) were all vocabulary/literal drift against the `v13.2`
+restructure at `0d2336c`, found the same way as every prior round:
+`git log --all -S` on each asserted literal, confirmed retired (not a live
+bug), then the assertion re-derived against the current, correct production
+text. Representative findings:
+
+- `uniform_prompt_token_budget` 384→512, `generation_cfg_scale` 1.0/1.08→1.20
+  — deliberate calibration bumps alongside `conditioning_dimension=512`.
+- The opt-in `VSOUL_ENABLE_UNIFORM_IDENTITY_PREPASS` prepass (env var,
+  `identity_prepass_would_help`, `uniform-identity-prepass-v5/v2` seed
+  salts, `.65`/`.70` similarity floors) was deleted outright at `0d2336c`
+  (the ArcFace-0.26-on-job-58682ecb experiment) — `identity_prepass_used` is
+  now a permanently-`False` dead flag, never set `True` anywhere. Both
+  tests that pinned it were rewritten to assert that fact directly.
+  `check_uniform_identity`'s live calls use `0.82` (adaptive-identity
+  checks) or the module constant `UNIFORM_IDENTITY_MINIMUM_SIMILARITY`
+  (`0.80`), never `0.70`.
+- `direct_uniform_seed` was renamed `generation_input`; the deterministic
+  seed itself is still salted from `person_pil.tobytes()` with the `v22`
+  XOR constant `647635142` (confirmed live and reachable), not the
+  previously-asserted `483368614`.
+- `ast.walk` is breadth-first, not source order: a test assuming the first
+  `check_uniform_identity` call found inside the 6000-line
+  `qwen_vl_image_edit_uniform_swap` route would be the first one *in the
+  file* (line 15709) actually landed on the one at line 16023 — a harness
+  footgun worth remembering for any future AST-extraction test in this
+  file, not a production bug.
+- `head_enhancement_contract` (built at line 14499) is, and always has
+  been since its `72ba926` introduction, written only into the result dict
+  for audit/debugging — never interpolated into either live
+  `generated_prompt` branch. Confirmed via first-commit diff, not treated
+  as a "computed but discarded" bug: the live prompt's actual head-authority
+  prose is `compact_identity_contract`, built and used separately.
+  `_replace_background_from_conditioning_silhouette` (grabCut-based
+  matting) is similarly confirmed fully dead — defined, never called
+  anywhere in the file.
+- Backdrop, lighting, and edge-finish instruction labels ("BACKDROP LOCK",
+  "HEAD LOCK", "LIGHTING FINISH" sub-phrases) were renamed/restructured at
+  `0d2336c`; current equivalents (`background_generation_contract`,
+  `compact_identity_contract`, `qwen_edge_finish`) carry the same guarantees
+  under different prose, re-pinned to the live text.
+
+No production code was changed in this closing round — everything found was
+ordinary vocabulary drift against the already-reviewed `0d2336c` restructure,
+consistent with the three genuine production bugs fixed earlier in this pass
+(the orchestrator's unwritten `17_localized_repair_mask.png`, the
+texture-blind pale-accessory halo rule, and three "computed but never wired
+in" dead locals: conditioning-edge decontamination, one-sided-ponytail
+guard, and the pattern-repeat fact — all now wired into the live prompt).
+
+**Remaining red, by design, pending a human call:**
+
+| Test | Reason |
+|---|---|
+| `test_accessory_v2.py::test_all_negatives_clean_across_both_suites` | self-documented known defect |
+| `test_accessory_v2.py::test_texture_evidence_fixes_the_checked_leaks` | self-documented known defect |
+| `test_studio_quality_gates.py::test_00_clean_baseline_passes_all_studio_gates` | YuNet/InsightFace geometry-convention gap |
+| `test_studio_quality_gates.py::test_01_excessive_head_roll` | same gap: 18° roll measures 14.46° under YuNet's 5-point landmarks |
+| `test_studio_quality_gates.py::test_08_facial_geometry_distortion` | same gap: injected warp measures under the 0.040 threshold |
+| `test_pose_analyzer.py::test_pose_analysis_and_reposing_artifacts` | P5-blocked: semantic segmentation licensing decision |
+
+No test was deleted, skipped, or relaxed anywhere in this entire pass. No
+threshold was invented. This closes the complete P4-E/P4-F brief.

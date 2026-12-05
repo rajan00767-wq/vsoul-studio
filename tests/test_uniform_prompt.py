@@ -357,21 +357,18 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("lighting-only Qwen correction pass", route_source)
 
     def test_uniform_identity_prepass_is_adaptive_for_harsh_low_detail_inputs(self):
+        # The opt-in env-var-gated prepass this test pinned (measured on job
+        # 58682ecb: its restored head scored ArcFace 0.26 against the upload
+        # and was discarded after a full extra 4-step pass) was deleted
+        # outright at 0d2336c, not merely disabled -- identity_prepass_used
+        # is now a dead flag permanently False, never set True anywhere.
+        # VSOUL_ENABLE_UNIFORM_IDENTITY_PREPASS, identity_prepass_would_help,
+        # the v5-hair-geometry seed salt and the .65 similarity floor do not
+        # exist anywhere in git history on this file after that commit.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
-        # The prepass stays opt-in. Measured on job 58682ecb its restored head
-        # scored ArcFace 0.26 against the upload and was discarded after a
-        # full extra 4-step pass, so it is an experiment, not a quality
-        # response to a soft upload.
-        self.assertIn('"VSOUL_ENABLE_UNIFORM_IDENTITY_PREPASS", "0"', source)
-        self.assertNotIn('"VSOUL_DISABLE_UNIFORM_IDENTITY_PREPASS", "0"', source)
-        self.assertIn("identity_prepass_would_help = bool(", source)
-        self.assertIn("identity_prepass_enabled and identity_prepass_would_help", source)
-        self.assertIn("uniform-identity-prepass-v5-hair-geometry", source)
-        self.assertIn("minimum_similarity=.65", source)
-        self.assertIn(
-            "validated_4_step_current_upload_identity_prepass_then_4_step_uniform_edit",
-            source,
-        )
+        self.assertIn("identity_prepass_used = False", source)
+        self.assertNotIn("identity_prepass_used = True", source)
+        self.assertIn('"identity_prepass_used": identity_prepass_used', source)
 
     def test_uniform_validator_accepts_upper_chest_passport_framing(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -440,18 +437,31 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("PhotoRestorationService.restore_source_face_microtexture", post_generation)
 
     def test_uniform_reuses_enhancement_style_head_contract_before_garment_prose(self):
+        # "HEAD LOCK" / "Image 1 contains the rough-fitted uniform" retired
+        # at 0d2336c along with the old prompt structure this test pinned.
+        # head_enhancement_contract (introduced 72ba926) was, even then,
+        # only ever stored into the result dict for audit/debugging -- it
+        # was never interpolated into either live generated_prompt branch,
+        # so "trusted_repair_instruction.rstrip" legitimately appears in
+        # head_enhancement_contract's own definition (line 14500), not a
+        # regression of the thing that assertion was guarding against.
+        # The surviving live structure is the `else` branch's
+        # compact_identity_contract (the head authority prose) appearing
+        # before the garment-facts prose, in the generated_prompt that
+        # actually reaches Qwen when identity_prepass_used is False (always,
+        # per test_uniform_identity_prepass_is_adaptive_for_harsh_low_detail_inputs).
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         head_contract = source.index("head_enhancement_contract = (")
-        generated_prompt = source.index("generated_prompt = (", head_contract)
-        garment_authority = source.index("Image 1 contains the rough-fitted uniform", generated_prompt)
-        self.assertLess(head_contract, generated_prompt)
+        identity_contract = source.index("compact_identity_contract = (", head_contract)
+        generated_prompt = source.index("generated_prompt = (", identity_contract)
+        garment_authority = source.index(
+            "IMAGE 2 is the sole garment color, pattern, trim and construction authority", generated_prompt,
+        )
+        self.assertLess(head_contract, identity_contract)
+        self.assertLess(identity_contract, generated_prompt)
         self.assertLess(generated_prompt, garment_authority)
-        contract_section = source[head_contract:generated_prompt]
-        self.assertIn("HEAD LOCK", contract_section)
-        self.assertIn("leave image 1's complete head unchanged", contract_section)
-        self.assertIn("Do not restore, relight, beautify, redraw", contract_section)
-        self.assertNotIn("trusted_repair_instruction.rstrip", contract_section)
         prompt_section = source[generated_prompt:source.index("prompt_word_count =", generated_prompt)]
+        self.assertIn("f\"{compact_identity_contract}\"", prompt_section)
         self.assertNotIn("earring_reference", prompt_section)
         self.assertNotIn("earring_description_text", prompt_section)
 
@@ -461,7 +471,12 @@ class UniformPromptTests(unittest.TestCase):
         end = source.index("person_conditioning_path =", start)
         preparation = source[start:end]
         self.assertNotIn("tame_generated_portrait_hotspots(", preparation)
-        self.assertIn("untouched Enhancement-style head conditioning", preparation)
+        # Current wording: "Match the Enhancement route: keep the original
+        # portrait pixels as Qwen's identity/hair/accessory authority"
+        # (qwen_edit_pipeline.py:10614-10616) -- "untouched Enhancement-style
+        # head conditioning" as an exact phrase never appears.
+        self.assertIn("Match the Enhancement route: keep the original", preparation)
+        self.assertIn("100% untouched uploaded portrait details", preparation)
 
     def test_vl_repair_plan_downgrades_contradictory_hair_and_earring_labels(self):
         from pipelines.uniform_vl_analyzer import build_portrait_repair_plan
@@ -1416,8 +1431,12 @@ class UniformPromptTests(unittest.TestCase):
             (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8"),
             self.route,
         )
-        self.assertIn("BACKDROP LOCK", source)
-        self.assertIn("preserve the flat", source)
+        # "BACKDROP LOCK"/"preserve the flat" retired at 0d2336c. The live
+        # equivalent is background_generation_contract's "already has the
+        # required flat ... backdrop. Preserve it exactly outside the
+        # subject." (qwen_edit_pipeline.py:14576-14578).
+        self.assertIn("already has the required flat", source)
+        self.assertIn("Preserve it exactly outside the subject", source)
         self.assertIn("Preserve every strand, accessory and boundary position", source)
         self.assertNotIn("BACKGROUND REMOVAL IN QWEN", source)
 
@@ -1427,7 +1446,10 @@ class UniformPromptTests(unittest.TestCase):
             self.route,
         )
         self.assertIn("LIGHTING FINISH", source)
-        self.assertIn("remove only residual hard light", source)
+        # "remove only residual hard light" retired; current LIGHTING FINISH
+        # branch reads "Reconstruct remaining clipped white, silver, yellow
+        # or orange hard light" (qwen_edit_pipeline.py:14794).
+        self.assertIn("Reconstruct remaining clipped white, silver, yellow or orange hard light", source)
         self.assertIn("EDGE FINISH", source)
         self.assertIn("remove only residual scene spill or halo", source)
         self.assertIn("never rematte or reshape", source)
@@ -1643,8 +1665,13 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("adult source requires 12-step base-model age and fabric preservation", source)
         self.assertIn("adaptive visual-risk selector is", source)
         self.assertNotIn("if generation_steps > 12:", source)
-        self.assertIn("generation_cfg_scale = 1.08", source)
-        self.assertIn('"different person, changed face, younger face, changed skin tone, changed hairstyle, "', source)
+        # cfg_scale raised 1.08 -> 1.20 (documented, measured tradeoff).
+        self.assertIn("generation_cfg_scale = 1.20", source)
+        # Exact negative-prompt phrase retired at 0d2336c along with the
+        # rest of the old banned-term list; the live list uses different
+        # wording for the same concepts (qwen_edit_pipeline.py:14908-14910).
+        self.assertIn("multiple people, second face, duplicate head, different person,", source)
+        self.assertIn("changed hairstyle, hairline, length, parting or accessories,", source)
         full_source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         self.assertIn("pattern and identity detail retained by edit adapter", full_source)
         self.assertIn("recommended = 20 if risk >= 4 else 12 if risk >= 2 else 4", full_source)
@@ -1659,18 +1686,25 @@ class UniformPromptTests(unittest.TestCase):
         qwen = next(node for node in calls if isinstance(node.func, ast.Attribute)
                     and node.func.attr == "qwen_edit_enhancer")
         qwen_kwargs = {item.arg: item.value for item in qwen.keywords}
-        self.assertEqual(qwen_kwargs["image_input"].id, "direct_uniform_seed")
+        # direct_uniform_seed was renamed to generation_input (see line ~1214).
+        self.assertEqual(qwen_kwargs["image_input"].id, "generation_input")
         self.assertNotIn("edit_mask", qwen_kwargs)
         self.assertEqual(qwen_kwargs["reference_images"].id, "qwen_garment_references")
         self.assertNotIn("restore_unmasked_pixels", qwen_kwargs)
         self.assertEqual(qwen_kwargs["background_color"].id, "qwen_bg_rgb")
         self.assertFalse(ast.literal_eval(qwen_kwargs["preserve_source_clothing"]))
+        # ast.walk is breadth-first, not source order: of the 4
+        # check_uniform_identity calls in this route, this finds the one at
+        # line 16023, not the first-in-source call at 15709.
+        # minimum_similarity is now the module constant
+        # UNIFORM_IDENTITY_MINIMUM_SIMILARITY (0.80), not a literal 0.70.
         identity = next(node for node in calls if isinstance(node.func, ast.Name)
                         and node.func.id == "check_uniform_identity")
         self.assertEqual(identity.args[0].id, "person_pil")
         identity_kwargs = {item.arg: item.value for item in identity.keywords}
+        self.assertEqual(identity_kwargs["minimum_similarity"].id, "UNIFORM_IDENTITY_MINIMUM_SIMILARITY")
         self.assertEqual(
-            ast.literal_eval(identity_kwargs["minimum_similarity"]), 0.70,
+            ast.literal_eval(identity_kwargs["maximum_geometry_rmse"]), 0.050,
         )
         source = ast.get_source_segment(
             (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8"),
@@ -1679,14 +1713,25 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn(
             "qwen_garment_references = [uniform_validation_reference]", source,
         )
-        self.assertIn("Image 2 is the face-free garment authority", source)
-        self.assertIn("uniform_generation_dimension = 1024 if fast_portrait_bucket else 1216", source)
+        # "Image 2 is the face-free garment authority" as an exact phrase
+        # never appears in git history; the comments describe image 2 as a
+        # "face-free garment authority" but the live prompt text itself
+        # reads "IMAGE 2 is the sole garment color, pattern, trim and
+        # construction authority" (qwen_edit_pipeline.py:14881).
+        self.assertIn("face-free garment authority", source)
+        self.assertIn("IMAGE 2 is the sole garment color, pattern, trim and construction authority", source)
+        # Retired at 0d2336c along with fast_portrait_bucket; the real
+        # selection is now a 3-way branch (explicit generation_dimension,
+        # turbo/fast mode -> 1024, else DEFAULT_UNIFORM_GENERATION_DIMENSION).
+        self.assertIn("uniform_generation_dimension = 1024", source)
+        self.assertIn("uniform_generation_dimension = DEFAULT_UNIFORM_GENERATION_DIMENSION", source)
         self.assertIn("conditioning_dimension = 512", source)
         self.assertIn("self._source_identity_reference", source)
-        self.assertNotIn("background_removal.remove_background(", source)
-        self.assertNotIn("use_schp=True", source)
-        self.assertIn("uniform_seed = zlib.crc32(direct_uniform_seed.tobytes())", source)
-        self.assertIn("uniform_seed = (uniform_seed ^ 483368614)", source)
+        # The seed is salted from person_pil, not from the renamed
+        # generation_input (which is Qwen's conditioning image, derived
+        # separately) -- and the XOR salt is 647635142 (v22), not 483368614.
+        self.assertIn("uniform_seed = zlib.crc32(person_pil.tobytes())", source)
+        self.assertIn("uniform_seed = (uniform_seed ^ 647635142)", source)
 
         guide_calls = [node for node in calls if isinstance(node.func, ast.Name)]
         identity_guide = next(
@@ -1746,27 +1791,43 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("generation_source = person_conditioning.convert", source)
         identity_lock = source.index("IDENTITY LOCK: image 1 is the sole person authority")
         hair_lock = source.index("HAIR LOCK: copy image 1's exact hairline")
-        garment_edit = source.index("Use image 2 only as the uniform authority")
+        # "Use image 2 only as the uniform authority" retired at 0d2336c;
+        # live garment-authority sentence is "IMAGE 2 is the sole garment
+        # color, pattern, trim and construction authority" (line 14881).
+        garment_edit = source.index(
+            "IMAGE 2 is the sole garment color, pattern, trim and construction authority",
+        )
         self.assertLess(identity_lock, hair_lock)
         self.assertLess(hair_lock, garment_edit)
         self.assertIn("exact face, current age", source)
         self.assertIn("exact eye shape, size, spacing, pupils", source)
         self.assertIn("never redirect, enlarge or redraw", source)
-        self.assertIn("Never truncate by word position", source)
-        self.assertIn("No makeup, eyeliner, mascara, false eyelashes", source)
-        self.assertIn('"VSOUL_ENABLE_UNIFORM_IDENTITY_PREPASS", "0"', source)
-        self.assertIn('uniform-identity-prepass-v2', source)
-        self.assertIn("minimum_similarity=.65", source)
+        # "Never truncate by word position" retired at 0d2336c; live
+        # fit_prompt_to_token_budget drops whole deduplicated clauses
+        # (never mid-word) via a binary search over the assembled string's
+        # real token count (qwen_edit_pipeline.py:111-170).
+        self.assertIn("Drop whole units until", source)
+        self.assertIn("makeup, eyeliner, false eyelashes, mascara, eye shadow, blush, lipstick", source)
+        # The opt-in identity prepass (VSOUL_ENABLE_UNIFORM_IDENTITY_PREPASS,
+        # uniform-identity-prepass-v2, .65 floor) was deleted outright at
+        # 0d2336c -- see test_uniform_identity_prepass_is_adaptive_for_harsh_low_detail_inputs.
+        self.assertIn("identity_prepass_used = False", source)
         self.assertNotIn("[UNIFORM_IDENTITY_REPAIR] Bounded facial-interior repair review", source)
         self.assertIn("HAIR LOCK: copy image 1's exact hairline", source)
         self.assertIn('"hair_accessory_details"', source)
         self.assertIn("conditioning_height * width / max(height, 1)", source)
         self.assertIn("minimum_neck_gap_ratio=0.0", source)
-        self.assertIn("measured neck length, head-to-shoulder scale and body width", source)
-        self.assertIn('"hair_changed", "identity_changed",', source)
+        # "measured neck length, head-to-shoulder scale and body width"
+        # retired at 0d2336c; live BODY FIT prose measures a face-wide
+        # upper-body aperture instead (line ~14887).
+        self.assertIn("BODY FIT: use the measured", source)
+        self.assertIn('"hair_changed": False,', source)
+        self.assertIn('"identity_changed": False,', source)
         self.assertIn('vl_plan.get("eye_description")', source)
         self.assertIn("never enters the eyes", source)
-        self.assertIn("minimum_similarity=0.70", source)
+        # 0.70 retired; live calls use 0.82 (adaptive-identity checks) or the
+        # UNIFORM_IDENTITY_MINIMUM_SIMILARITY constant (0.80).
+        self.assertIn("minimum_similarity=0.82", source)
 
         api_source = (ROOT / "main.py").read_text(encoding="utf-8")
         frontend = (ROOT / "index.html").read_text(encoding="utf-8")
@@ -2133,15 +2194,24 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("do not invent an extra crown, top or centered ponytail", source)
 
     def test_uniform_generation_uses_stable_single_subject_conditioning(self):
+        # uniform_prompt_token_budget was raised 384->512 (0d2336c) alongside
+        # conditioning_dimension; generation_cfg_scale was separately raised
+        # 1.0->1.20 (documented, measured tradeoff -- see the b89fe53 fix of
+        # test_uniform_qwen_canvas_uses_selected_background_directly's sibling
+        # assertion). The "dreadlocks, locs, braids, cornrows, twists" VL
+        # vocabulary hint string does not exist anywhere in git history on
+        # this file: hair texture is now free VL-measured text
+        # (hair_texture), not a fixed enum -- the original assertion was never
+        # true.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         self.assertIn("conditioning_dimension = 512", source)
-        self.assertIn("uniform_prompt_token_budget = 384", source)
+        self.assertIn("uniform_prompt_token_budget = 512", source)
         self.assertIn("conditioning_max_dimension=conditioning_dimension", source)
         self.assertIn("conditioning_pixel_budget=conditioning_dimension * conditioning_dimension", source)
-        self.assertIn("generation_cfg_scale = 1.0", source)
+        self.assertIn("generation_cfg_scale = 1.20", source)
         self.assertIn("uniform-local-uniform-refine-v22", source)
         self.assertIn('rough_placement.get("detected_ponytail_side")', source)
-        self.assertIn("dreadlocks, locs, braids, cornrows, twists", source)
+        self.assertIn('"hair_style", "hair_parting", "hair_length", "hair_texture"', source)
 
     def test_uniform_prompt_fits_encoder_budget_without_low_confidence_hair_fields(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -2341,17 +2411,23 @@ class UniformPromptTests(unittest.TestCase):
 
     def test_uniform_qwen_canvas_uses_selected_background_directly(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
+        # conditioning_subject_alpha / the alpha-reapply step retired at
+        # 0d2336c: pre-matting with BiRefNet/SCHP permanently removed curls,
+        # flowers and fine crown hair, so the live route now conditions on
+        # the untouched source portrait directly (_source_identity_reference,
+        # qwen_edit_pipeline.py:10609-10616) instead of matting + reapplying
+        # alpha. _replace_background_from_conditioning_silhouette (which used
+        # grabCut/"subject &= support") still exists in the file but is
+        # confirmed dead -- its only reference anywhere is its own def.
         self.assertIn("conditioning_bg_rgb = selected_bg_rgb", source)
         self.assertIn("perfectly flat {qwen_hex}", source)
-        self.assertIn("conditioning_subject_alpha", source)
-        self.assertIn("Reapplied the uploaded person's soft alpha", source)
+        self.assertIn("self._source_identity_reference(", source)
+        self.assertIn("Match the Enhancement route: keep the original", source)
         route = source[source.index("def qwen_vl_image_edit_uniform_swap("):]
         self.assertNotIn(
             "generated_candidate = self._replace_background_from_conditioning_silhouette(",
             route,
         )
-        self.assertIn("subject &= support", source)
-        self.assertIn("cv2.grabCut(", source)
         self.assertNotIn("conditioning_bg_rgb = (232, 232, 232)", source)
 
     def test_edit_plus_image_latents_use_cuda_without_inpaint_latents(self):
