@@ -136,6 +136,19 @@ async def _cleanup_loop():
         except Exception as e:
             logger.warning("[CLEANUP] Redis scan error: %s", e)
 
+        # Self-heal jobs orphaned by a crashed worker: one still marked
+        # "processing" with no progress for 5+ min, or one still "queued"
+        # that was never picked up for 10+ min. Previously only reachable
+        # via a manual POST /api/admin/cleanup call.
+        try:
+            killed = _js.kill_stuck_processing_jobs(300)
+            cleaned = _js.clean_stale_queued_jobs(600)
+            if killed or cleaned:
+                logger.info("[CLEANUP] Self-healed stuck jobs: killed=%d cleaned=%d",
+                            len(killed), len(cleaned))
+        except Exception as e:
+            logger.warning("[CLEANUP] Stuck-job sweep error: %s", e)
+
         # Purge old ZIP files
         zip_cutoff = time.time() - 86400
         for f in OUTPUTS_DIR.iterdir():
