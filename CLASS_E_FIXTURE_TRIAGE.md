@@ -1158,13 +1158,57 @@ combine step or in `authentic_head_neck_mask` itself not fully covering the
 corridor -- not in BiRefNet's raw matte as first suspected. Reverted the
 ineffective edit (net zero diff on `identity_extractor.py`).
 
-**Not re-attempted this round**: tracing the actual combine formula needs
-more care than remaining session budget allows, given the risk of silently
-changing compositing behaviour for every job. Scoped as a follow-up:
-"trace `compositor.py`'s subject_alpha assembly (visible_skin_alpha /
-warped_garment_alpha / joint_alpha / transmittance combine, lines ~540-560)
-against a real PA_06-style photo to find where throat alpha actually drops
-below 220, then fix at that exact stage."
+**Traced to completion in a follow-up pass** (no code changed yet): the
+SCHP-regression hypothesis above was wrong. Using PA_06's own preserved
+debug artifacts (`outputs/production_acceptance/PA_06_CasualShirt_
+NavyCollar_debug/`, kept because the job needed review, unlike clean runs
+whose debug files `_cleanup_successful_uniform_artifacts` deletes):
+
+- `16_raw_quality_validation.json` (validates `raw_vae_img` against the
+  *pristine* pre-composite `identity_layer["full_person_alpha"]`) reads
+  254, PASS.
+- `16_pre_crop_quality_validation.json` (validates the composited
+  `final_img`, by which point `compositor.py:636` has overwritten
+  `identity_layer["full_person_alpha"]` with the newly assembled
+  `subject_alpha`) reads 194, FAIL. This is the mutation point, confirming
+  `compositor.composite()` is where the number changes -- but not why.
+- Recomputed the gate's exact corridor (`chin_y` to `chin_y + 0.15*
+  face_height`, x centered +-0.15*face_width -- `quality_validator.py`'s
+  `_measure_jaw_to_neck_continuity`) against the saved
+  `05_visible_skin_alpha.png` debug PNG directly. Row-by-row inspection:
+  `visible_skin_alpha` is a clean 255 almost everywhere in the corridor,
+  then drops 255 -> 194 -> 60 -> 0 over 2 rows right at the corridor's
+  *bottom edge* -- a normal anti-aliased matte boundary where
+  `visible_skin` legitimately ends (garment/occlusion begins), not a hole
+  or defect in the middle of real throat skin.
+
+**Real root cause, corrected**: the gate's corridor is a *fixed depth*
+(0.15 * face_height below the chin), but how far down visible skin
+actually extends before the collar/garment legitimately occludes it varies
+per photo. On PA_06 ("Casual source garment" -- deliberately a looser,
+higher-collar source photo) the real skin/garment boundary sits inside the
+gate's fixed corridor, so `np.min()` over the corridor picks up that one
+authentic anti-aliased edge pixel as if it were a mid-corridor gap. This is
+a **pre-existing corridor/collar-depth mismatch**, not a consequence of
+removing SCHP. The Nov 27 batch (PA_01-05, 11, 12) happened to have deeper
+visible necklines that never reached the corridor's fixed bottom edge; the
+Dec 5 batch's deliberately adversarial categories (casual/blurred/scanned/
+complex-background -- the whole point of PA_06-10, 13-17) are more likely
+to have the collar sit higher, which is probably why 9/10 trip it while
+0/7 of the easier batch did. Not confirmed directly (PA_01's debug
+artifacts are already deleted), but the mechanism fully explains the
+observed split without invoking the SCHP removal at all.
+
+**Not fixed this round**: the gate should measure "min alpha down to wherever
+visible skin legitimately extends," not "min alpha down to a fixed depth
+regardless of where skin ends." That requires either (a) excluding the matte's
+own antialiased boundary row(s) from the corridor's min, or (b) deriving the
+corridor's bottom edge from the actual garment/visible-skin boundary instead
+of a fixed `0.15 * face_height`. Left as a scoped follow-up: "redefine
+`_measure_jaw_to_neck_continuity`'s corridor bottom edge (or exclude matte
+boundary pixels from its min) so a legitimately high collar doesn't fail the
+gate on its own anti-aliased edge, verified against PA_06 and at least one
+clean case with a known-deep visible neckline."
 
 Evidence generated this round: 17/17 PA cases now have run data (was 7/17).
 7 completed clean (PA_01-05, 11, 12); 10 flagged `needs_review` with real,
