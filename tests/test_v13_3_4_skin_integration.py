@@ -114,6 +114,42 @@ def test_jaw_to_neck_continuity_direct():
     assert res_solid["score"] == 255
 
 
+def test_jaw_to_neck_continuity_high_collar_not_a_gap():
+    """A visible neckline that legitimately ends above the corridor's fixed
+    bottom edge fades monotonically to 0 and never recovers -- that is a
+    normal anti-aliased matte boundary, not a hole, and must PASS.
+
+    Measured on real production-acceptance data (PA_06_CasualShirt_
+    NavyCollar, CLASS_E_FIXTURE_TRIAGE.md Round N+2): visible_skin_alpha was
+    a clean 255 everywhere in the corridor except one anti-aliased edge row
+    at 194 right where skin legitimately transitions to garment/background,
+    which the old min()-only gate failed on."""
+    h, w = 1000, 800
+    c_chin_y, c_fh, c_fcx, c_fw = 500, 350.0, 400.0, 350.0
+
+    alpha_high_collar = np.full((h, w), 255, dtype=np.uint8)
+    alpha_high_collar[545:552, :] = 194  # one antialiased edge row inside the corridor
+    alpha_high_collar[552:, :] = 0       # skin genuinely ends here, never recovers
+    res = _measure_jaw_to_neck_continuity(alpha_high_collar, c_chin_y, c_fh, c_fcx, c_fw, h, w)
+    assert res["status"] == "PASS"
+
+
+def test_jaw_to_neck_continuity_real_gap_with_recovery_below():
+    """A genuine hole punched through real throat skin: alpha drops, then
+    recovers to solid skin again further down the same corridor. Must still
+    FAIL -- the high-collar fix above must not blind this gate to real
+    gaps."""
+    h, w = 1000, 800
+    c_chin_y, c_fh, c_fcx, c_fw = 500, 350.0, 400.0, 350.0
+
+    alpha_real_gap = np.full((h, w), 255, dtype=np.uint8)
+    alpha_real_gap[520:530, 380:420] = 50  # hole
+    # alpha resumes to 255 below the hole, within the corridor (ends at 552)
+    res = _measure_jaw_to_neck_continuity(alpha_real_gap, c_chin_y, c_fh, c_fcx, c_fw, h, w)
+    assert res["status"] == "FAIL"
+    assert res["score"] < 220
+
+
 def test_original_garment_residue_direct():
     """Test direct measurement of original garment color residue."""
     h, w = 1000, 800
