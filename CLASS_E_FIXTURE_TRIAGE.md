@@ -1280,6 +1280,20 @@ All 7 cases remain `needs_review` overall (each still carries other,
 unrelated defects this change was never meant to touch) -- this closes
 the jaw_to_neck_continuity seam specifically, not full PA sign-off.
 
+**PA_10 investigated separately (2026-12-06):** visually inspected the
+actual corridor pixels (`18_foreground_before_passport_crop.png`,
+neck/jaw region). This is a real matting hole, not a measurement
+artifact or the thin-seam class the complementary-coverage fix targets:
+the composite's background color (the complex blue scene) shows directly
+through a multi-pixel-wide region on the right side of the throat where
+neck skin or collar should be -- a solid silhouette failure, not a 1-2px
+dip-then-recover between overlapping soft layers. Consistent with PA_10's
+13 other defects on this fixture (missing hair/accessories, altered
+hairstyle, collar registration failure), all pointing at the complex
+background confusing upstream matting/registration on this specific
+photo. No code change belongs in this session's scope -- correctly
+flagged for human review alongside its other defects, not a gate bug.
+
 ## Round N+1 — 2 of 5 fixed, 3 re-diagnosed more precisely
 
 **Fixed** (commit `285a931`, full suite 1012/5/12 -> 1014/3/12, zero
