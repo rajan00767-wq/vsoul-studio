@@ -15,6 +15,11 @@ from scripts.school_id_profile import SchoolIDProfile
 
 UPLOADS_DIR = Path("uploads")
 
+# Mirrors api/routes.py's _MAX_QUEUE_LENGTH. Duplicated rather than imported
+# to avoid a routes.py <-> uniform_submission.py import cycle (routes.py
+# already imports uniform_swap/uniform_batch from here).
+_MAX_QUEUE_LENGTH = 20
+
 
 async def uniform_swap(
     person_file: UploadFile = File(...),
@@ -46,6 +51,15 @@ async def uniform_swap(
     for uf in (person_file, uniform_file):
         if not (uf.content_type or "").startswith("image/"):
             raise HTTPException(400, f"Not an image: {uf.content_type}")
+
+    # This path pushes at priority="high" below, so with no admission
+    # control it would queue-jump ahead of /upload and /qwen traffic
+    # without bound (a single /uniform/batch call enqueues up to 20 of
+    # these at once -- see uniform_batch).
+    q_len = _js.queue_length()
+    if q_len >= _MAX_QUEUE_LENGTH:
+        raise HTTPException(503,
+            f"Server queue is full ({q_len} jobs). Please try again in a few minutes.")
 
     job_id = str(uuid.uuid4())
     person_name = Path(person_file.filename or "person.png").name

@@ -773,7 +773,13 @@ async def _execute_queued_job(job_id: str, job: dict):
             completed_at=str(time.time()),
         )
     finally:
-        if not LIVE_ONLY and job_type == "qwen_enhance" and not lighting_preview:
+        # qwen_enhance and uniform_swap are the only job types that actually
+        # run Qwen diffusion on the GPU (offline_enhance/orchestrator are
+        # CPU-only). The uniform path is ~1400 lines of post-processing after
+        # diffusion and was the original cause of the cross-job OOM this
+        # cleanup exists for (see _release_cuda_between_jobs docstring) --
+        # it was never actually covered by this guard.
+        if not LIVE_ONLY and job_type in ("qwen_enhance", "uniform_swap") and not lighting_preview:
             _release_cuda_between_jobs(job_id)
 
 
