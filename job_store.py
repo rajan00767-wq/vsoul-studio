@@ -356,8 +356,8 @@ def kill_stuck_processing_jobs(max_age_seconds: int = 300) -> list:
                            error_message=f"Timed out after {int(now-last)}s without progress")
                 remove_from_queue(job_id)
                 killed.append(job_id)
-    except Exception:
-        pass
+    except Exception as error:
+        logger.warning("[JOB_STORE] kill_stuck_processing_jobs scan failed: %s", error)
     return killed
 
 
@@ -381,8 +381,8 @@ def clean_stale_queued_jobs(max_age_seconds: int = 600) -> list:
                            error_message=f"Queued for {int(now-created)}s without being picked up")
                 remove_from_queue(job_id)
                 cleaned.append(job_id)
-    except Exception:
-        pass
+    except Exception as error:
+        logger.warning("[JOB_STORE] clean_stale_queued_jobs scan failed: %s", error)
     return cleaned
 
 
@@ -403,8 +403,11 @@ def job_counts() -> dict:
                 counts["completed"] += 1
             elif st in ("failed", "error"):
                 counts["failed"] += 1
-    except Exception:
-        pass
+    except Exception as error:
+        # A mid-scan failure here previously returned a silently zeroed/
+        # partial dict -- /api/health's failed_jobs_24h would then read 0
+        # even while jobs were actually failing, a false-healthy signal.
+        logger.warning("[JOB_STORE] job_counts scan failed (partial result): %s", error)
     return counts
 
 
@@ -415,8 +418,8 @@ def get_all_jobs() -> dict[str, dict]:
             j = get_job(jid)
             if j:
                 result[jid] = j
-    except Exception:
-        pass
+    except Exception as error:
+        logger.warning("[JOB_STORE] get_all_jobs scan failed (partial result): %s", error)
     return result
 
 
