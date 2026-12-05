@@ -15010,7 +15010,9 @@ class QwenEditPipeline:
             generated_prompt,
             uniform_prompt_token_budget,
             keep_tail=(
-                "COLLAR AND FIT: standard folded pointed shirt collar with tips folded down naturally over chest, closed at throat base with no deep plunging neckline or open V-neck. "
+                retained_hair_generation_lock
+                + retained_arm_generation_instruction
+                + "COLLAR AND FIT: standard folded pointed shirt collar with tips folded down naturally over chest, closed at throat base with no deep plunging neckline or open V-neck. "
                 "Neat tailored uniform fit matching natural shoulders. "
                 "SEAMLESS NECK: smoothly connect and blend natural neck skin into collar opening; no neck hole, white notch, or seam gap. "
                 "SOURCE GARMENT: replace all image 1 clothing and collar with image 2 uniform fabric. "
