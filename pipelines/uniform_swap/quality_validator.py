@@ -730,6 +730,19 @@ class QualityValidator:
                 # Landmark geometry RMSE & Landmark Anatomical Aspect Ratio (Common Coordinate System)
                 # Evaluates in a common coordinate system via Umeyama / similarity transform (scale, rotation, translation)
                 # Eliminates detector bounding-box jitter and head tilt angle!
+                #
+                # ponytail: YuNet's 5-point keypoints make this measurement noisier than
+                # InsightFace's did (see test_studio_quality_gates.py's 3 calibration-gap
+                # failures). A 478-point MediaPipe landmark RMSE was prototyped and is far
+                # more precise against injected defects, but it also raises the natural
+                # (no-defect) floor on this measurement from ~0.0004 to ~0.018, and
+                # geometry_rmse feeds three other gates (collar_registration_failure,
+                # incompatible_garment_registration, collar_landmark_rmse) whose 0.040/
+                # 0.025/0.055 thresholds are all calibrated against the old near-zero
+                # floor. A dense-landmark swap (e.g. MediaPipe FaceLandmarker, already
+                # resident for pose in pipelines.phase2_planner.assess_pose_mediapipe)
+                # is the fix, but only after re-deriving all four gates' thresholds
+                # together against real fixtures -- not here.
                 c_kps = cand_faces[0].kps
                 s_kps = src_faces[0].kps
                 if c_kps is not None and s_kps is not None and len(c_kps) == len(s_kps):
@@ -2537,6 +2550,17 @@ class QualityValidator:
                 dx = float(c_face.kps[1][0] - c_face.kps[0][0])
                 dy = float(c_face.kps[1][1] - c_face.kps[0][1])
                 c_roll = math.degrees(math.atan2(dy, dx))
+                # YuNet's 2-keypoint roll is noisy enough that detector jitter alone
+                # (a few degrees) is comparable to the 15deg studio limit. Prefer the
+                # resident MediaPipe FaceLandmarker's 3D-transform roll, accurate to
+                # ~0.1-0.4deg on injected rotations vs. YuNet's ~1-3deg bias/noise.
+                try:
+                    from pipelines.phase2_planner import assess_pose_mediapipe
+                    mp_pose = assess_pose_mediapipe(cand_rgb)
+                    if isinstance(mp_pose.get("roll_deg"), (int, float)):
+                        c_roll = float(mp_pose["roll_deg"])
+                except Exception:
+                    pass
                 c_eye_align = abs(dy) / max(1.0, float(c_fw_local))
                 chin_k_x = float(c_face.kps[2][0]) if len(c_face.kps) > 2 else (cand_box[0] + cand_box[2]) * 0.5
                 c_neck_offset = abs(chin_k_x - (cand_box[0] + cand_box[2]) * 0.5) / max(1.0, float(c_fw_local))
@@ -2618,7 +2642,20 @@ class QualityValidator:
                 box_skin = box_skin & (dist_bg_box > bg_tolerance)
 
             face_roi_L = L_cand[fy1 + int(0.1*fb_h):fy1 + int(0.7*fb_h), fx1 + int(0.2*fb_w):fx2 - int(0.2*fb_w)]
-            neck_roi_L = L_cand[fy2:min(h, fy2 + int(0.25*fb_h)), fx1 + int(0.25*fb_w):fx2 - int(0.25*fb_w)]
+            ny1, ny2 = fy2, min(h, fy2 + int(0.25*fb_h))
+            nx1, nx2 = fx1 + int(0.25*fb_w), fx2 - int(0.25*fb_w)
+            neck_roi_L = L_cand[ny1:ny2, nx1:nx2]
+            # The fixed-fraction neck window reaches past the chin into collar/garment
+            # fabric on some face-detector bbox conventions (YuNet's bbox runs lower
+            # than InsightFace's did) -- restrict the sample to skin-toned pixels only,
+            # with the same YCrCb skin test used for box_skin above, so the gate measures
+            # face-vs-neck-skin lighting and not face-vs-fabric lighting.
+            neck_rgb = cand_rgb[ny1:ny2, nx1:nx2]
+            if neck_rgb.size > 0:
+                neck_ycrcb = cv2.cvtColor(neck_rgb, cv2.COLOR_RGB2YCrCb)
+                neck_skin = (neck_ycrcb[:, :, 1] >= 125) & (neck_ycrcb[:, :, 1] <= 180) & (neck_ycrcb[:, :, 2] >= 70) & (neck_ycrcb[:, :, 2] <= 135)
+                if np.any(neck_skin):
+                    neck_roi_L = neck_roi_L[neck_skin]
             if face_roi_L.size > 0 and neck_roi_L.size > 0:
                 lighting_diff = abs(float(np.mean(face_roi_L)) - float(np.mean(neck_roi_L)))
             face_full_L = L_cand[fy1:fy2, fx1:fx2]
