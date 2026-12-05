@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional, List
 
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request, Depends
-from api.commercial_release import require_model_workflow_release
+from api.commercial_release import require_model_workflow_release, require_legacy_workflow_release
 from api.delivery_routes import router as delivery_router
 from api.uniform_submission import uniform_batch, uniform_swap
 from utils.job_eta import estimate_job_time
@@ -31,10 +31,8 @@ UPLOADS_DIR = Path("uploads")
 OUTPUTS_DIR = Path("outputs")
 
 from pipelines.orchestrator import PipelineOrchestrator
-from pipelines.sdxl_pipeline import SDXLPipeline
 
 orchestrator = PipelineOrchestrator()
-sdxl = SDXLPipeline()
 
 # Max upload: 20 MB
 _MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -131,7 +129,7 @@ async def api_health():
 
 # ─── Upload Endpoint ──────────────────────────────────────────────────────────
 
-@router.post("/upload", dependencies=[Depends(require_model_workflow_release)], response_model=dict)
+@router.post("/upload", dependencies=[Depends(require_legacy_workflow_release)], response_model=dict)
 async def upload_image(
     request: Request,
     file: UploadFile = File(...),
@@ -275,7 +273,7 @@ async def upload_image(
 # high-priority job is waiting) — no new worker code needed, just a way to
 # submit many files as one batch instead of N separate /upload calls.
 
-@router.post("/bulk", dependencies=[Depends(require_model_workflow_release)])
+@router.post("/bulk", dependencies=[Depends(require_legacy_workflow_release)])
 async def bulk_upload(
     request: Request,
     files: List[UploadFile] = File(...),
@@ -538,7 +536,7 @@ async def queue_status():
 
 # ─── Analyze ──────────────────────────────────────────────────────────────────
 
-@router.post("/analyze", dependencies=[Depends(require_model_workflow_release)])
+@router.post("/analyze", dependencies=[Depends(require_legacy_workflow_release)])
 async def analyze_image(file: UploadFile = File(...)):
     content  = await file.read()
     tmp_path = UPLOADS_DIR / f"analyze_{uuid.uuid4()}.jpg"
@@ -655,105 +653,6 @@ async def run_uniform_pipeline(job_id: str, person_path: str, uniform_path: str,
         logger.exception("[JOB_FAILED] Uniform job=%s error=%s", job_id, e)
         _js.update_job(job_id, status="failed", stage="failed", progress=0,
                        message=f"Pipeline failed: {str(e)}")
-
-
-# ─── SDXL Endpoints ───────────────────────────────────────────────────────────
-
-class GenerateRequest(BaseModel):
-    prompt: str
-    negative_prompt: str = "blurry, low quality, watermark, text"
-    width: int = 1024
-    height: int = 1024
-    steps: int = 25
-    guidance: float = 7.5
-    seed: Optional[int] = None
-
-
-@router.post("/sdxl/generate", dependencies=[Depends(require_model_workflow_release)])
-async def sdxl_generate(req: GenerateRequest, background_tasks: BackgroundTasks):
-    if not sdxl.is_available():
-        raise HTTPException(503, "SDXL model not downloaded.")
-    job_id = str(uuid.uuid4())
-    _js.create_job(job_id, {
-        "job_id": job_id, "status": "queued", "progress": 0,
-        "message": "Queued for generation", "stage": "queued",
-        "input_path": None, "output_path": None,
-        "metadata": {"type": "sdxl_generate"}, "_ts": time.time(),
-    })
-    background_tasks.add_task(_run_sdxl_generate, job_id, req)
-    return {"job_id": job_id, "status": "queued"}
-
-
-@router.post("/sdxl/img2img", dependencies=[Depends(require_model_workflow_release)])
-async def sdxl_img2img(
-    file: UploadFile = File(...),
-    prompt: str = Form(...),
-    negative_prompt: str = Form("blurry, low quality, watermark"),
-    strength: float = Form(0.6),
-    steps: int = Form(30),
-    guidance: float = Form(7.5),
-    seed: Optional[int] = Form(None),
-    background_tasks: BackgroundTasks = None,
-):
-    if not sdxl.is_available():
-        raise HTTPException(503, "SDXL model not downloaded.")
-    job_id = str(uuid.uuid4())
-    ext = Path(file.filename).suffix or ".jpg"
-    input_path = UPLOADS_DIR / f"{job_id}{ext}"
-    with open(input_path, "wb") as f:
-        f.write(await file.read())
-    _js.create_job(job_id, {
-        "job_id": job_id, "status": "queued", "progress": 0,
-        "message": "Queued for img2img", "stage": "queued",
-        "input_path": str(input_path), "output_path": None,
-        "metadata": {"type": "sdxl_img2img"}, "_ts": time.time(),
-    })
-    background_tasks.add_task(_run_sdxl_img2img, job_id, str(input_path),
-                               prompt, negative_prompt, strength, steps, guidance, seed)
-    return {"job_id": job_id, "status": "queued"}
-
-
-@router.get("/sdxl/status")
-async def sdxl_status():
-    return {"available": False, "commercial_model_workflows_blocked": True}
-
-
-async def _run_sdxl_generate(job_id: str, req: GenerateRequest):
-    try:
-        _js.update_job(job_id, status="processing", stage="sdxl_generate", progress=10,
-                       message="Loading SDXL model…")
-        loop = asyncio.get_running_loop()
-        out = await loop.run_in_executor(None, lambda: sdxl.generate(
-            prompt=req.prompt, negative_prompt=req.negative_prompt,
-            width=req.width, height=req.height,
-            steps=req.steps, guidance=req.guidance, seed=req.seed, job_id=job_id,
-        ))
-        _js.update_job(job_id, status="done", stage="done", progress=100,
-                       message="Generation complete!", output_path=str(out))
-    except Exception as e:
-        logger.exception("[JOB_FAILED] SDXL generate=%s", e)
-        _js.update_job(job_id, status="failed", stage="failed", progress=0,
-                       message=f"SDXL failed: {e}")
-
-
-async def _run_sdxl_img2img(job_id, input_path, prompt, negative_prompt, strength, steps, guidance, seed):
-    try:
-        _js.update_job(job_id, status="processing", stage="sdxl_img2img", progress=10,
-                       message="Loading SDXL model…")
-        loop = asyncio.get_running_loop()
-        out = await loop.run_in_executor(None, lambda: sdxl.img2img(
-            input_path=input_path, prompt=prompt, negative_prompt=negative_prompt,
-            strength=strength, steps=steps, guidance=guidance, seed=seed, job_id=job_id,
-        ))
-        _js.update_job(job_id, status="done", stage="done", progress=100,
-                       message="img2img complete!", output_path=str(out))
-    except Exception as e:
-        logger.exception("[JOB_FAILED] SDXL img2img=%s", e)
-        _js.update_job(job_id, status="failed", stage="failed", progress=0,
-                       message=f"SDXL failed: {e}")
-
-
-# ─── ZIP ──────────────────────────────────────────────────────────────────────
 
 
 # ─── Qwen Studio Enhancer & Uniform Swap ──────────────────────────────────────
