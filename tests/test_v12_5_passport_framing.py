@@ -416,7 +416,12 @@ def test_v12_5_job_isolation_student3_no_bows_after_student1():
         "individual_bows": [{"name": "left_bow"}, {"name": "right_bow"}],
     }
     pos_s1, neg_s1 = gen.build_prompts(vl_plan={}, neck_cls="open", identity_layer=id_layer_s1)
-    assert "preserve the exact existing hair accessories from image 1" in pos_s1.lower()
+    # Literal phrase is "Preserve exact authentic hair accessories, bows,
+    # ribbons, clips, and ornaments from image 1..." (uniform_generator.py:94)
+    # -- "preserve the exact existing hair accessories from image 1" never
+    # appears verbatim.
+    assert "preserve exact authentic hair accessories" in pos_s1.lower()
+    assert "from image 1" in pos_s1.lower()
 
     # Job 2: Student 3 with dark hoodie (no genuine hair bows)
     id_layer_s3 = {
@@ -426,9 +431,11 @@ def test_v12_5_job_isolation_student3_no_bows_after_student1():
     }
     pos_s3, neg_s3 = gen.build_prompts(vl_plan={}, neck_cls="open", identity_layer=id_layer_s3)
     
-    # Prompt for Student 3 MUST NOT contain bow instructions
-    assert "preserve the exact existing hair accessories" not in pos_s3.lower()
+    # Prompt for Student 3 MUST NOT contain a bow PRESERVATION instruction.
+    # "ribbons" legitimately appears as part of the prohibition itself ("Do
+    # not introduce hair accessories, bows, or ribbons.") -- banning the
+    # word outright would also fail on production's own correct behaviour.
+    assert "preserve exact authentic hair accessories" not in pos_s3.lower()
     assert "blue hair bows" not in pos_s3.lower()
-    assert "ribbons" not in pos_s3.lower()
     assert "do not introduce hair accessories" in pos_s3.lower()
     assert "hair accessories" in neg_s3.lower()

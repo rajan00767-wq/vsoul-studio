@@ -240,7 +240,41 @@ ordinary drift, not segmentation:
   That contradicts the project's documented rule that collar type comes from
   edges, not pattern — worth its own look, but it is a production design
   question, not a fixture to retune.
-- The remaining 4 are vocabulary and threshold drift of the same kind.
+- The remaining 4, plus one more found along the way, were all vocabulary
+  drift — each asserted a phrase or tuple arity that production no longer
+  emits, never a behaviour production actually got wrong:
+
+  - `test_v13_3_2_bow_and_seam::test_chest_level_braid_bow_extraction` —
+    `extract_semantic_hair_accessories` now returns a 5-tuple
+    (`diag_masks` added), already unpacked by its real caller
+    ([identity_extractor.py:577](pipelines/uniform_swap/identity_extractor.py#L577)).
+    This was the only test still unpacking 4. Updated to unpack 5.
+  - `test_v12_2_stabilization::test_uniform_visual_cues_detection` — two
+    bugs stacked: the fixture painted a flat-colour "plaid" torso (zero
+    pattern information, so `_analyze_fabric_pattern` always reports
+    `"plain"`), and even with real grid texture, production's fabric
+    description only ever says `"check"` (`reference_analyzer.py:987-988`),
+    never `"plaid"` — that string doesn't exist in the fabric-description
+    path. Drew a real checkered grid and asserted `"check"`.
+  - `test_v12_3_order_independence::test_dynamic_prompt_order_independence`
+    and `test_v12_3_fidelity::test_v12_3_dynamic_appearance_instructions` —
+    both asserted the exact phrase `"hair bows"`; production only ever says
+    `"hair accessories, bows, ribbons..."` (`uniform_generator.py:94`) —
+    "hair bows" as a literal phrase never appears. Also needed
+    `has_confirmed_bows: True` set explicitly (`uniform_generator.py:91`):
+    an accessory mask alone takes a more cautious no-bows-named branch.
+  - `test_v12_5_passport_framing::test_v12_5_job_isolation_student3_no_bows_after_student1`
+    — same "hair bows" / phrasing drift (`"preserve the exact existing hair
+    accessories from image 1"` vs the real `"Preserve exact authentic hair
+    accessories..."`), plus an assertion that banned the word "ribbons"
+    outright from the no-bows candidate's prompt — but "ribbons" legitimately
+    appears there as part of the correct prohibition itself ("Do not
+    introduce hair accessories, bows, or ribbons."). Narrowed to check for
+    the specific preservation phrase's absence instead of the word.
+
+  All five verified individually and against the full suite together:
+  91→76 failures, zero regressions. This closes every item from the original
+  P4-E brief.
 
 **Three more resolved in the same pass:**
 

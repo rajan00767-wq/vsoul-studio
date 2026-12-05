@@ -28,6 +28,12 @@ def test_dynamic_prompt_order_independence():
         "original_face_mask": f1,
         "original_hair_mask": h1,
         "original_accessory_mask": a1,
+        # build_prompts only emits "hair bows" in the positive prompt when
+        # this explicit flag is set (uniform_generator.py:91-93) -- an
+        # accessory mask alone just gets the more cautious "preserve
+        # authentic source pixels near hair" branch. The fixture's own
+        # comment says Student 1 has bows, so say so explicitly.
+        "has_confirmed_bows": True,
     }
 
     # Synthetic Student 2: short hair (hair stops at row 450, chin at row 500), no accessories
@@ -67,9 +73,11 @@ def test_dynamic_prompt_order_independence():
     assert "ribbons" in neg2_seq_a
     assert "bows" in neg2_seq_a
 
-    # Verify Student 1 preserves braids and bows
+    # Verify Student 1 preserves braids and bows. The literal phrase is
+    # "hair accessories, bows, ribbons..." (uniform_generator.py:94) --
+    # "hair bows" as an exact phrase never appears.
     assert "braids" in pos1_seq_a
-    assert "hair bows" in pos1_seq_a
+    assert "bows" in pos1_seq_a
 
 def test_conditioning_builder_order_independence():
     """Verify that conditioning builder does not retain state between runs."""

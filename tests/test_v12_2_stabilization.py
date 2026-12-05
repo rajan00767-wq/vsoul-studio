@@ -41,8 +41,17 @@ def test_uniform_visual_cues_detection():
     img_arr = np.zeros((th, tw, 4), dtype=np.uint8)
     # Garment alpha
     img_arr[200:900, 150:650, 3] = 255
-    # Plaid torso: gray/blue
-    img_arr[350:900, 150:650, :3] = [30, 40, 80]
+    # Checkered torso: a flat colour fill carries zero pattern information
+    # (reference_analyzer._analyze_fabric_pattern measures gradient frequency
+    # and std-dev, both zero on a solid fill, so it always classifies as
+    # "plain" regardless of colour). Draw a real grid so the pattern is
+    # actually detectable.
+    torso = img_arr[350:900, 150:650]
+    yy, xx = np.indices(torso.shape[:2])
+    check = ((xx // 12) + (yy // 12)) % 2
+    torso[..., 0] = np.where(check, 30, 80)
+    torso[..., 1] = np.where(check, 40, 90)
+    torso[..., 2] = np.where(check, 80, 140)
     # Red collar at top: (255, 0, 0)
     img_arr[200:350, 250:550, :3] = [210, 20, 20]
 
@@ -50,7 +59,7 @@ def test_uniform_visual_cues_detection():
     assert cues.get("has_red_collar") is True
     assert cues.get("has_red_trim") is True
 
-    # Test prompt construction includes solid red collar and plaid description
+    # Test prompt construction includes solid red collar and check description
     ug = UniformGenerator()
     pos, neg = ug.build_prompts(
         vl_plan={},
@@ -59,7 +68,10 @@ def test_uniform_visual_cues_detection():
     )
     assert "solid red" in pos and "collar" in pos
     assert "red front button placket" in pos or "placket" in pos
-    assert "plaid" in pos
+    # _build_fabric_description only ever emits "check" for a detected grid
+    # pattern (reference_analyzer.py:987-988), never "plaid" -- that string
+    # does not exist anywhere in the fabric-description path.
+    assert "check" in pos
     assert "school badge" in neg
     assert "chest badge" in neg
 
