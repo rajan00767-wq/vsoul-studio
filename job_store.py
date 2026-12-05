@@ -35,7 +35,13 @@ _MEM_CACHE: dict[str, dict] = {}
 
 
 def _r():
-    """Lazy singleton Redis connection with availability test."""
+    """Lazy singleton Redis connection with availability test.
+
+    A cached client that later fails mid-operation must be invalidated by the
+    caller (see `_drop_client`) -- otherwise a transient Redis blip degrades
+    this process to in-memory mode permanently, since this function only ever
+    attempts a fresh connection when `_client is None`.
+    """
     global _client, _redis_available
     if _client is None:
         import redis as _redis
@@ -48,11 +54,26 @@ def _r():
             )
             client.ping()
             _client = client
+            if _redis_available is False:
+                logger.warning("[JOB_STORE] Redis connection recovered")
             _redis_available = True
-        except Exception:
+        except Exception as e:
             _client = None
+            if _redis_available is not False:
+                logger.warning("[JOB_STORE] Redis unavailable, falling back to memory (%s)", e)
             _redis_available = False
     return _client
+
+
+def _drop_client(error) -> None:
+    """Invalidate a cached client that just failed, so the next call retries
+    the connection instead of reusing the same dead object forever, and log
+    the transition once rather than on every subsequent call."""
+    global _client, _redis_available
+    _client = None
+    if _redis_available is not False:
+        logger.warning("[JOB_STORE] Redis connection lost, falling back to memory (%s)", error)
+    _redis_available = False
 
 
 def _jkey(job_id: str) -> str:
@@ -127,7 +148,7 @@ def create_job(job_id: str, data: dict, *, strict: bool = False) -> None:
         except Exception as e:
             if strict:
                 raise JobStoreUnavailable(f"Redis could not create {job_id}: {e}") from e
-            logger.warning("[JOB_STORE] Redis unavailable, falling back to memory (%s)", e)
+            _drop_client(e)
 
     _MEM_JOBS[job_id] = flat
     logger.info("[JOB_CREATED] job=%s (Memory)", job_id)
@@ -162,6 +183,7 @@ def get_job(job_id: str, *, strict: bool = False) -> dict | None:
         except Exception as error:
             if strict:
                 raise JobStoreUnavailable(f"Redis did not answer for {job_id}: {error}") from error
+            _drop_client(error)
 
     raw = _MEM_JOBS.get(job_id)
     if not raw:
@@ -184,6 +206,7 @@ def update_job(job_id: str, *, strict: bool = False, **fields) -> None:
         except Exception as error:
             if strict:
                 raise JobStoreUnavailable(f"Redis could not update {job_id}: {error}") from error
+            _drop_client(error)
 
     if job_id not in _MEM_JOBS:
         _MEM_JOBS[job_id] = {}
@@ -205,10 +228,10 @@ def push_to_queue_priority(job_id: str, priority: str = "normal", *, strict: boo
             pos = queue_position(job_id)
             logger.info("[QUEUE_PUSHED] job=%s priority=%s pos=%d", job_id, priority, pos)
             return pos
-        except Exception:
+        except Exception as error:
             if strict:
                 raise JobStoreUnavailable(f"Redis could not enqueue {job_id}")
-            pass
+            _drop_client(error)
 
     # Memory queue fallback
     for k in _POP_ORDER:
@@ -236,8 +259,8 @@ def pop_from_queue(timeout: int = 10):
                     result = r.lpop(key)
                     if result:
                         return result
-            except Exception:
-                pass
+            except Exception as error:
+                _drop_client(error)
 
         # Check memory queues
         for key in _POP_ORDER:
@@ -258,8 +281,8 @@ def queue_position(job_id: str) -> int:
                     return offset + items.index(job_id) + 1
                 offset += len(items)
             return 0
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
 
     offset = 0
     for key in _POP_ORDER:
@@ -275,8 +298,8 @@ def queue_length() -> int:
     if r is not None:
         try:
             return sum(r.llen(k) for k in _POP_ORDER)
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     return sum(len(_MEM_QUEUES[k]) for k in _POP_ORDER)
 
 
@@ -291,8 +314,8 @@ def queue_counts() -> dict:
                 "legacy": r.llen(QUEUE_KEY),
                 "total":  sum(r.llen(k) for k in _POP_ORDER),
             }
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     return {
         "high":   len(_MEM_QUEUES["ai:queue:high"]),
         "normal": len(_MEM_QUEUES["ai:queue:normal"]),
@@ -307,8 +330,8 @@ def remove_from_queue(job_id: str) -> int:
     if r is not None:
         try:
             return sum(r.lrem(k, 0, job_id) for k in _POP_ORDER)
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     removed = 0
     for k in _POP_ORDER:
         if job_id in _MEM_QUEUES[k]:
@@ -336,6 +359,31 @@ def kill_stuck_processing_jobs(max_age_seconds: int = 300) -> list:
     except Exception:
         pass
     return killed
+
+
+def clean_stale_queued_jobs(max_age_seconds: int = 600) -> list:
+    """Fail jobs that have sat in `status="queued"` longer than max_age_seconds
+    without being picked up (the queue worker died, or the record is orphaned
+    from a dropped queue entry). Mirrors `kill_stuck_processing_jobs` but for
+    the queued, not-yet-started state."""
+    now = time.time()
+    cleaned = []
+    try:
+        for job_id in scan_all_jobs():
+            job = get_job(job_id)
+            if not job or job.get("status") != "queued":
+                continue
+            created = float(job.get("created_at") or now)
+            if (now - created) > max_age_seconds:
+                update_job(job_id, status="failed", stage="failed", progress=0,
+                           message="Queue timed out. Retry?",
+                           completed_at=str(now),
+                           error_message=f"Queued for {int(now-created)}s without being picked up")
+                remove_from_queue(job_id)
+                cleaned.append(job_id)
+    except Exception:
+        pass
+    return cleaned
 
 
 def job_counts() -> dict:
@@ -387,8 +435,8 @@ def set_cached_result(file_hash: str, config_hash: str, output_path: str, metada
             r.hset(k, mapping=data)
             r.expire(k, CACHE_TTL)
             return
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     _MEM_CACHE[f"{file_hash}:{config_hash}"] = data
 
 
@@ -401,8 +449,8 @@ def get_cached_result(file_hash: str, config_hash: str) -> dict | None:
             raw = r.hgetall(_ckey(file_hash, config_hash))
             if raw:
                 return _deserialize(raw)
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     raw = _MEM_CACHE.get(f"{file_hash}:{config_hash}")
     if not raw:
         return None
@@ -414,8 +462,8 @@ def scan_all_jobs() -> list[str]:
     if r is not None:
         try:
             return [k.split(":", 2)[2] for k in r.scan_iter("ai:job:*")]
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     return list(_MEM_JOBS.keys())
 
 
@@ -424,8 +472,8 @@ def delete_job(job_id: str) -> None:
     if r is not None:
         try:
             r.delete(_jkey(job_id))
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     _MEM_JOBS.pop(job_id, None)
 
 
@@ -434,8 +482,8 @@ def health_check() -> bool:
     if r is not None:
         try:
             return bool(r.ping())
-        except Exception:
-            pass
+        except Exception as error:
+            _drop_client(error)
     return False
 
 
