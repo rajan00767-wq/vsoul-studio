@@ -54,6 +54,12 @@ def _create_synthetic_portrait(h=1024, w=800, crown_y=100, chin_y=450):
     # Target red collar below chin
     img[chin_y + 20:chin_y + 120, 220:580] = [180, 30, 30]
 
+    # Torso fabric filling the rest of the frame down to the bottom edge, so
+    # a crop of this portrait has a real garment reaching the canvas bottom
+    # rather than floating over bare background (quality_validator.py's
+    # floating_torso gate correctly fails a crop that doesn't).
+    img[chin_y + 120:h, 150:650] = [60, 70, 110]
+
     # Dark buttons in placket
     img[chin_y + 140:chin_y + 300, 390:410] = [15, 15, 15]
 
