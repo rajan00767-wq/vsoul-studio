@@ -368,23 +368,41 @@ def _measure_jaw_to_neck_continuity(
     corridor_x1 = int(np.clip(c_fcx - 0.15 * c_fw, 0, w - 1))
     corridor_x2 = int(np.clip(c_fcx + 0.15 * c_fw, corridor_x1 + 1, w))
 
-    corridor = p_alpha[corridor_y1:corridor_y2, corridor_x1:corridor_x2]
+    corridor = p_alpha[corridor_y1:corridor_y2, corridor_x1:corridor_x2].astype(np.int32)
     if corridor.size == 0:
         return {"status": "UNCERTAIN", "score": 255, "threshold": 220, "details": "Empty throat corridor"}
 
     min_alpha = int(np.min(corridor))
-    if min_alpha < 220:
+
+    # A genuine discontinuity is skin that disappears then reappears below it in
+    # the same column -- real throat skin with a hole punched through it. A
+    # photo whose visible neckline legitimately ends partway down this
+    # fixed-depth corridor (collar sits higher than the corridor's bottom edge)
+    # instead fades monotonically toward 0 and never recovers; that is a normal
+    # anti-aliased matte boundary, not a hole, and must not fail this gate.
+    # Measured on PA_06-PA_17 (CLASS_E_FIXTURE_TRIAGE.md): a single edge pixel
+    # at 194 was failing an otherwise-clean candidate purely because the
+    # corridor's fixed depth outran where visible skin actually ends.
+    if corridor.shape[0] > 1:
+        max_below = np.zeros_like(corridor)
+        max_below[:-1, :] = np.maximum.accumulate(corridor[1:][::-1, :], axis=0)[::-1, :]
+    else:
+        max_below = np.zeros_like(corridor)
+    gap_pixels = corridor[(corridor < 220) & (max_below >= 220)]
+    if gap_pixels.size > 0:
+        gap_min = int(gap_pixels.min())
         return {
             "status": "FAIL",
-            "score": min_alpha,
+            "score": gap_min,
             "threshold": 220,
-            "details": f"Discontinuity/gap between jaw and neck (min alpha {min_alpha} < 220)",
+            "details": f"Discontinuity/gap between jaw and neck (min alpha {gap_min} < 220)",
         }
     return {
         "status": "PASS",
         "score": min_alpha,
         "threshold": 220,
-        "details": f"Continuous anatomical throat skin verified (min alpha {min_alpha} >= 220)",
+        "details": f"Continuous anatomical throat skin verified (min alpha {min_alpha} >= 220)" if min_alpha >= 220
+        else f"Visible neckline ends within the corridor at alpha {min_alpha} with no recovery below -- natural matte boundary, not a gap",
     }
 
 
