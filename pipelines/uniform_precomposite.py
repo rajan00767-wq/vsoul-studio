@@ -103,24 +103,12 @@ def compose_uniform_on_person(
     left = int(face_x + face_w * 0.5 - target_width * 0.5)
     top = collar_y
     canvas = person_rgb.copy()
-    # Remove the source outfit before placing the template. Otherwise any
-    # uncovered sleeve/collar pixels are treated by Qwen as intentional cloth
-    # and leak into the finished uniform at the shoulders.
-    try:
-        from pipelines.schp_service import CLOTHING_LABELS, parse
-
-        labels = parse(person_rgb)["labels"]
-        old_clothes = np.isin(labels, tuple(CLOTHING_LABELS)).astype(np.uint8) * 255
-        old_clothes[:collar_y, :] = 0
-        old_clothes = cv2.dilate(
-            old_clothes, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)), iterations=1
-        )
-        old_clothes = cv2.GaussianBlur(old_clothes, (15, 15), 0).astype(np.float32)[:, :, None] / 255.0
-        studio_blue = np.array((205, 230, 248), dtype=np.float32)
-        canvas = (studio_blue * old_clothes + canvas.astype(np.float32) * (1.0 - old_clothes)).clip(0, 255).astype(np.uint8)
-    except Exception:
-        # The garment paste remains usable when the optional parser is absent.
-        pass
+    # Removing the source outfit before placing the template (so uncovered
+    # sleeve/collar pixels aren't treated by Qwen as intentional cloth)
+    # needed the retired SCHP parser's clothing labels. No commercially-
+    # cleared replacement is wired up yet; the garment paste below remains
+    # usable without this extra cleanup, per the optional-parser contract
+    # this block always followed.
 
     src_x0, src_y0 = max(0, -left), max(0, -top)
     dst_x0, dst_y0 = max(0, left), max(0, top)

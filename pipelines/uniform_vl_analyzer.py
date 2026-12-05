@@ -129,13 +129,10 @@ def merge_portrait_pixel_evidence(data: Dict[str, Any], image: Image.Image) -> D
     """Add conservative lighting evidence that does not depend on VL wording."""
     rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
     height, width = rgb.shape[:2]
+    # labels would come from the retired SCHP parser for a face-pixel seed;
+    # no commercially-cleared replacement is wired up yet, so this always
+    # uses the geometric fallback_region below.
     labels = None
-    try:
-        from pipelines.schp_service import parse as parse_body_parts
-
-        labels = parse_body_parts(rgb)["labels"]
-    except Exception:
-        labels = None
     fallback_region = rgb[
         int(height * .17):int(height * .57),
         int(width * .27):int(width * .73),

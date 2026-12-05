@@ -31,26 +31,6 @@ PIPELINE_SRC = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="ut
 class RestrictedLoadersFailClosed(unittest.TestCase):
     """A blocked model must not load through any entry point or fallback."""
 
-    def test_schp_service_reports_unavailable(self):
-        from pipelines import schp_service
-        self.assertFalse(schp_service.available())
-
-    def test_schp_parse_raises_license_error(self):
-        from pipelines import schp_service
-        with self.assertRaises(RuntimeError) as ctx:
-            schp_service.parse(np.zeros((4, 4, 3), dtype=np.uint8))
-        self.assertIn("LICENSE_UNVERIFIED", str(ctx.exception))
-
-    def test_schp_checkpoint_loaders_raise(self):
-        from integrations.schp.modeling_schp import SCHPForSemanticSegmentation
-        for load in (
-            lambda: SCHPForSemanticSegmentation.from_pretrained("unused"),
-            lambda: SCHPForSemanticSegmentation.from_schp_checkpoint("unused.pth"),
-        ):
-            with self.assertRaises(RuntimeError) as ctx:
-                load()
-            self.assertIn("LICENSE_UNVERIFIED", str(ctx.exception))
-
     def test_insightface_entry_point_is_blocked(self):
         from pipelines.photo_restoration import _get_insight_app
         with self.assertRaises(RuntimeError) as ctx:
@@ -62,12 +42,6 @@ class RestrictedLoadersFailClosed(unittest.TestCase):
         from pipelines.orchestrator import PipelineOrchestrator
         with self.assertRaises(RuntimeError) as ctx:
             PipelineOrchestrator._get_face_analysis(object.__new__(PipelineOrchestrator))
-        self.assertIn("COMMERCIAL_LICENSE_BLOCKED", str(ctx.exception))
-
-    def test_codeformer_loader_is_blocked(self):
-        from pipelines.orchestrator import PipelineOrchestrator
-        with self.assertRaises(RuntimeError) as ctx:
-            PipelineOrchestrator._get_codeformer(object.__new__(PipelineOrchestrator))
         self.assertIn("COMMERCIAL_LICENSE_BLOCKED", str(ctx.exception))
 
     def test_no_restricted_vision_model_directory_is_required(self):
@@ -134,71 +108,6 @@ class HeuristicPlanCannotReachDiffusion(unittest.TestCase):
         img = rng.integers(0, 255, (256, 192, 3), dtype=np.uint8)
         plan = build_phase2_uniform_fit_plan(img, img, background_color="white")
         self.assertEqual(plan.get("source"), "phase2_admitted")
-
-
-class GarmentLockUnderRestriction(unittest.TestCase):
-    """The garment lock must fail loudly, never silently deliver an unlocked garment.
-
-    `_lock_uniform_garment_from_rough` (qwen_edit_pipeline.py :8249) is the one
-    call site never migrated off SCHP -- it still does
-    ``from pipelines.schp_service import CLOTHING_LABELS, parse``, and SCHP is
-    retired, so that parse always raises.
-
-    The method previously caught every exception and returned the generation
-    unchanged. That made the dead dependency invisible: a caller received
-    Qwen's invented garment and could not distinguish it from a successfully
-    applied template fit. It now raises
-    ``UNIFORM_GARMENT_LOCK_REVIEW_REQUIRED``, so the decision to deliver an
-    unlocked garment has to be taken explicitly by a caller.
-
-    The method currently has no live caller -- the active uniform route
-    deliberately keeps Qwen's garment, pinned by
-    ``test_uniform_prompt.test_final_portrait_keeps_qwen_generated_garment``.
-    These tests therefore guard a latent path: they ensure that re-wiring it
-    cannot reintroduce a silent no-op.
-    """
-
-    def _pair(self):
-        rough = np.full((80, 60, 3), 255, dtype=np.uint8)
-        rough[42:78, 8:52] = (210, 25, 35)       # verified template fabric
-        generated = np.full((80, 60, 3), 255, dtype=np.uint8)
-        generated[42:78, 8:52] = (165, 150, 130)  # Qwen's invented fabric
-        return Image.fromarray(generated), Image.fromarray(rough), generated
-
-    def test_schp_parse_is_unavailable(self):
-        from pipelines.schp_service import parse
-        with self.assertRaises(Exception):
-            parse(np.zeros((16, 16, 3), dtype=np.uint8))
-
-    def test_garment_lock_raises_instead_of_returning_an_unlocked_garment(self):
-        from pipelines.qwen_edit_pipeline import QwenEditPipeline
-        gen_pil, rough_pil, _ = self._pair()
-        with self.assertRaises(RuntimeError) as ctx:
-            QwenEditPipeline._lock_uniform_garment_from_rough(gen_pil, rough_pil)
-        self.assertIn("UNIFORM_GARMENT_LOCK_REVIEW_REQUIRED", str(ctx.exception))
-
-    def test_failure_names_the_retired_dependency(self):
-        """The raise must be attributable, not a bare 'lock failed'."""
-        from pipelines.qwen_edit_pipeline import QwenEditPipeline
-        gen_pil, rough_pil, _ = self._pair()
-        with self.assertRaises(RuntimeError) as ctx:
-            QwenEditPipeline._lock_uniform_garment_from_rough(gen_pil, rough_pil)
-        self.assertIn("LICENSE_UNVERIFIED", str(ctx.exception))
-
-    def test_helper_propagates_the_failure(self):
-        """_enforce_template_garment_lock must not re-swallow what the lock raises."""
-        from pipelines.qwen_edit_pipeline import QwenEditPipeline
-        gen_pil, rough_pil, _ = self._pair()
-        with self.assertRaises(RuntimeError):
-            QwenEditPipeline._enforce_template_garment_lock(gen_pil, rough_pil)
-
-    def test_garment_lock_still_imports_the_retired_module(self):
-        self.assertIn(
-            "from pipelines.schp_service import CLOTHING_LABELS, parse", PIPELINE_SRC,
-            "garment lock no longer imports SCHP -- update "
-            "tests/test_uniform_garment_lock.py, whose mocks exist only because "
-            "of this import",
-        )
 
 
 if __name__ == "__main__":

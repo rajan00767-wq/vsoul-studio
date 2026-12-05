@@ -80,9 +80,6 @@ class PipelineOrchestrator:
         # on any call sites that haven't been updated yet.
         background_removal.warm_up()
 
-    def _get_codeformer(self):
-        raise RuntimeError("COMMERCIAL_LICENSE_BLOCKED: CodeFormer checkpoint loading has been removed")
-
     def _get_controlnet_pipeline(self):
         """Lazily construct the canny-ControlNet SDXL wrapper (shared for
         background regeneration and uniform-swap seam polish)."""

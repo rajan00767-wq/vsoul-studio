@@ -24,7 +24,6 @@ import torch
 from PIL import Image
 from torchvision import transforms
 from utils.logger import get_logger as _get_logger
-from pipelines.schp_service import available as schp_available, fuse_with_birefnet, parse
 
 logger = _get_logger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
@@ -518,28 +517,14 @@ class BackgroundRemovalService:
 
         # ── Guided filter + soft clamps (v3 approach) ────────────────────────
         alpha = _refine_mask(img_arr, mask_r)
+        # schp_labels/source_labels were populated here by the retired SCHP
+        # parser (`use_schp`) for finer foliage/scenery rejection. No
+        # commercially-cleared replacement is wired up yet, so they stay
+        # None; every downstream use already null-checks them and falls
+        # back to the plain BiRefNet matte.
         schp_labels = None
         source_labels = None
         source_arr = None
-        if use_schp and schp_available():
-            try:
-                alpha, schp_labels = fuse_with_birefnet(img_arr, alpha)
-                if source_image is not None:
-                    source_arr = np.array(
-                        source_image.convert("RGB").resize((orig_w, orig_h), Image.LANCZOS)
-                    )
-                    source_labels = parse(source_arr)["labels"]
-                if debug:
-                    Image.fromarray(schp_labels, "L").save(
-                        str(_ddir / "debug_schp_labels.png")
-                    )
-                if job_id:
-                    Image.fromarray(schp_labels, "L").save(
-                        str(_ddir / f"{job_id}_schp_labels.png")
-                    )
-                logger.info("[MASK_FUSION] BiRefNet + SCHP LIP-20 job=%s", job_id or "?")
-            except Exception as exc:
-                logger.warning("SCHP fusion unavailable; retaining BiRefNet matte: %s", exc)
 
         # Keep the network probability map as an independent safety signal.
         # SCHP and scene-colour cleanup are useful for rejecting foliage, but

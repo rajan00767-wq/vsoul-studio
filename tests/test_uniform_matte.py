@@ -16,22 +16,19 @@ def _admitted_parser_modules(parser):
     """Patch the body parser the pipeline actually imports.
 
     These tests used to stub ``pipelines.schp_service.parse``. SCHP is
-    commercially unverified and was retired; every body-parse call site in
-    qwen_edit_pipeline.py now imports
+    commercially unverified, was retired, and its module was deleted; every
+    body-parse call site in qwen_edit_pipeline.py now imports
     ``phase2_planner.parse_body_parts_admitted``. The old stub patched a
     module production no longer imports, so the real admitted parser ran
     against a synthetic fixture it cannot segment and the assertions failed
     while the production logic was correct. Patching the admitted entry point
-    keeps these regressions meaningful without reactivating SCHP.
+    keeps these regressions meaningful.
     """
     return {
         "pipelines.phase2_planner": SimpleNamespace(
             parse_body_parts_admitted=parser,
             get_admitted_face_app=Mock(side_effect=RuntimeError("face app not stubbed")),
         ),
-        # Kept so any residual import of the retired module still resolves to
-        # a stub rather than reaching a restricted loader.
-        "pipelines.schp_service": SimpleNamespace(parse=parser),
     }
 
 

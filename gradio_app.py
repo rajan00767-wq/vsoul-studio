@@ -282,32 +282,10 @@ def _measure_source_shoulder_asymmetry(
     turned. SCHP garment geometry provides an independent, image-based signal
     without inferring gender, age, clothing style or a fixed body shape.
     """
-    try:
-        from pipelines.schp_service import parse as parse_body_parts
-
-        rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
-        labels = parse_body_parts(rgb)["labels"]
-        x1, y1, x2, y2 = (float(value) for value in face_bbox[:4])
-        face_w = max(1.0, x2 - x1)
-        face_h = max(1.0, y2 - y1)
-        center_x = (x1 + x2) * .5
-        garment = np.isin(labels, (5, 6, 7))
-        rows, cols = np.where(garment)
-        left_rows = rows[cols < center_x - face_w * .25]
-        right_rows = rows[cols > center_x + face_w * .25]
-        if left_rows.size < 48 or right_rows.size < 48:
-            return None
-        left_top = float(np.percentile(left_rows, 5))
-        right_top = float(np.percentile(right_rows, 5))
-        asymmetry = abs(left_top - right_top) / face_h
-        logger.info(
-            "[POSE_MEASURE] shoulder_asymmetry=%.3f left_top=%.1f right_top=%.1f",
-            asymmetry, left_top, right_top,
-        )
-        return float(asymmetry)
-    except Exception as pose_error:
-        logger.warning("[POSE_MEASURE] Shoulder check unavailable: %s", pose_error)
-        return None
+    # This measurement needed the retired SCHP parser's garment labels to find
+    # left/right shoulder rows; no commercially-cleared replacement is wired
+    # up yet, so it is unavailable. Callers already treat None as "unmeasured".
+    return None
 
 
 def _run_qwen_2511_uniform_fit(
@@ -939,16 +917,9 @@ def build_qwen_masked_guide(image: Image.Image, bg_desc: str) -> Image.Image:
     # BiRefNet's fine alpha can contain holes in curls and light clothing.
     # Human parsing supplies a solid interior; retain the soft alpha only at
     # the outer contour where it is needed for natural hair edges.
-    try:
-        from pipelines.schp_service import parse
-
-        rgba_arr = np.array(rgba)
-        labels = parse(np.array(source))["labels"]
-        human = labels != 0
-        rgba_arr[:, :, 3][human] = np.maximum(rgba_arr[:, :, 3][human], 248)
-        rgba = Image.fromarray(rgba_arr, "RGBA")
-    except Exception as exc:
-        logger.warning("[QWEN_GUIDE] Human-mask repair skipped: %s", exc)
+    # Human-mask repair needed the retired SCHP parser for a solid interior
+    # mask; no commercially-cleared replacement is wired up yet, so the soft
+    # BiRefNet alpha above is used as-is.
 
     color = str(bg_desc).strip()
     if color.startswith("#") and len(color) == 7:
@@ -996,21 +967,10 @@ def process_natural_studio_restore(
     matte = Image.open(io.BytesIO(rgba_bytes)).convert("RGBA")
     alpha = np.array(matte)[:, :, 3].astype(np.float32) / 255.0
 
-    # Remove vegetation only where the human-part parser explicitly says the
-    # pixel is background.  Never color-key hair, skin, or clothing.
-    try:
-        from pipelines.schp_service import parse
-
-        labels = parse(np.array(source))['labels']
-        hsv = cv2.cvtColor(source_bgr, cv2.COLOR_BGR2HSV)
-        green_vegetation = (
-            (hsv[:, :, 0] >= 32)
-            & (hsv[:, :, 0] <= 92)
-            & (hsv[:, :, 1] >= 55)
-        )
-        alpha[green_vegetation & (labels == 0)] = 0.0
-    except Exception as exc:
-        logger.warning("[NATURAL_STUDIO] Vegetation matte cleanup skipped: %s", exc)
+    # Vegetation-only cleanup needed the retired SCHP parser's background
+    # label to color-key spill without ever touching hair, skin, or clothing;
+    # no commercially-cleared replacement is wired up yet, so this step is
+    # skipped and the plain BiRefNet alpha below is used as-is.
     alpha = cv2.GaussianBlur(alpha, (5, 5), 1.0)[:, :, np.newaxis]
 
     if progress_cb:
@@ -1045,12 +1005,9 @@ def process_natural_studio_restore(
         + np.broadcast_to(bg_bgr, restored_bgr.shape) * (1.0 - alpha)
     ).clip(0, 255).astype(np.uint8)
     # Some matting models return foreground RGB with residual leaf color even
-    # after its alpha is reduced.  Replace those known-background pixels in the
-    # composite itself so a solid studio background remains genuinely solid.
-    try:
-        composite[green_vegetation & (labels == 0)] = bg_bgr.reshape(3).astype(np.uint8)
-    except NameError:
-        pass
+    # after its alpha is reduced. Cleaning that up used the vegetation mask
+    # from the SCHP cleanup above, which is now skipped (see there), so this
+    # extra solid-background pass is skipped too.
 
     if passport_format and passport_format != "Original Dimensions (Enhanced)":
         if progress_cb:
@@ -1688,15 +1645,11 @@ def process_single_enhance(
                 progress(0.10, desc="Analyzing portrait framing and clothing details...")
                 from pipelines.uniform_vl_analyzer import uniform_vl_analyzer
                 vl_brief = uniform_vl_analyzer.analyze_portrait(image)
-                try:
-                    from pipelines.schp_service import parse as parse_body_parts
-                    from pipelines.uniform_composite import measure_source_person_colors
-                    source_labels = parse_body_parts(np.array(image.convert("RGB")))["labels"]
-                    measured_colors = measure_source_person_colors(image, source_labels)
-                    vl_brief["measured_skin_rgb"] = measured_colors.get("skin_rgb")
-                    vl_brief["measured_hair_rgb"] = measured_colors.get("hair_rgb")
-                except Exception as color_error:
-                    logger.warning("[QWEN_ENHANCE] Source color measurement unavailable: %s", color_error)
+                # Measuring source skin/hair RGB needed the retired SCHP
+                # parser's region labels; no commercially-cleared replacement
+                # is wired up yet, so vl_brief["measured_hair_rgb"]/
+                # ["measured_skin_rgb"] stay unset and callers already treat
+                # that as "unmeasured".
             source_gray = cv2.cvtColor(np.array(image.convert("RGB")), cv2.COLOR_RGB2GRAY)
             source_h, source_w = source_gray.shape[:2]
             face_detail_region = source_gray[

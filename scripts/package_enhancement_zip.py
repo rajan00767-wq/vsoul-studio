@@ -57,7 +57,6 @@ INCLUDE_FILES = [
     "pipelines/orchestrator.py",
     "pipelines/gusuq_pipeline.py",
     "pipelines/birefnet_service.py",
-    "pipelines/schp_service.py",
     "pipelines/sdxl_pipeline.py",
     "pipelines/face_masked_retinex.py",
     "pipelines/passport_repair.py",
