@@ -678,3 +678,72 @@ the exact 4 targeted tests confirmed absent from the new failure list and
 (~30), `test_uniform_prompt_budget.py` (3), `test_uniform_review_gate.py`
 (1), `test_upload_alpha.py` (1), and others not yet individually triaged
 this pass. Work continues with the same discipline.
+
+## Round 4 (6 fixed: 45 → 39, one real production bug, zero regressions)
+
+**Real production bug found and fixed:**
+`test_uniform_conditioning_edge.py::test_cleanup_runs_before_qwen_conditioning_composite`
+asserted `self._decontaminate_uniform_conditioning_edge` runs before the
+matte composite. `git log --all -S` on the exact call string
+`"self._decontaminate_uniform_conditioning_edge"` returns nothing across the
+whole history: the method (qwen_edit_pipeline.py:2218, its own docstring
+explains the defect it fixes - SCHP's fused matte hardens antialiased
+fringe pixels just outside hair/ears to near-opaque, so ordinary alpha
+decontamination can't remove the old upload backdrop there) was defined and
+unit-tested in isolation (the other 3 tests in this file, which already
+passed) but **never wired to a caller, ever**. Wired it in at
+qwen_edit_pipeline.py:10778, applied to the SCHP matte's RGBA just before
+`clean_id_result` extraction and the except-branch `matted_rgb` composite
+both consume it, with a log line on repair count. Verified: all 4 tests in
+the file pass, full suite improved with zero regressions.
+
+**Drift fixes (5), all re-derivation against current wording, confirmed via
+`git log --all -S` that no production change was warranted:**
+- `test_uniform_review_gate.py::test_bypass_log_no_longer_claims_a_bypass` -
+  `"Quality warnings on the delivered"` never existed. Re-pinned to the
+  comment that actually documents the rename
+  (`"Keep the measurement, drop the false name"`, qwen_edit_pipeline.py:16334)
+  and `quality_warnings = [`.
+- `test_upload_alpha.py::test_rough_composite_is_not_a_visual_authority` -
+  `generation_primary = primary_person_source` never existed under that
+  name; current default is `generation_primary = Image.fromarray(identity_only_rgb, "RGB")`
+  (qwen_edit_pipeline.py:14056), with the rough composite only used under
+  the opt-in `VSOUL_UNIFORM_ROUGH_PRIMARY` experiment flag (line 14119).
+  Re-pinned to both.
+- `test_uniform_prompt_budget.py::test_neck_lock_is_built_and_used` -
+  `neck_collar_lock` is interpolated into the live prompt exactly once
+  (qwen_edit_pipeline.py:14855); its retained-tail guarantee is carried by a
+  literal restatement of the same facts inside `keep_tail=`
+  (lines 15015-15018), the same pattern as
+  `retained_hair_generation_lock`/`retained_arm_generation_instruction`, not
+  by a second reference to the variable. Re-pinned to `count == 1` plus the
+  restated clauses.
+- `test_uniform_prompt_budget.py::test_source_garment_clause_is_pinned_to_the_retained_tail`
+  and `::test_pinned_clause_names_the_observed_leftovers` - `"None of image
+  1's garment may remain visible."` never existed anywhere
+  (`git log --all -S` finds zero occurrences in any commit). The positive
+  prompt's retained tail actually reads `"replace all image 1 clothing and
+  collar with image 2 uniform fabric."`; the job-30399633 leftover items
+  (pinafore/badge/crest/emblem) are pinned to the **negative** prompt's
+  retained tail (qwen_edit_pipeline.py:15047-15049), not the positive one.
+  Re-pinned both tests to the correct prompt and correct tail.
+- `test_uniform_prompt.py::test_gender_classifiers_are_audit_only_not_generation_conditioning` -
+  the word-prefix VL-prompt compaction this test pinned
+  (`"[UNIFORM_PROMPT] Compacted verbose VL prompt"`,
+  `"prefix_limit = max(1, 360 - len(finish_words))"`) was retired at
+  `0d2336c` in favour of token-budget trimming
+  (`fit_prompt_to_token_budget`, line 111). Re-pinned to the two call sites
+  that replaced it (`generated_prompt = fit_prompt_to_token_budget(`,
+  `generation_negative_prompt = fit_prompt_to_token_budget(`), both inside
+  the AST-extracted route so they're reachable by this test's own
+  extraction scope.
+
+Verified: all touched modules pass individually, full suite 45 → 39
+failures, 995 → 1001 passing, zero regressions by inspection (every
+targeted test confirmed off the new failure list, no new failures appear).
+
+**Remaining: 39 failures**, almost entirely `test_uniform_prompt.py`.
+Deliberately left and already confirmed in earlier rounds: 2
+`test_accessory_v2.py` (self-documented known defect), 3
+`test_studio_quality_gates.py` (YuNet/InsightFace calibration gap), 1
+`test_pose_analyzer.py` (P5-blocked licensing). Work continues per-test.

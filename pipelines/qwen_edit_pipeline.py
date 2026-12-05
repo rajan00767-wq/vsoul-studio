@@ -10778,6 +10778,26 @@ class QwenEditPipeline:
             conditioning_rgb = np.asarray(
                 person_conditioning.convert("RGB"), dtype=np.float32,
             )
+            # The SCHP-fused matte above promotes the antialiased pixels just
+            # outside hair/ears to nearly-opaque (see
+            # _decontaminate_uniform_conditioning_edge's own docstring), so
+            # ordinary alpha decontamination can't remove the old upload
+            # backdrop fringe there. Defined but never called until now --
+            # strip it from this RGBA matte before anything downstream
+            # (clean_id_result extraction or the except-branch composite)
+            # conditions Qwen on it.
+            _edge_rgba = np.dstack([
+                conditioning_rgb.astype(np.uint8),
+                (matte_alpha[:, :, 0] * 255).astype(np.uint8),
+            ])
+            _edge_rgba, _edge_repaired = self._decontaminate_uniform_conditioning_edge(_edge_rgba)
+            if _edge_repaired:
+                conditioning_rgb = _edge_rgba[:, :, :3].astype(np.float32)
+                matte_alpha = (_edge_rgba[:, :, 3:4].astype(np.float32) / 255.0)
+                logger.info(
+                    "[UNIFORM_CONDITIONING] Decontaminated %d hardened fringe "
+                    "pixel(s) from the conditioning matte edge", _edge_repaired,
+                )
             # Run clean garment-free identity layer extraction before Qwen diffusion
             # Extracts independent masks for face, ears, neck, hair, accessories, and garments;
             # prevents original garment contamination from entering Qwen conditioning;

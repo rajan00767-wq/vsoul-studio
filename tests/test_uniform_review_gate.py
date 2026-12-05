@@ -116,8 +116,13 @@ class GateHonestyTests(unittest.TestCase):
         self.assertIn('visual_review["quality_warnings"] = quality_warnings', PIPELINE)
 
     def test_bypass_log_no_longer_claims_a_bypass(self):
+        # "Quality warnings on the delivered..." never existed; current
+        # production names the rename directly in its own comment
+        # (qwen_edit_pipeline.py:16334-16339): "Keep the measurement, drop
+        # the false name. These are quality warnings... not a gate."
         self.assertNotIn("Bypassed blocking failure", PIPELINE)
-        self.assertIn("Quality warnings on the delivered", PIPELINE)
+        self.assertIn("Keep the measurement, drop the false name", PIPELINE)
+        self.assertIn("quality_warnings = [", PIPELINE)
 
     def test_neck_is_measured_and_recorded(self):
         self.assertIn("measure_exposed_neck", PIPELINE)
