@@ -592,7 +592,28 @@ not newly discovered):**
   (`COMMERCIAL_LICENSE_BLOCKED`, retired facial landmark/identity model).
   Licensing decision, not engineering.
 
-**Remaining: 57 failures** (down from 76). Still open: most of
+**Real production bug found and fixed (57 → 55, zero regressions):**
+`retained_hair_generation_lock` (qwen_edit_pipeline.py:14727) and
+`retained_arm_generation_instruction` (qwen_edit_pipeline.py:14391) are both
+built as short, trim-survivable restatements of the hair/accessory and
+arm-generation contracts — the comment directly above
+`compact_hair_generation_lock` (qwen_edit_pipeline.py:14709-14713) says
+explicitly: "Keep literal visual organization plus the upload-specific
+count, sides and endpoints in both the prompt body **and its retained
+tail**." Neither variable was ever referenced again after being built:
+`fit_prompt_to_token_budget`'s `keep_tail=` at the positive-prompt call site
+(qwen_edit_pipeline.py:15009-15020) only carried the collar/fit/neck/garment
+clauses. This is a real gap, not drift — if the assembled prompt ever
+exceeds the 512-token budget, the hair-accessory and arm-generation
+guarantees these two variables exist for could be silently dropped exactly
+the way job 5a1bbeaa's neck/pose/sleeve contract was lost (the bug this same
+trimming mechanism's own docstring was written to prevent). Fixed by adding
+both to `keep_tail`. Verified against the two tests that pin this
+(`test_uniform_dynamic_only::test_dynamic_prompt_retains_literal_tied_hair_geometry`,
+`test_uniform_arm_guide::test_arm_instruction_survives_prompt_budget_trimming`)
+plus the full suite (57 → 55, zero regressions by JUnit set-difference).
+
+**Remaining: 55 failures** (down from 76). Still open: most of
 `test_uniform_prompt.py`, all of `test_uniform_dynamic_only.py`,
 `test_uniform_prompt_budget.py`, `test_uniform_review_gate.py`,
 `test_upload_alpha.py`, `test_uniform_arm_guide.py`,
