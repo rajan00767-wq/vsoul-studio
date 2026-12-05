@@ -6,8 +6,10 @@ Job data is stored as Redis hash at key ai:job:{job_id} or in memory when Redis 
 Queue is a priority-aware Redis list or memory list.
 """
 import json
+import os
 import time
 import logging
+from pathlib import Path
 
 import numpy as np
 
@@ -504,5 +506,22 @@ def active_workers() -> int:
     return 1
 
 
-def worker_heartbeat() -> None:
-    pass
+_HEARTBEAT_PATH = Path("logs/heartbeat.json")
+
+
+def worker_heartbeat(job_id: str | None = None, status: str = "idle") -> None:
+    """Write a liveness signal an external watchdog can check for staleness.
+
+    Deliberately a plain local file write with no Redis dependency -- this
+    exists to catch a process-level hang (CUDA driver wedge, C-extension
+    deadlock) that the Redis-backed job store can't detect by itself, so it
+    must stay as resilient as, or more resilient than, the in-memory
+    fallback it reports alongside.
+    """
+    try:
+        _HEARTBEAT_PATH.parent.mkdir(exist_ok=True)
+        _HEARTBEAT_PATH.write_text(json.dumps({
+            "ts": time.time(), "job_id": job_id, "status": status, "pid": os.getpid(),
+        }))
+    except OSError:
+        pass

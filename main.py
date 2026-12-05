@@ -292,6 +292,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                     message=desc or "Enhancing portrait…",
                     _last_update=str(time.time()),
                 )
+                _js.worker_heartbeat(job_id, status="processing")
 
             _cb(0.05, "Preparing portrait…")
 
@@ -472,6 +473,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                     message=desc or "Fitting school uniform…",
                     _last_update=str(time.time()),
                 )
+                _js.worker_heartbeat(job_id, status="processing")
 
             from pipelines import phase2_planner as _p2
 
@@ -696,6 +698,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                 if extra:
                     fields.update(extra)
                 _js.update_job(job_id, **fields)
+                _js.worker_heartbeat(job_id, status="processing")
 
             _js.update_job(
                 job_id,
@@ -825,7 +828,7 @@ async def _queue_worker_loop():
     loop = asyncio.get_event_loop()
     while True:
         try:
-            _js.worker_heartbeat()
+            _js.worker_heartbeat(status="idle")
 
             # Pop next job from queue with 1s timeout
             job_id = await loop.run_in_executor(None, _js.pop_from_queue, 1)
@@ -842,6 +845,7 @@ async def _queue_worker_loop():
                 continue
 
             logger.info("[QUEUE_WORKER] Processing job %s strictly 1-by-1", job_id)
+            _js.worker_heartbeat(job_id, status="processing")
             await _execute_queued_job(job_id, job)
 
         except asyncio.CancelledError:
@@ -859,6 +863,16 @@ async def lifespan(app: FastAPI):
     logger.info("[STARTUP] Output dir: %s", OUTPUTS_DIR.absolute())
     logger.info("[STARTUP] Redis: %s", "OK" if _js.health_check() else "UNAVAILABLE")
     logger.info("[STARTUP] Queue length on start: %d", _js.queue_length())
+
+    # Lets an external watchdog (see run_watchdog.ps1) find and kill this
+    # exact process if the GPU worker ever wedges in a way no in-process
+    # mechanism can recover from -- a hung thread can't be cancelled, only
+    # the whole process killed and restarted.
+    try:
+        Path("logs").mkdir(exist_ok=True)
+        Path("logs/server.pid").write_text(str(os.getpid()))
+    except OSError:
+        logger.warning("[STARTUP] Could not write logs/server.pid; external watchdog cannot target this process")
 
     cleanup_task = asyncio.create_task(_cleanup_loop())
     worker_task = asyncio.create_task(_queue_worker_loop())
