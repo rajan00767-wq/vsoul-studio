@@ -1117,12 +1117,74 @@ guard, and the pattern-repeat fact — all now wired into the live prompt).
 
 | Test | Reason |
 |---|---|
-| `test_accessory_v2.py::test_all_negatives_clean_across_both_suites` | self-documented known defect |
-| `test_accessory_v2.py::test_texture_evidence_fixes_the_checked_leaks` | self-documented known defect |
-| `test_studio_quality_gates.py::test_00_clean_baseline_passes_all_studio_gates` | YuNet/InsightFace geometry-convention gap |
-| `test_studio_quality_gates.py::test_01_excessive_head_roll` | same gap: 18° roll measures 14.46° under YuNet's 5-point landmarks |
-| `test_studio_quality_gates.py::test_08_facial_geometry_distortion` | same gap: injected warp measures under the 0.040 threshold |
+| `test_accessory_v2.py::test_all_negatives_clean_across_both_suites` | self-documented known defect, see Round N+1 note below |
+| `test_accessory_v2.py::test_texture_evidence_fixes_the_checked_leaks` | self-documented known defect, see Round N+1 note below |
+| `test_studio_quality_gates.py::test_08_facial_geometry_distortion` | YuNet/InsightFace geometry-convention gap, see Round N+1 note below |
 | `test_pose_analyzer.py::test_pose_analysis_and_reposing_artifacts` | P5-blocked: semantic segmentation licensing decision |
 
 No test was deleted, skipped, or relaxed anywhere in this entire pass. No
 threshold was invented. This closes the complete P4-E/P4-F brief.
+
+## Round N+1 — 2 of 5 fixed, 3 re-diagnosed more precisely
+
+**Fixed** (commit `285a931`, full suite 1012/5/12 -> 1014/3/12, zero
+regressions):
+
+- `test_studio_quality_gates.py::test_00_clean_baseline_passes_all_studio_gates`
+  and `test_01_excessive_head_roll` — were one gate's real bug plus one
+  measurement-precision bug, not calibration drift that needed new thresholds:
+  - `face_neck_lighting_mismatch` sampled a fixed-fraction neck ROI that, on
+    YuNet's bbox convention, reaches onto the uniform collar fabric instead of
+    neck skin (measured: 46.2 vs a 40.0 threshold). Restricted the sample to
+    skin-toned (YCrCb) pixels, same test already used elsewhere in this
+    function — drops to 0.3. Fixes the measurement, not the threshold.
+  - `excessive_head_roll`'s YuNet 2-keypoint roll estimate is multi-degree
+    noisy (an 18° injected rotation measured 14.46°). Swapped to the resident
+    MediaPipe FaceLandmarker's 3D-transform roll (already used for pose
+    elsewhere in this codebase): accurate to ~0.1-0.4° on the same injected
+    rotations, stable under benign brightness/contrast changes. YuNet kps kept
+    as fallback when MediaPipe finds no face.
+
+**Still red, re-diagnosed, left alone on purpose:**
+
+- `test_08_facial_geometry_distortion` — `geometry_rmse` (shared by this gate
+  and three others: `collar_registration_failure`, `incompatible_garment_
+  registration`, `collar_landmark_rmse`) is measured from YuNet's 5-point
+  keypoints, whose natural no-defect floor against the real baseline pair is
+  ~0.0004 — the 0.040/0.025/0.055 thresholds on all four gates assume that
+  floor. Swapping to MediaPipe's 478-point landmarks (prototyped, not
+  committed) fixes this one gate's precision but raises the natural floor to
+  ~0.018-0.02, which would silently loosen the other three gates unless their
+  thresholds are re-derived together against real fixtures. Not done here —
+  scoped as a single follow-up task: "re-derive all four geometry_rmse gate
+  thresholds together under a MediaPipe-478 measurement, against real PA_0X
+  photos, not synthetic fixtures."
+
+- `test_accessory_v2.py` (2 tests) — **not** the merged-component problem §7
+  of `V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md` describes. Traced to the
+  exact component: an 870px patch of plain garment-check pattern near the
+  hairline (bbox 72x15px, no accessory present at all in this fixture) scores
+  +2.129 (touches_hair +1.0, inside_hair_band +0.46, rgb_boundary +0.7) against
+  only -0.559 of `garment_continuity`'s contested-near-hair discount. Two
+  texture cues meant to catch exactly this (`pattern_continuity`,
+  `lattice_membership`) both fail to separate it from genuine positives on
+  this fixture:
+  - `pattern_continuity` measures 0.48 for the leak; real positive fixtures in
+    `POSITIVES_V2` measure 0.10-0.45 — the ranges overlap, so no clean
+    threshold exists between them on this fixture set alone.
+  - `lattice_membership` returns 0.0 (inert) for the leak: its own-region
+    period autocorrelation on the component's 14px-tall strip returns 20px
+    against the garment's real 8px period (outside the ±2px/25% tolerance),
+    so the "region repeats the garment's period" requirement never fires. This
+    is period-detection noise on a small, thin, anisotropic region, not the
+    axis-gating bug it was first suspected to be (the height/width span check
+    is already an OR, both axes were in fact being evaluated).
+  - Any fix here (loosening the lattice-period tolerance, or weighting
+    `pattern_continuity` differently) needs verification against the real
+    PA_04 bow photo, not just synthetic fixtures — that photo is exactly what
+    `lattice_membership`'s existing tolerance was last tuned against (see
+    `V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md` §5), and this session had
+    no access to it. Scoped as a follow-up: "loosen lattice_membership's own-
+    region period-match tolerance for small/thin regions, re-verify against
+    the real PA_04 bow fixture and the full 22-fixture synthetic suite
+    together."
