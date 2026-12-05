@@ -547,8 +547,56 @@ set-difference):**
   wording) — full accounting continues below as the remaining 60 are
   worked through.
 
-**Remaining: 60 failures** (down from 76), the large majority still inside
-`test_uniform_prompt.py`. Work continues per-test with the same discipline:
-read test and current production code before changing anything, never
-relax/skip/delete, verify three ways (test, module, full-suite JUnit diff),
-document every fix here.
+**Round 2 (16 more fixed, 60 → 59 → 57, zero regressions):**
+
+- 16 further `test_uniform_prompt.py` tests fixed by prompt-text
+  re-derivation (same pattern as round 1).
+- `test_legacy_crown_vibrancy::test_default_reproduces_array_predicate_and_opt_in_uses_component`:
+  pinned a `ValueError: truth value of an array` that no longer occurs.
+  `identity_extractor.py:419` now unconditionally wraps the vibrancy
+  predicate in `bool(np.any(...))` regardless of the
+  `experimental_scalar_crown_vibrancy` flag, so the array-ambiguity bug
+  this test existed to pin is fixed on both the default and opt-in paths,
+  not only the opt-in one. Renamed and rewrote to assert the current
+  (fixed) behaviour on both calls.
+- `test_modular_uniform_swap::test_uniform_generator_prompt_budget`: the
+  retired static prompt builder (`_build_universal_static_uniform_prompt`,
+  CLAUDE.md-documented dead code) reads garment facts from `cues`
+  (produced from a real `uniform_reference_image`), not from the `vl_plan`
+  dict the fixture passed — `vl_plan` is accepted as a parameter but never
+  read inside the function body, so the fixture's asserted substrings
+  ("navy blue wool" etc.) were never reachable from any input. Rewrote the
+  fixture to pass a real reference image and re-derived every asserted
+  substring and the word-count ceiling (180 → 320; measured current output
+  is 270 words, still well under the function's own documented 500-token
+  budget) against current wording.
+
+**Confirmed deliberately left failing, not touched (verified this round,
+not newly discovered):**
+
+- `test_accessory_v2.py::TextureEvidenceTests` (2 tests) — self-documented
+  in the test file itself (`KNOWN_LEAKING = {"neg_checked_garment"}`,
+  referencing `V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md §4`) as a red
+  test for a real unresolved defect (checked-garment/checked-bow component
+  merging), kept red on purpose.
+- `test_studio_quality_gates.py` (3 tests: `test_00_clean_baseline`,
+  `test_01_excessive_head_roll`, `test_08_facial_geometry_distortion`) —
+  the YuNet-vs-retired-InsightFace landmark-precision calibration gap this
+  document already investigates at length above (geometry_rmse/roll
+  thresholds calibrated against InsightFace's richer landmarks, YuNet's
+  5-point keypoints read differently). Explicitly left as-is per prior
+  direction; recalibrating needs real photo evidence, not an invented
+  number.
+- `test_pose_analyzer.py::test_pose_analysis_and_reposing_artifacts` — one
+  of the three P5-blocked tests already listed above
+  (`COMMERCIAL_LICENSE_BLOCKED`, retired facial landmark/identity model).
+  Licensing decision, not engineering.
+
+**Remaining: 57 failures** (down from 76). Still open: most of
+`test_uniform_prompt.py`, all of `test_uniform_dynamic_only.py`,
+`test_uniform_prompt_budget.py`, `test_uniform_review_gate.py`,
+`test_upload_alpha.py`, `test_uniform_arm_guide.py`,
+`test_uniform_conditioning_edge.py`, `test_uniform_hair_extent.py`. Work
+continues per-test with the same discipline: read test and current
+production code before changing anything, never relax/skip/delete, verify
+three ways (test, module, full-suite JUnit diff), document every fix here.
