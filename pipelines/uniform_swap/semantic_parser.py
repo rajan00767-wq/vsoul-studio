@@ -119,64 +119,11 @@ class SemanticParser:
 
         return result
 
-    def parse_generated(
-        self,
-        image: Union[np.ndarray, Image.Image],
-        face_bbox: Optional[Tuple[float, float, float, float]] = None,
-        job_id: str = "default",
-        force_refresh: bool = False,
-    ) -> Dict[str, Any]:
-        """Perform unified single-pass segmentation on the generated Qwen candidate.
-
-        Returns:
-            Dict containing:
-                - 'schp_labels': (H, W) uint8
-                - 'schp_probs': (20, H, W) float32
-                - 'bisenet_res': Dict with 'parsing', 'neck_mask', etc.
-                - 'bisenet_parsing': (H, W) uint8
-                - 'image_rgb': (H, W, 3) uint8
-        """
-        if isinstance(image, Image.Image):
-            pil_img = image.convert("RGB")
-            rgb_arr = np.asarray(pil_img, dtype=np.uint8)
-        else:
-            rgb_arr = image.astype(np.uint8)
-            pil_img = Image.fromarray(rgb_arr, "RGB")
-
-        cache_key = f"{job_id}_gen_{_compute_image_hash(rgb_arr)}"
-        with self._lock:
-            if not force_refresh and job_id in self._cache and cache_key in self._cache[job_id]:
-                logger.debug("[SEMANTIC_PARSER] Cache hit for generated frame (job=%s)", job_id)
-                return self._cache[job_id][cache_key]
-
-        logger.info("[SEMANTIC_PARSER] Running single-pass segmentation for generated (job=%s)", job_id)
-
-        from pipelines.schp_service import parse as parse_schp
-        schp_res = parse_schp(rgb_arr, return_probabilities=True)
-        schp_labels = schp_res["labels"].astype(np.uint8)
-        schp_probs = schp_res.get("probabilities")
-
-        from pipelines.qwen_edit_pipeline import QwenEditPipeline
-        if face_bbox is None:
-            w, h = pil_img.size
-            face_bbox = (w * 0.25, h * 0.15, w * 0.75, h * 0.55)
-        bisenet_res = QwenEditPipeline.deduct_neck_and_shoulders_bisenet(pil_img, face_bbox=face_bbox)
-
-        result: Dict[str, Any] = {
-            "schp_labels": schp_labels,
-            "schp_probs": schp_probs,
-            "bisenet_res": bisenet_res,
-            "bisenet_parsing": bisenet_res.get("parsing"),
-            "image_rgb": rgb_arr,
-            "image_pil": pil_img,
-        }
-
-        with self._lock:
-            if job_id not in self._cache:
-                self._cache[job_id] = {}
-            self._cache[job_id][cache_key] = result
-
-        return result
+    # parse_generated (unified segmentation for a generated Qwen candidate)
+    # was removed: it called the retired SCHP parser unconditionally, had
+    # zero live callers (only throwaway scripts), and no commercially-
+    # cleared replacement is wired up yet. `parse_source` above already
+    # migrated to the admitted YuNet/BiSeNet/BiRefNet stack.
 
 
 # Global singleton parser

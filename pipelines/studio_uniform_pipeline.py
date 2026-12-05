@@ -689,13 +689,10 @@ class StudioUniformPipeline:
         tw, th = person.size
         p_arr = np.array(person.convert("RGB"))
         u_arr = np.array(uniform_reference.convert("RGB"))
+        # labels/u_labels would come from the retired SCHP parser; no
+        # commercially-cleared replacement is wired up yet, so the
+        # face-geometry-only mask below is always used.
         labels = u_labels = None
-        try:
-            from pipelines.schp_service import parse as schp_parse
-            labels = schp_parse(p_arr)["labels"]
-            u_labels = schp_parse(u_arr)["labels"]
-        except Exception as e:
-            logger.warning("[StudioUniform] SCHP for try-on mask skipped: %s", e)
 
         metrics = _detect_face_metrics(p_arr)
         mask = np.zeros((th, tw), dtype=np.uint8)

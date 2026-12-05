@@ -58,15 +58,10 @@ class VTONCompositor:
         self._schp_service = None
 
     def _get_schp(self):
-        if self._schp_service is None:
-            try:
-                from pipelines import schp_service
-                if schp_service.available():
-                    self._schp_service = schp_service
-                    logger.info("[VTONCompositor] SCHP semantic segmentation service ready")
-            except Exception as e:
-                logger.warning("[VTONCompositor] SCHP service unavailable: %s", e)
-        return self._schp_service
+        # SCHP's pretrained weights have unresolved commercial-redistribution
+        # licensing (see MODEL_LICENSE_REGISTRY.md) and the runtime module was
+        # removed; no commercially-cleared replacement is wired up yet.
+        return None
 
     def generate_tryon_mask(
         self,
@@ -170,25 +165,14 @@ class VTONCompositor:
             person_rgba_raw = person_pil.convert("RGBA")
 
         try:
-            # Check if uniform template contains a person/face; extract ONLY the garment with SCHP
-            u_arr_raw = np.array(uniform_pil.convert("RGB"))
-            from pipelines import schp_service
-            u_parsed = schp_service.parse(u_arr_raw)
-            u_labels = u_parsed["labels"]
-            # Clothing labels: UpperClothes (5), Dress (6), Coat/Jacket (7), Jumpsuit (10), Scarf/Tie (11), Skirt (12)
-            u_clothing_mask = np.isin(u_labels, [5, 6, 7, 10, 11, 12]).astype(np.uint8) * 255
-
-            if np.sum(u_clothing_mask > 0) > 1000:
-                # Keep only the garment, completely removing the other person's face/neck
-                kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-                u_clothing_mask = cv2.dilate(u_clothing_mask, kernel, iterations=1)
-                uniform_rgba_raw = Image.fromarray(np.dstack([u_arr_raw, u_clothing_mask]), "RGBA")
-                logger.info("[VTONCompositor] Extracted uniform garment from person template using SCHP")
-            else:
-                buf_u = BytesIO()
-                uniform_pil.save(buf_u, format="PNG")
-                u_cutout_bytes = background_removal.remove_background(buf_u.getvalue())
-                uniform_rgba_raw = Image.open(BytesIO(u_cutout_bytes)).convert("RGBA")
+            # Extracting only the garment from a person/face-bearing template
+            # needed SCHP's clothing labels; no commercially-cleared
+            # replacement is wired up yet, so this always uses plain
+            # background removal on the whole template image.
+            buf_u = BytesIO()
+            uniform_pil.save(buf_u, format="PNG")
+            u_cutout_bytes = background_removal.remove_background(buf_u.getvalue())
+            uniform_rgba_raw = Image.open(BytesIO(u_cutout_bytes)).convert("RGBA")
         except Exception as e:
             logger.warning("[VTONCompositor] Uniform background removal fallback: %s", e)
             uniform_rgba_raw = uniform_pil.convert("RGBA")

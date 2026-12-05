@@ -23,7 +23,6 @@ ACTIVE_PIPELINES = (
     "qwen_edit_pipeline.py",
     "qwen_studio_background.py",
     "birefnet_service.py",
-    "schp_service.py",
     "uniform_vl_analyzer.py",
     "phase2_planner.py",
     "adaptive_lighting.py",

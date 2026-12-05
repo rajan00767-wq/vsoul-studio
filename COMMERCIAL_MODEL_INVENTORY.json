@@ -50,7 +50,9 @@
       "name": "CodeFormer (codeformer.pth)",
       "license": "S-Lab License 1.0 (Non-Commercial)",
       "commercial_rights": false,
-      "status": "BLOCKED"
+      "status": "BLOCKED",
+      "runtime_code_removed": true,
+      "used_in": []
     },
     {
       "name": "InsightFace (buffalo_l, inswapper_128.onnx)",
@@ -69,11 +71,8 @@
       "commercial_rights": false,
       "redistribution_verified": false,
       "status": "LICENSE_UNVERIFIED",
-      "used_in": [
-        "Uniform Swap",
-        "Enhance",
-        "Bulk"
-      ]
+      "used_in": [],
+      "runtime_code_removed": true
     },
     {
       "name": "SCHP LIP (schp-lip-20.onnx)",
@@ -86,7 +85,8 @@
       "commercial_rights": false,
       "redistribution_verified": false,
       "status": "LICENSE_UNVERIFIED",
-      "used_in": []
+      "used_in": [],
+      "runtime_code_removed": true
     },
     {
       "name": "SCHP LIP (schp-lip-20.onnx.data)",
@@ -99,7 +99,8 @@
       "commercial_rights": false,
       "redistribution_verified": false,
       "status": "LICENSE_UNVERIFIED",
-      "used_in": []
+      "used_in": [],
+      "runtime_code_removed": true
     },
     {
       "name": "SCHP LIP (schp-lip-20-int8-static.onnx)",
@@ -112,7 +113,8 @@
       "commercial_rights": false,
       "redistribution_verified": false,
       "status": "LICENSE_UNVERIFIED",
-      "used_in": []
+      "used_in": [],
+      "runtime_code_removed": true
     },
     {
       "name": "SCHP LIP (exp-schp-201908261155-lip.pth)",
@@ -125,7 +127,8 @@
       "commercial_rights": false,
       "redistribution_verified": false,
       "status": "LICENSE_UNVERIFIED",
-      "used_in": []
+      "used_in": [],
+      "runtime_code_removed": true
     },
     {
       "name": "SCHP ATR (exp-schp-201908301523-atr.pth)",
@@ -138,25 +141,32 @@
       "commercial_rights": false,
       "redistribution_verified": false,
       "status": "LICENSE_UNVERIFIED",
-      "used_in": []
+      "used_in": [],
+      "runtime_code_removed": true
     },
     {
       "name": "CatVTON try-on checkpoints",
       "license": "CC-BY-NC-SA-4.0",
       "commercial_rights": false,
-      "status": "BLOCKED"
+      "status": "BLOCKED",
+      "runtime_code_removed": true,
+      "used_in": []
     },
     {
       "name": "Qwen2.5-VL-3B-Instruct",
       "license": "Qwen Research License",
       "commercial_rights": false,
-      "status": "BLOCKED"
+      "status": "BLOCKED",
+      "runtime_code_removed": true,
+      "used_in": []
     },
     {
       "name": "FASHN Human Parser SegFormer-B4 checkpoint",
       "license": "NVIDIA SegFormer noncommercial terms",
       "commercial_rights": false,
-      "status": "BLOCKED"
+      "status": "BLOCKED",
+      "runtime_code_removed": true,
+      "used_in": []
     }
   ]
 }

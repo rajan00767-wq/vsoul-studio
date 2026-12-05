@@ -87,7 +87,6 @@ class PhotoRestorationService:
 
     def __init__(self):
         self._gfpgan = None
-        self._codeformer = None
         self._device = "cuda" if torch.cuda.is_available() else "cpu"
 
     @staticmethod
@@ -123,37 +122,15 @@ class PhotoRestorationService:
     def preserve_source_clothing(
         orig_bgr: np.ndarray, enhanced_bgr: np.ndarray, strength: float = 0.72
     ) -> np.ndarray:
-        """Protect garment colour while retaining the enhanced garment luminance and texture."""
-        if orig_bgr.shape[:2] != enhanced_bgr.shape[:2]:
-            orig_bgr = cv2.resize(orig_bgr, (enhanced_bgr.shape[1], enhanced_bgr.shape[0]), interpolation=cv2.INTER_LANCZOS4)
-        try:
-            from pipelines.schp_service import CLOTHING_LABELS, parse
+        """Protect garment colour while retaining the enhanced garment luminance and texture.
 
-            source_rgb = cv2.cvtColor(orig_bgr, cv2.COLOR_BGR2RGB)
-            labels = parse(source_rgb)["labels"]
-            clothing = np.isin(labels, tuple(CLOTHING_LABELS)).astype(np.uint8) * 255
-            if cv2.countNonZero(clothing) < 120:
-                return enhanced_bgr
-            clothing = cv2.dilate(
-                clothing,
-                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
-                iterations=1,
-            )
-            alpha = cv2.GaussianBlur(clothing, (9, 9), 2.0).astype(np.float32) / 255.0
-            alpha = (alpha * float(np.clip(strength, 0.0, 1.0)))[:, :, np.newaxis]
-
-            # Copying the source BGR pixels made every uniform retain its old,
-            # low-resolution texture.  Keep the source chroma to prevent a colour
-            # shift, but retain the generated lightness/detail from the restoration.
-            source_lab = cv2.cvtColor(orig_bgr, cv2.COLOR_BGR2LAB)
-            enhanced_lab = cv2.cvtColor(enhanced_bgr, cv2.COLOR_BGR2LAB)
-            colour_locked_lab = enhanced_lab.copy()
-            colour_locked_lab[:, :, 1:] = source_lab[:, :, 1:]
-            colour_locked = cv2.cvtColor(colour_locked_lab, cv2.COLOR_LAB2BGR)
-            return (colour_locked.astype(np.float32) * alpha + enhanced_bgr.astype(np.float32) * (1.0 - alpha)).clip(0, 255).astype(np.uint8)
-        except Exception as exc:
-            logger.warning("[CLOTHING_LOCK] Source garment preservation skipped: %s", exc)
-            return enhanced_bgr
+        This needed the retired SCHP parser's clothing labels to locate the
+        garment region; no commercially-cleared replacement is wired up yet,
+        so it is currently a pass-through. Callers (e.g. the enhancement
+        route's `preserve_source_clothing=True` branch) keep working, just
+        without this extra colour lock.
+        """
+        return enhanced_bgr
 
     @staticmethod
     def preserve_source_hair_accessories(orig_pil: Image.Image, enhanced_pil: Image.Image) -> Image.Image:
@@ -943,80 +920,13 @@ class PhotoRestorationService:
                     directional_mean,
                 )
 
-                # Extend the same illumination-only correction to visible
-                # neck and body skin.  A fixed oval cannot cover those areas,
-                # and a plain colour threshold can damage warm uniforms. SCHP
-                # supplies semantic face/arm/leg candidates; face-relative
-                # chroma then admits the neck while rejecting clothing. This
-                # remains dynamic for children/adults and every crop/pose.
-                try:
-                    from pipelines.schp_service import parse as parse_body_parts
-
-                    rgb_for_parse = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                    labels = parse_body_parts(rgb_for_parse)["labels"]
-                    semantic_limbs = np.isin(labels, (14, 15, 16, 17))
-                    face_seed = (labels == 13) & inner
-                    if int(face_seed.sum()) < 96:
-                        face_seed = inner
-                    face_a = float(np.median(lab[:, :, 1][face_seed]))
-                    face_b = float(np.median(lab[:, :, 2][face_seed]))
-                    chroma_distance = np.sqrt(
-                        (lab[:, :, 1] - face_a) ** 2
-                        + (lab[:, :, 2] - face_b) ** 2
-                    )
-
-                    chroma_skin = chroma_distance <= 24.0
-                    # Normalize exposed limbs independently. Do not flatten
-                    # the neck vertically: the natural chin-to-neck falloff is
-                    # legitimate studio shading, and treating it as a body
-                    # hotspot creates a visible horizontal seam. Qwen's clean
-                    # generated neck remains authoritative.
-                    body_skin = semantic_limbs & chroma_skin & ~backdrop_pixels
-                    body_skin = cv2.morphologyEx(
-                        body_skin.astype(np.uint8), cv2.MORPH_OPEN,
-                        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
-                    ).astype(bool)
-                    if int(body_skin.sum()) >= 96:
-                        body_alpha = cv2.GaussianBlur(
-                            body_skin.astype(np.uint8) * 255,
-                            (0, 0), max(4.0, face_w * .025),
-                        ).astype(np.float32) / 255.0
-                        # Blend continuously into the face correction. A hard
-                        # face-mask subtraction created a horizontal exposure
-                        # seam beneath the chin on close passport crops.
-                        body_alpha *= np.clip(1.0 - face_alpha, 0.0, 1.0)
-                        body_alpha[backdrop_pixels] = 0.0
-                        body_illumination = cv2.GaussianBlur(
-                            lab[:, :, 0], (0, 0), max(9.0, face_w * .11),
-                        )
-                        body_values = body_illumination[body_skin]
-                        body_spread = float(
-                            np.percentile(body_values, 90)
-                            - np.percentile(body_values, 10)
-                        )
-                        if body_spread >= 14.0:
-                            body_target = float(np.median(body_values))
-                            body_correction = np.clip(
-                                body_target - body_illumination, -22.0, 18.0,
-                            )
-                            lab[:, :, 0] += body_correction * body_alpha * .52
-
-                            # Remove only local excess warm glare relative to
-                            # this person's own face chroma; do not impose a
-                            # fixed complexion or alter normally lit skin.
-                            warm_excess = np.clip(
-                                lab[:, :, 2] - (face_b + 7.0), 0.0, 12.0,
-                            )
-                            lab[:, :, 2] -= warm_excess * body_alpha * .34
-                            logger.info(
-                                "[LIGHTING] Normalized visible neck/body sunlight "
-                                "(spread=%.1f)", body_spread,
-                            )
-                except Exception as body_error:
-                    logger.warning(
-                        "[LIGHTING] Visible body-skin correction skipped: %s",
-                        body_error,
-                    )
+                # Extending the same illumination-only correction to visible
+                # neck/body skin needed the retired SCHP parser for semantic
+                # limb candidates (face-relative chroma then admitted the
+                # neck while rejecting clothing). No commercially-cleared
+                # replacement is wired up yet, so this extension is skipped;
+                # the face-only correction above still applies.
+                pass
             logger.info(
                 "[LIGHTING] Tamed hotspots and normalized face illumination (mean=%.1f)",
                 face_correction,
@@ -1159,112 +1069,11 @@ class PhotoRestorationService:
                 lab[:, :, channel] += correction_colour * colour_alpha * .82
 
             # The same direct light often continues beyond the detected face
-            # onto the crown, neck and exposed upper-body skin.  Correct those
-            # semantic regions in the same pass so the face is not left evenly
-            # lit above a sunlit neck/chest.  Every target tone is measured
-            # from this generated portrait; no complexion or hair colour is
-            # hard-coded and no source-background pixels are copied.
-            try:
-                from pipelines.schp_service import parse as parse_body_parts
-
-                labels = parse_body_parts(rgb)["labels"]
-                low_l = cv2.GaussianBlur(
-                    lab[:, :, 0], (0, 0), max(8.0, face_w * .070),
-                )
-
-                # Stable complexion comes from the already-balanced inner
-                # face.  Restrict the extra skin search to the person's centre
-                # below the chin so similarly coloured backdrop or clothing
-                # cannot be selected.
-                stable_skin = core & (labels == 13)
-                if int(stable_skin.sum()) < 96:
-                    stable_skin = core
-                skin_a = float(np.median(lab[:, :, 1][stable_skin]))
-                skin_b = float(np.median(lab[:, :, 2][stable_skin]))
-                skin_chroma_distance = np.sqrt(
-                    (lab[:, :, 1] - skin_a) ** 2
-                    + (lab[:, :, 2] - skin_b) ** 2
-                )
-                torso_window = np.zeros((height, width), dtype=bool)
-                tx1 = max(0, x1 - int(face_w * .50))
-                tx2 = min(width, x2 + int(face_w * .50))
-                ty1 = max(0, y1 + int(face_h * .72))
-                ty2 = min(height, y2 + int(face_h * 1.10))
-                torso_window[ty1:ty2, tx1:tx2] = True
-                semantic_skin = np.isin(labels, (13, 14, 15, 16, 17))
-                extra_skin = (
-                    (semantic_skin | (torso_window & (skin_chroma_distance <= 17.0)))
-                    & ~core
-                    & (labels != 2)
-                )
-                extra_skin = cv2.morphologyEx(
-                    extra_skin.astype(np.uint8), cv2.MORPH_OPEN,
-                    cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)),
-                ).astype(bool)
-                if int(extra_skin.sum()) >= 96:
-                    skin_alpha = cv2.GaussianBlur(
-                        extra_skin.astype(np.uint8) * 255, (0, 0),
-                        max(3.0, face_w * .018),
-                    ).astype(np.float32) / 255.0
-                    skin_alpha *= np.clip(1.0 - alpha * .80, 0.0, 1.0)
-                    skin_values = low_l[extra_skin]
-                    skin_target_l = float(np.percentile(skin_values, 55))
-                    skin_delta = np.clip(
-                        skin_target_l - low_l, -28.0, 20.0,
-                    )
-                    skin_delta[np.abs(skin_delta) < 4.0] = 0.0
-                    # Balance both sunlight and its paired cast shadow so the
-                    # neck/body do not retain a directional outdoor-light cue
-                    # beneath an evenly relit face.
-                    lab[:, :, 0] += skin_delta * skin_alpha * .74
-                    for channel, tone, ceiling in (
-                        (1, skin_a, 5.0), (2, skin_b, 10.0),
-                    ):
-                        depleted = np.clip(
-                            tone - lab[:, :, channel], 0.0, ceiling,
-                        )
-                        lab[:, :, channel] += depleted * skin_alpha * .65
-
-                # SCHP hair plus a face-relative head window prevents flowers,
-                # backdrop and clothing from being darkened. Work on the
-                # low-frequency field so normal strand shine remains, while
-                # broad silver/orange sunlight is compressed.
-                hair_window = np.zeros((height, width), dtype=bool)
-                hx1 = max(0, x1 - int(face_w * .72))
-                hx2 = min(width, x2 + int(face_w * .72))
-                hy1 = max(0, y1 - int(face_h * .58))
-                hy2 = min(height, y2 + int(face_h * .68))
-                hair_window[hy1:hy2, hx1:hx2] = True
-                hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-                hair = (
-                    (labels == 2) & hair_window
-                    & (hsv[:, :, 2] < 242)
-                    & ~core
-                )
-                if int(hair.sum()) >= 128:
-                    hair_alpha = cv2.GaussianBlur(
-                        hair.astype(np.uint8) * 255, (0, 0),
-                        max(2.5, face_w * .014),
-                    ).astype(np.float32) / 255.0
-                    hair_values = low_l[hair]
-                    hair_target_l = float(np.percentile(hair_values, 62))
-                    hair_excess = np.clip(
-                        low_l - (hair_target_l + 16.0), 0.0, 16.0,
-                    )
-                    # Keep strand highlights and the backdrop visible through
-                    # natural curls. Only take the edge off broad glare; an
-                    # aggressive dark-hair pass exaggerates those openings as
-                    # white holes and makes the result look cut out.
-                    lab[:, :, 0] -= hair_excess * hair_alpha * .24
-                logger.info(
-                    "[PORTRAIT_LIGHT] Extended correction to skin=%d hair=%d pixels",
-                    int(extra_skin.sum()), int(hair.sum()),
-                )
-            except Exception as region_error:
-                logger.warning(
-                    "[PORTRAIT_LIGHT] Hair/body extension skipped: %s",
-                    region_error,
-                )
+            # onto the crown, neck and exposed upper-body skin. Extending
+            # this correction into those semantic regions needed the retired
+            # SCHP parser; no commercially-cleared replacement is wired up
+            # yet, so this extension is skipped and only the face itself is
+            # corrected above.
             corrected = cv2.cvtColor(
                 lab.astype(np.uint8), cv2.COLOR_LAB2RGB,
             )
@@ -1275,177 +1084,6 @@ class PhotoRestorationService:
             return Image.fromarray(corrected, "RGB")
         except Exception as exc:
             logger.warning("[FACE_LIGHT] Luminance-only balance skipped: %s", exc)
-            return image_pil
-
-    @staticmethod
-    def balance_exposed_body_sunlight_only(image_pil: Image.Image) -> Image.Image:
-        """Remove residual directional sun from visible neck/chest skin only.
-
-        Qwen sometimes relights the face correctly while reproducing an orange
-        sun patch and paired shadow on exposed upper-body skin. This pass never
-        touches the detected face, hair, accessories, clothing or backdrop.
-        Target light is derived from the generated portrait's opposite-side
-        skin and its own stable face chroma; no fixed complexion is imposed.
-        """
-        try:
-            from pipelines.schp_service import parse as parse_body_parts
-
-            rgb = np.asarray(image_pil.convert("RGB"), dtype=np.uint8)
-            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-            faces = _get_insight_app().get(bgr)
-            if len(faces) != 1:
-                return image_pil
-            height, width = rgb.shape[:2]
-            x1, y1, x2, y2 = [int(round(float(v))) for v in faces[0].bbox]
-            x1, y1 = max(0, x1), max(0, y1)
-            x2, y2 = min(width, x2), min(height, y2)
-            face_w, face_h = x2 - x1, y2 - y1
-            if face_w < 32 or face_h < 32:
-                return image_pil
-
-            labels = parse_body_parts(rgb)["labels"]
-            lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
-            original_lab = lab.copy()
-            face_mask = np.zeros((height, width), dtype=np.uint8)
-            cv2.ellipse(
-                face_mask,
-                ((x1 + x2) // 2, y1 + int(face_h * .48)),
-                (int(face_w * .38), int(face_h * .34)),
-                0, 0, 360, 255, -1,
-            )
-            stable_face = (face_mask > 220) & (labels == 13)
-            if int(stable_face.sum()) < 96:
-                stable_face = face_mask > 220
-            skin_a = float(np.median(lab[:, :, 1][stable_face]))
-            skin_b = float(np.median(lab[:, :, 2][stable_face]))
-            chroma_distance = np.sqrt(
-                (lab[:, :, 1] - skin_a) ** 2
-                + (lab[:, :, 2] - skin_b) ** 2
-            )
-
-            center_x = (x1 + x2) // 2
-            body_window = np.zeros((height, width), dtype=bool)
-            bx1 = max(0, center_x - int(face_w * .82))
-            bx2 = min(width, center_x + int(face_w * .82))
-            by1 = max(0, y2 - int(face_h * .01))
-            by2 = min(height, y2 + int(face_h * 1.35))
-            body_window[by1:by2, bx1:bx2] = True
-            semantic_skin = np.isin(labels, (13, 14, 15, 16, 17))
-            # Do not require a foreground SCHP label here.  Dappled sunlight
-            # frequently makes exposed chest skin get parsed as background,
-            # which used to punch the exact bright fragments out of the repair
-            # mask.  The tight, face-relative chroma gate and central neckline
-            # window are the foreground safeguards; they adapt to every
-            # subject's own complexion instead of imposing a fixed skin tone.
-            body_skin = body_window & (
-                (semantic_skin & (chroma_distance <= 34.0))
-                | (chroma_distance <= 30.0)
-            )
-            body_skin &= labels != 2
-            body_skin &= face_mask == 0
-            body_skin = cv2.morphologyEx(
-                body_skin.astype(np.uint8), cv2.MORPH_CLOSE,
-                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)),
-            ).astype(bool)
-            body_skin = cv2.morphologyEx(
-                body_skin.astype(np.uint8), cv2.MORPH_OPEN,
-                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)),
-            ).astype(bool)
-            if int(body_skin.sum()) < 120:
-                return image_pil
-
-            # Use a tighter illumination scale than the face relighting pass.
-            # Leaf-shaped sun streaks on a neck/chest are often only a few
-            # percent of the face width; the old broad blur averaged them into
-            # their surroundings and left the visible pattern intact.
-            sigma = max(5.0, face_w * .018)
-            low_l = cv2.GaussianBlur(lab[:, :, 0], (0, 0), sigma)
-            # Model neutral studio illumination as one robust skin level per
-            # image row. This preserves the natural neck-to-chest vertical
-            # falloff, but removes left/right dappled sun. Mirroring was unsafe
-            # when an open asymmetric jacket occupied the opposite side.
-            row_level = np.full(height, np.nan, dtype=np.float32)
-            for row in range(by1, by2):
-                values = low_l[row, body_skin[row]]
-                if values.size >= 6:
-                    row_level[row] = float(np.median(values))
-            valid_rows = np.flatnonzero(np.isfinite(row_level))
-            if valid_rows.size < 4:
-                return image_pil
-            row_level[by1:by2] = np.interp(
-                np.arange(by1, by2), valid_rows, row_level[valid_rows],
-            )
-            smoothed_rows = cv2.GaussianBlur(
-                row_level[by1:by2].reshape(-1, 1),
-                (1, 0), sigmaX=0.0, sigmaY=max(3.0, face_h * .018),
-            ).reshape(-1)
-            target_l = low_l.copy()
-            target_l[by1:by2, :] = smoothed_rows[:, None]
-            # Normalize the complete exposed-skin illumination field. Selecting
-            # only thresholded hotspot fragments preserved the recognizable
-            # leaf/sun pattern between them. The correction itself remains
-            # low-frequency and close to zero on already even skin.
-            affected = body_skin
-            if int(affected.sum()) < 64:
-                return image_pil
-            # Keep full strength across the interior of exposed skin.  A wide
-            # mask blur made alpha vary across narrow sun streaks, preserving
-            # their silhouette even when their average brightness changed.
-            # Only feather a few pixels at the skin/clothing boundary.
-            alpha = cv2.GaussianBlur(
-                affected.astype(np.uint8) * 255, (0, 0), 2.2,
-            ).astype(np.float32) / 255.0
-            # Fade in below the face box so detector geometry can never leave
-            # a horizontal neck seam.
-            transition_h = max(10, int(face_h * .16))
-            vertical_ramp = np.ones(height, dtype=np.float32)
-            vertical_ramp[:by1] = 0.0
-            ramp_end = min(height, by1 + transition_h)
-            vertical_ramp[by1:ramp_end] = np.linspace(
-                0.0, 1.0, ramp_end - by1, dtype=np.float32,
-            )
-            alpha *= vertical_ramp[:, None]
-
-            # Rebuild only the low-frequency illumination/chroma field.  Keep
-            # small luminance detail (pores and camera texture), while removing
-            # leaf-shaped sun and shadow patterns rather than merely dimming
-            # them.  Complexion comes from this subject's stable face pixels.
-            fine_l = lab[:, :, 0] - cv2.GaussianBlur(
-                lab[:, :, 0], (0, 0), 2.2,
-            )
-            neutral_l = target_l + np.clip(fine_l, -7.0, 7.0)
-            lab[:, :, 0] += np.clip(
-                neutral_l - lab[:, :, 0], -44.0, 34.0,
-            ) * alpha
-            lab[:, :, 1] += np.clip(
-                skin_a - lab[:, :, 1], -18.0, 18.0,
-            ) * alpha * .94
-            lab[:, :, 2] += np.clip(
-                skin_b - lab[:, :, 2], -22.0, 18.0,
-            ) * alpha * .96
-
-            # Preserve thin, high-contrast jewelry and clothing-edge detail.
-            # These structures are much sharper than a sun/shadow field and
-            # should never be recolored to skin even when a closing operation
-            # bridges across a narrow necklace chain.
-            detail_protect = body_window & (np.abs(fine_l) >= 18.0)
-            detail_alpha = cv2.GaussianBlur(
-                detail_protect.astype(np.uint8) * 255, (0, 0), .8,
-            ).astype(np.float32) / 255.0
-            detail_alpha *= alpha
-            lab = (
-                lab * (1.0 - detail_alpha[:, :, None])
-                + original_lab * detail_alpha[:, :, None]
-            )
-            logger.info(
-                "[BODY_LIGHT] Corrected residual neck/chest sunlight on %d pixels",
-                int(affected.sum()),
-            )
-            return Image.fromarray(
-                cv2.cvtColor(lab.clip(0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
-            )
-        except Exception as exc:
-            logger.warning("[BODY_LIGHT] Body-only sunlight correction skipped: %s", exc)
             return image_pil
 
     @staticmethod
@@ -1489,17 +1127,9 @@ class PhotoRestorationService:
             allowed = (
                 (crown > 0) & ~skin & ~green & ~purple_flower & ~bright_flower
             )
-            try:
-                from pipelines.schp_service import parse as parse_body_parts
-
-                labels = parse_body_parts(rgb)["labels"]
-                semantic_hair = labels == 2
-                # SCHP is used only as a positive hair authority here. The
-                # colour/backdrop guards below still prevent its occasional
-                # crown over-segmentation from touching the studio backdrop.
-                allowed &= semantic_hair
-            except Exception as parse_error:
-                logger.warning("[HAIR_TONE] Semantic hair mask unavailable: %s", parse_error)
+            # A semantic hair mask (previously SCHP) would narrow `allowed`
+            # further here; without a commercially-cleared replacement, the
+            # colour/backdrop guards above are the only hair authority.
 
             lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
             edge = max(4, min(18, height // 20, width // 20))
@@ -1645,90 +1275,9 @@ class PhotoRestorationService:
             logger.warning("[FACE_TEXTURE] Source microtexture recovery skipped: %s", exc)
             return portrait_pil
 
-    @staticmethod
-    def match_source_skin_chroma(
-        source_pil: Image.Image,
-        portrait_pil: Image.Image,
-    ) -> Image.Image:
-        """Match generated skin undertone to the source without changing light.
-
-        Qwen can keep identity and studio illumination yet shift medium/deep
-        skin toward yellow.  Measure robust midtone skin independently in both
-        images, then apply only a tightly bounded LAB a/b offset to semantic
-        skin pixels. Luminance, anatomy, texture, hair and backdrop are kept
-        byte-for-byte outside the soft skin mask.
-        """
-        try:
-            from pipelines.schp_service import parse as parse_body_parts
-
-            source_rgb = np.asarray(source_pil.convert("RGB"), dtype=np.uint8)
-            output_rgb = np.asarray(portrait_pil.convert("RGB"), dtype=np.uint8)
-            source_labels = parse_body_parts(source_rgb)["labels"]
-            output_labels = parse_body_parts(output_rgb)["labels"]
-
-            source_lab = cv2.cvtColor(source_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
-            output_lab = cv2.cvtColor(output_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
-
-            def stable_face_sample(lab: np.ndarray, labels: np.ndarray):
-                face = labels == 13
-                if int(face.sum()) < 96:
-                    return None
-                lightness = lab[:, :, 0]
-                values = lightness[face]
-                low, high = np.percentile(values, (20, 80))
-                stable = face & (lightness >= low) & (lightness <= high)
-                if int(stable.sum()) < 64:
-                    stable = face
-                return np.median(lab[stable], axis=0)
-
-            source_tone = stable_face_sample(source_lab, source_labels)
-            output_tone = stable_face_sample(output_lab, output_labels)
-            if source_tone is None or output_tone is None:
-                return portrait_pil
-
-            # Chroma-only: preserve Qwen's accepted studio exposure. The
-            # strict bound prevents a coloured source illuminant from being
-            # copied wholesale into the finished portrait.
-            chroma_delta = np.clip(source_tone[1:] - output_tone[1:], -7.0, 7.0)
-            # Direct sun can make even the robust source sample artificially
-            # yellow. Never transfer additional yellow from the upload; this
-            # correction may only remove a generated yellow cast. The red/
-            # green undertone remains a bounded source-relative adjustment.
-            chroma_delta[1] = min(0.0, float(chroma_delta[1]))
-            if float(np.linalg.norm(chroma_delta)) < 1.25:
-                return portrait_pil
-
-            output_skin = np.isin(output_labels, (13, 14, 15, 16, 17))
-            chroma_distance = np.sqrt(
-                (output_lab[:, :, 1] - output_tone[1]) ** 2
-                + (output_lab[:, :, 2] - output_tone[2]) ** 2
-            )
-            # Semantic labels locate skin; person-specific chroma excludes
-            # eyes, lips, jewelry and similarly labelled garment fragments.
-            skin = output_skin & (chroma_distance <= 23.0)
-            skin = cv2.morphologyEx(
-                skin.astype(np.uint8), cv2.MORPH_OPEN,
-                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)),
-            )
-            if int(skin.sum()) < 96:
-                return portrait_pil
-            alpha = cv2.GaussianBlur(
-                skin * 255, (0, 0), 2.2,
-            ).astype(np.float32) / 255.0
-            output_lab[:, :, 1] += alpha * float(chroma_delta[0]) * .82
-            output_lab[:, :, 2] += alpha * float(chroma_delta[1]) * .82
-            corrected = cv2.cvtColor(
-                output_lab.clip(0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB,
-            )
-            logger.info(
-                "[SKIN_CHROMA] Matched source undertone without luminance change "
-                "(da=%.1f db=%.1f)",
-                float(chroma_delta[0]), float(chroma_delta[1]),
-            )
-            return Image.fromarray(corrected, "RGB")
-        except Exception as exc:
-            logger.warning("[SKIN_CHROMA] Source undertone match skipped: %s", exc)
-            return portrait_pil
+    # match_source_skin_chroma was removed: it called the retired SCHP
+    # parser unconditionally, had zero live callers, and no commercially-
+    # cleared replacement is wired up yet.
 
     @staticmethod
     def lock_source_hair(
