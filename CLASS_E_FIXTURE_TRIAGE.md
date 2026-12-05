@@ -1250,13 +1250,35 @@ Reverted immediately (net zero diff on compositor.py); this needs the
 human sign-off that test is there to require, not something to override
 unilaterally from a test-suite-side investigation.
 
-**Not fixed, scoped for the person who owns that gate**: the evidence is
-specific enough to act on directly -- enable `ENABLE_COMPLEMENTARY_
-COVERAGE` (or the `enable_complementary_coverage` identity_layer key) on
-the live uniform-swap path, re-run PA_09/10/13-17, and confirm the seam
-clears without regressing anything the test file's other guards check
-(byte-identical when disabled, final RGB parity, no touching genuine
-silhouette edges).
+**Update 2026-12-06 -- enabled per explicit user authorization, re-run
+confirms the fix:** `ENABLE_COMPLEMENTARY_COVERAGE` flipped to `True` in
+`compositor.py`; `tests/test_complementary_coverage.py::
+ProductionIsolationTests::test_default_flag_is_disabled` renamed to
+`test_default_flag_is_enabled` and inverted in the same change, so the
+gate stays deliberate rather than going stale. Full suite: 1016/3/12
+unchanged (same 3 pre-existing failures: 2x `test_accessory_v2.py`,
+`test_08_facial_geometry_distortion` -- both already scoped above,
+neither touched by this change).
+
+Re-ran all 7 previously-failing cases (PA_09/10/13/14/15/16/17) against
+the live pipeline with the flag on:
+
+- **6 of 7 cleared** `jaw_to_neck_continuity`: PA_09, PA_13, PA_14, PA_15,
+  PA_16, PA_17. Confirms the seam diagnosis -- these were the dip-then-
+  recovery artifact `_apply_complementary_coverage` targets, not a real
+  anatomical gap.
+- **PA_10_ComplexBG_NavyCollar still FAILs**, but with a different
+  signature: `min alpha 0` (a true opaque hole), not the 150-200 range the
+  thin-seam cases showed. PA_10 already carries 13 other defects on this
+  run (23.4 deg excessive head roll, asymmetric shoulders, missing
+  accessories, collar registration failure) -- its jaw_to_neck_continuity
+  failure is consistent with being one more symptom of a generally broken
+  composite for this fixture, not the seam class this round fixed.
+  Left for separate investigation; not blocking this commit.
+
+All 7 cases remain `needs_review` overall (each still carries other,
+unrelated defects this change was never meant to touch) -- this closes
+the jaw_to_neck_continuity seam specifically, not full PA sign-off.
 
 ## Round N+1 — 2 of 5 fixed, 3 re-diagnosed more precisely
 
