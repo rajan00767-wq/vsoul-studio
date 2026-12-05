@@ -850,3 +850,108 @@ Verified: all touched modules pass individually (`test_uniform_prompt.py`
 
 **Remaining: 35 failures**, almost entirely `test_uniform_prompt.py` (~29).
 Work continues per-test.
+
+## P4-F round continued (31 → 24)
+
+Baseline this round: 31 failed / 1009 passed / 12 skipped. Confirmed the 6
+previously-identified deliberately-pending tests are still untouched and
+correctly red: 2 in `test_accessory_v2.py` (self-documented known defect), 3
+in `test_studio_quality_gates.py` (YuNet/InsightFace calibration gap), 1 in
+`test_pose_analyzer.py` (P5-blocked licensing decision).
+
+**Update — fixed (7), all in `test_uniform_prompt.py`.**
+
+- `test_hair_analysis_uses_a_dedicated_face_centred_crop` and
+  `test_portrait_analysis_uses_full_image_and_dedicated_face_crop`: both
+  asserted `"hair_inspection = make_hair_inspection_crop("` /
+  `"face_inspection = make_face_inspection_crop("` called twice each, plus
+  retired VL prompt sentences ("Image 2 is a detailed face-and-ears crop",
+  etc.). `git log --all -S` confirms this exact call pattern existed only
+  before `01919b7` ("Retire restricted models behind fail-closed loaders").
+  The crop helper functions themselves survive (one is still called from
+  inside the other, `uniform_vl_analyzer.py:120`), but the VL turn that fed
+  them is gone — same retirement class `tests/test_retired_vl_architecture.py`
+  already documents for sibling tests. Rewrote both to call the admitted
+  heuristic (`UniformVLAnalyzer.analyze()`/`.analyze_portrait()`) directly
+  and assert its real field vocabulary and `source` label, per that file's
+  own supersession pattern (never skipped).
+
+- `test_measured_collar_tip_count_overrides_vl_collar_label`: asserted a
+  VL-side "count collar tips, then name the collar" mechanism
+  (`"COLLAR, STEP 1 of 2"`, `collar_free_tip_count`) that is retired
+  (confirmed via `git log -S`) and, separately, was never actually read
+  anywhere in `qwen_edit_pipeline.py` even before retirement —
+  `collar_free_tip_count` is written only as an always-`None` default.
+  Rewrote to pin the real, live mechanism that replaced it: this session's
+  own earlier geometric-notch fix in `reference_analyzer.py`
+  (`_locate_collar_band`/`_measure_collar_notch`, documented above under
+  "red collar shape finding") overriding the colour-only convention on a
+  measured V-notch. Verified end-to-end against both the `red_frac > 0.08`
+  branch's source and a direct `_analyze_collar()` call on a flat
+  (non-notched) fixture.
+
+- `test_pattern_repeat_is_measured_and_stated_in_prompt`: **real production
+  bug.** `pattern_repeat_instruction` (qwen_edit_pipeline.py:11693) is
+  measured from the template, logged, and then never appended to
+  `uniform_generation_facts` — the string that actually reaches the prompt
+  as "Exact observed garment facts: ...". Every uniform swap with a
+  countable fabric repeat silently lost this instruction. Same bug class as
+  this session's earlier `_decontaminate_uniform_conditioning_edge` and
+  ponytail-instruction fixes: computed, then discarded before use. Fixed by
+  folding it into `uniform_generation_facts` right before the
+  `"copy the fitted template pixels exactly"` default, using the same join
+  pattern `described_color` already uses a few lines above it. Test rewritten
+  to pin the fix.
+
+- `test_insufficient_source_detail_is_measured_and_reported`: ordinary class-F
+  drift — `"delivered_face_width_px = 260.0"` and `"UNIFORM_SOURCE_QUALITY"`
+  never existed (confirmed via `git log -S`, both). Re-derived against the
+  real expression `source_face_detail_budget = source_face_width_px / 260.0`
+  and its real audit keys.
+
+- `test_visual_reference_blocks_head_drift_after_measured_gate`: asserted
+  `"from pipelines.uniform_review import review_uniform"` and an opt-out env
+  var `VSOUL_ENABLE_POST_VL_REVIEW`, neither of which ever existed (`git log
+  -S`, zero hits either). The semantic VL reviewer this test describes is
+  permanently retired and not opt-out-able: `uniform_review.py` exports only
+  `check_uniform_identity` (biometric/geometry, not visual critique), and
+  `visual_review` is hardcoded with `review_skipped=True`,
+  `review_unavailable=True`, no live reviewer call at all. Same licensing
+  retirement as the rest of the VL path. What survived and is real: the
+  deterministic measured gates layered on top of that disabled placeholder
+  (neck-growth measurement, identity-similarity overrides, the
+  advisory/quality_warnings honesty rename). Rewrote to pin those.
+
+- `test_uniform_prompt_carries_exact_template_facts_and_upper_chest_frame`:
+  the most tangled of this round — stitched together assertions from at
+  least two historical prompt revisions. Confirmed via grep that
+  `concise_uniform_facts` and `compact_trim_instruction`
+  (qwen_edit_pipeline.py:11970, 11994) are genuine dead locals in the live
+  route: built, never interpolated anywhere (zero `"{name}"` occurrences).
+  The branch that actually assembles `generated_prompt` rebuilds its own
+  `compact_uniform_facts` and inlines "Exact observed garment facts:
+  {compact_uniform_facts}" instead — the garment-facts clause does reach the
+  prompt, just under a different, newer local name. Also found
+  `hair_accessory_lock` (line 11938) in the same orphaned state. Left all
+  three as dead scaffolding (same class as the already-documented dead
+  `_build_universal_static_uniform_prompt`) rather than inventing new prompt
+  text to wire them up — no change requested, no clear single correct
+  wiring. Rewrote the test's ~15 stale literal assertions against their live
+  equivalents: the scenery ban (lives in the negative prompt, not a positive
+  sentence), BODY FIT/neck_collar_lock for geometry, and
+  `compact_hair_generation_lock`'s accessories clause +
+  `retained_hair_generation_lock`'s explicit bows/ribbons/clips list in
+  place of the dead `hair_accessory_lock`.
+
+Verified: all 7 pass individually, `test_uniform_prompt.py` module 18
+failed / 113 passed (down from 25 failed), full suite **31 → 24 failures,
+1009 → 1016 passing, zero regressions** (JUnit failure-set diff: the 7 fixed
+tests are gone, nothing new appears).
+
+**Remaining: 24 failures.** 18 in `test_uniform_prompt.py`, not yet triaged
+this round. Confirmed still deliberately left, unchanged: the same 6 from
+above (`test_accessory_v2.py` ×2, `test_studio_quality_gates.py` ×3,
+`test_pose_analyzer.py` ×1). No human decision needed yet — this round's
+findings were ordinary re-derivation, one real wiring bug fixed, and one
+confirmed-dead-scaffolding case left alone and documented rather than
+guessed at.

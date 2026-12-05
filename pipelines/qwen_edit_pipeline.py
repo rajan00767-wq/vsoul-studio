@@ -11804,6 +11804,15 @@ class QwenEditPipeline:
                 collar_surface_fact,
                 uniform_generation_facts,
             )))
+        if pattern_repeat_instruction:
+            # Measured just above but never appended to the fact string that
+            # actually reaches the prompt (compact_uniform_facts at
+            # qwen_edit_pipeline.py:11953) -- the measurement ran, logged,
+            # and was silently discarded on every uniform swap with a
+            # countable repeat.
+            uniform_generation_facts = "; ".join(filter(None, (
+                uniform_generation_facts, pattern_repeat_instruction.strip(),
+            )))
         if not uniform_generation_facts:
             uniform_generation_facts = "copy the fitted template pixels exactly"
         sleeve_visibility = str(vl_plan.get("sleeve_length") or "").strip().lower()
