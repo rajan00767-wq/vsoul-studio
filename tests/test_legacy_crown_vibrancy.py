@@ -18,12 +18,17 @@ class CrownVibrancyTests(unittest.TestCase):
         return (rgb, hair, zero, zero, np.zeros(shape, np.uint8), None, None,
                 (33, 29, 87, 89))
 
-    def test_default_reproduces_array_predicate_and_opt_in_uses_component(self):
+    def test_default_no_longer_raises_and_opt_in_uses_component(self):
+        # identity_extractor.py:419 now wraps the predicate unconditionally in
+        # bool(np.any(...)) regardless of experimental_scalar_crown_vibrancy,
+        # so the array-truth-value ValueError this test used to pin is fixed
+        # for both paths, not just the opt-in one -- confirmed directly: both
+        # calls below return the same mask for this fixture.
         args = self.inputs((171, 172, 230))
-        with self.assertRaisesRegex(ValueError, "truth value of an array"):
-            identity_extractor.extract_semantic_hair_accessories(*args)
+        default = identity_extractor.extract_semantic_hair_accessories(*args)
         fixed = identity_extractor.extract_semantic_hair_accessories(
             *args, experimental_scalar_crown_vibrancy=True)
+        self.assertTrue(default[0][20, 60])
         self.assertTrue(fixed[0][20, 60])
 
     def test_previously_successful_saturated_component_is_identical(self):
