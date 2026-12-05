@@ -58,7 +58,9 @@
       "name": "InsightFace (buffalo_l, inswapper_128.onnx)",
       "license": "Non-Commercial Research Only",
       "commercial_rights": false,
-      "status": "BLOCKED"
+      "status": "BLOCKED",
+      "used_in": [],
+      "note": "Loader (pipelines/photo_restoration.py _get_insight_app) remains in source and still unconditionally raises COMMERCIAL_LICENSE_BLOCKED -- not removed, because it's still referenced by the gated-off legacy orchestrator path (VSOUL_LEGACY_ORCHESTRATOR_ENABLED, default off) and by uniform_review.py's already-guarded fallback. The two call sites that were on the live uniform-swap path (pipelines/uniform_swap/garment_registrar.py, image_normalizer.py) were swapped to pipelines/phase2_planner.get_admitted_face_app (YuNet+SFace, commercially admitted) and no longer import this loader at all."
     },
     {
       "name": "SCHP LIP (model.safetensors)",
