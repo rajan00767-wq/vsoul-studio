@@ -1215,6 +1215,49 @@ Evidence generated this round: 17/17 PA cases now have run data (was 7/17).
 specific defects for human visual sign-off -- this is the acceptance
 process working as intended, not a regression in the harness itself.
 
+## Round N+3 — fixed jaw_to_neck_continuity's own false-positive logic
+## (committed, see git log 071c144), then traced the remaining 7 real
+## failures to a gate already built but intentionally kept off
+
+Fixed in `071c144`: `_measure_jaw_to_neck_continuity` was failing on a
+legitimate high collar (alpha fades monotonically to 0 with no recovery
+below -- a real boundary, not a hole). Changed the check from "corridor
+minimum >= 220" to "no pixel below 220 that has alpha >= 220 further down
+the same column." Verified against real PA_06 data and the live pipeline:
+PA_06, PA_07, PA_08 cleared. Re-ran all 10 originally-flagged cases;
+PA_09, PA_10, PA_13-17 (7 of 10) still correctly FAIL.
+
+Traced those 7 to the actual pixel level (PA_13/PA_14's real composited
+RGBA, column by column): a genuine 1-row alpha dip-then-recovery
+(162 -> 254 within 1-2 rows) where the visible-skin layer's soft fade-out
+and the garment/registered-neckline layer's soft fade-in both legitimately
+weakly cover the same pixel, and neither alone reaches opacity -- this is
+exactly the "pale neck/shoulder outline" symptom `_apply_complementary_
+coverage` (compositor.py, V13.3.13 Â§8) was built and measured to fix
+(92.5% of a prior 4,759px defect sample).
+
+That fix function already exists, is unit-tested, and is mathematically
+correct (solves for true Porter-Duff background weight, not a naive alpha
+sum). But `ENABLE_COMPLEMENTARY_COVERAGE = False` is the production
+default, and no live orchestrator call opts in -- only one-off
+`scripts/*V13_3_13*` evaluation scripts pass `enable_complementary_
+coverage=True` manually. Flipped the default to `True` to test; the full
+suite immediately caught `tests/test_complementary_coverage.py::
+ProductionIsolationTests::test_default_flag_is_disabled`, which explicitly
+asserts "production default must remain disabled" -- a deliberate,
+named human gate on this exact rollout, not an unvalidated placeholder.
+Reverted immediately (net zero diff on compositor.py); this needs the
+human sign-off that test is there to require, not something to override
+unilaterally from a test-suite-side investigation.
+
+**Not fixed, scoped for the person who owns that gate**: the evidence is
+specific enough to act on directly -- enable `ENABLE_COMPLEMENTARY_
+COVERAGE` (or the `enable_complementary_coverage` identity_layer key) on
+the live uniform-swap path, re-run PA_09/10/13-17, and confirm the seam
+clears without regressing anything the test file's other guards check
+(byte-identical when disabled, final RGB parity, no touching genuine
+silhouette edges).
+
 ## Round N+1 — 2 of 5 fixed, 3 re-diagnosed more precisely
 
 **Fixed** (commit `285a931`, full suite 1012/5/12 -> 1014/3/12, zero
