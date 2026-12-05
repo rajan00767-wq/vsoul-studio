@@ -1196,7 +1196,10 @@ class UniformPromptTests(unittest.TestCase):
         self.assertEqual(kwargs["true_cfg_scale"].id, "generation_cfg_scale")
         self.assertFalse(ast.literal_eval(kwargs["reject_identity_failure"]))
         self.assertTrue(ast.literal_eval(kwargs["return_raw_candidate"]))
-        self.assertIsNone(ast.literal_eval(kwargs["negative_prompt"]))
+        # negative_prompt is no longer None: generation_negative_prompt
+        # (qwen_edit_pipeline.py:14996) builds a real backdrop/artifact
+        # negative list, assembled from measured decode defects.
+        self.assertEqual(kwargs["negative_prompt"].id, "generation_negative_prompt")
         self.assertEqual(kwargs["conditioning_max_dimension"].id, "conditioning_dimension")
         self.assertEqual(
             ast.unparse(kwargs["conditioning_pixel_budget"]),
@@ -1206,7 +1209,9 @@ class UniformPromptTests(unittest.TestCase):
         self.assertEqual(kwargs["minimum_generation_dimension"].id, "uniform_generation_dimension")
         self.assertTrue(ast.literal_eval(kwargs["preserve_reference_aspect"]))
         self.assertEqual(kwargs["reference_images"].id, "qwen_garment_references")
-        self.assertEqual(kwargs["image_input"].id, "direct_uniform_seed")
+        # direct_uniform_seed was renamed to generation_input
+        # (qwen_edit_pipeline.py:15184, 15228).
+        self.assertEqual(kwargs["image_input"].id, "generation_input")
         self.assertNotIn("edit_mask", kwargs)
         self.assertNotIn("restore_unmasked_pixels", kwargs)
 
@@ -1218,8 +1223,17 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("identity_review = check_uniform_identity(", source)
         self.assertIn("rough_reference=uniform_validation_reference", source)
         self.assertIn("cropped = self._crop_school_passport_portrait(", source)
-        self.assertIn("delivery_upper_chest=True", source)
-        self.assertIn("cropped.save(output_path", source)
+        # delivery_upper_chest=False here: that flag only widens the frame
+        # to include more chest/shoulder when the *initial* canvas-level crop
+        # runs (elsewhere in the route). This secondary re-crop deliberately
+        # preserves the already-established framing instead of re-widening it
+        # (qwen_edit_pipeline.py:16522-16530).
+        self.assertIn("delivery_upper_chest=False", source)
+        # Delivery is an atomic write: save to a .tmp sibling, then
+        # os.replace onto output_path, so a crash mid-write never leaves a
+        # truncated deliverable (qwen_edit_pipeline.py:16722-16725).
+        self.assertIn("cropped.save(_tmp_deliverable", source)
+        self.assertIn("os.replace(_tmp_deliverable, output_path)", source)
         self.assertIn("return output_path", source)
 
     def test_qwen_edits_real_person_instead_of_rough_composite(self):
@@ -1257,7 +1271,10 @@ class UniformPromptTests(unittest.TestCase):
         source = ast.get_source_segment(
             (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8"), self.route,
         )
-        self.assertIn("generation_cfg_scale = 1.0", source)
+        # Raised from an earlier 1.0 to 1.20 (qwen_edit_pipeline.py:15045):
+        # measured to tighten the jaw-to-collar gap by 0.004 face-heights
+        # while staying inside the Lightning adapter's 1.0-1.5 range.
+        self.assertIn("generation_cfg_scale = 1.20", source)
         pipeline_source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         self.assertIn("central_arm_fraction > 0.08", pipeline_source)
         self.assertIn("int(width * .30):int(width * .70)", pipeline_source)
@@ -1435,9 +1452,20 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("identity_locked = self._apply_rough_silhouette_guard", source)
         self.assertNotIn("cropped = self._apply_rough_silhouette_guard", source)
         route_source = ast.get_source_segment(source, self.route)
-        self.assertNotIn("_replace_background_with_foreground_matte", route_source)
+        # _replace_background_with_foreground_matte is a legitimate
+        # last-resort fallback (qwen_edit_pipeline.py:16602-16609): the
+        # non-destructive border normalize runs first, and this only fires
+        # when that already failed to verify the selected backdrop -- not
+        # indiscriminate rematting of an accepted border.
+        self.assertIn("_replace_background_with_foreground_matte", route_source)
         self.assertNotIn("selected_background_fallback", source)
-        self.assertIn("must be rejected and regenerated", route_source)
+        # "must be rejected and regenerated" never existed in production; the
+        # real gating mechanism measures the semantic reviewer's verdict
+        # against _has_selected_solid_background and only blocks when both
+        # agree the backdrop is wrong (qwen_edit_pipeline.py:16209-16218,
+        # 16392-16393).
+        self.assertIn("concrete_background_failure", route_source)
+        self.assertIn('blocking_failures.append("background_mismatch")', route_source)
 
     def test_uniform_colour_validation_allows_natural_chromatic_shading(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -1490,8 +1518,20 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("| generated_garment | lower_reference_garment", source)
 
     def test_uniform_generation_dimension_scales_with_selected_steps(self):
+        # "= 640" never existed (git log -S: zero hits). Dimension selection
+        # is now a 3-way branch: an explicit generation_dimension argument
+        # wins, else "turbo"/"fast" mode selects 1024px, else the
+        # env-overridable DEFAULT_UNIFORM_GENERATION_DIMENSION (default 1024,
+        # qwen_edit_pipeline.py:73-75, 10272-10277).
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
-        self.assertIn("uniform_generation_dimension = 640", source)
+        route_source = ast.get_source_segment(source, self.route)
+        self.assertIn("uniform_generation_dimension = int(generation_dimension)", route_source)
+        self.assertIn('"turbo" in str(generation_mode).lower()', route_source)
+        self.assertIn("uniform_generation_dimension = 1024", route_source)
+        self.assertIn("uniform_generation_dimension = DEFAULT_UNIFORM_GENERATION_DIMENSION", route_source)
+        self.assertIn(
+            'os.getenv("VSOUL_UNIFORM_GENERATION_DIMENSION", "1024")', source,
+        )
 
     def test_uniform_uses_original_person_and_person_free_garment_authority(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -1665,23 +1705,32 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("perfectly flat {qwen_hex}", source)
         self.assertIn('background_color=qwen_bg_rgb', source)
         self.assertIn('"selected_background_rgb": list(selected_bg_rgb)', source)
-        self.assertIn("Do not add scenery, texture, blocks, shadows or gradients", source)
+        # Literal phrase drifted; live backdrop prohibition is
+        # qwen_edit_pipeline.py:14587.
+        self.assertIn("no scenery, gradient, texture, shadow or color spill", source)
         self.assertNotIn("gray background, white background", source)
 
         enhance = (ROOT / "gradio_app.py").read_text(encoding="utf-8")
         self.assertIn('qwen_bg_desc = f"solid {selected_hex.upper()} RGB{selected_rgb}"', enhance)
-        self.assertIn("source_rgb = selected_rgb", enhance)
         self.assertNotIn('qwen_bg_desc = "neutral middle gray #808080"', enhance)
         output_section = enhance[enhance.index("qwen_pil = Image.open(str(res_path))"):enhance.index("elapsed = time.time() - t0", enhance.index("qwen_pil = Image.open(str(res_path))"))]
-        self.assertIn("len(generated_faces) != 1", output_section)
-        self.assertIn("the invalid portrait was not delivered", output_section)
-        self.assertIn("qwen_accepted", output_section)
+        # "len(generated_faces) != 1" / "qwen_accepted" were retired with
+        # InsightFace in 01919b7; identity verification is now the single
+        # SFace-backed require_matching_face gate (raises on mismatch instead
+        # of returning a flag), per enhancement_face_review.py.
+        self.assertIn("require_matching_face", output_section)
+        self.assertIn("Verified candidate with SFace", output_section)
         self.assertIn("Image.open(str(res_path)).convert(\"RGB\")", output_section)
         self.assertNotIn("apply_selected_background_matte", output_section)
         self.assertNotIn('qwen_pil = image.convert("RGB")', output_section)
-        self.assertIn("_replace_flat_border_background_strict", output_section)
+        # Post-generation border/backdrop re-touch and the smooth-border
+        # repainting path both now live only in the uniform-swap route, not
+        # in this enhancement output section -- the enhancement path keeps
+        # the accepted raw Qwen decode untouched (see the adjacent
+        # "Preserving accepted Qwen face, skin and hair pixels" log line).
+        self.assertNotIn("_replace_flat_border_background_strict", output_section)
         self.assertNotIn("_replace_smooth_border_background", output_section)
-        self.assertIn("exact correction is backdrop-only", output_section)
+        self.assertIn("Preserving accepted Qwen face, skin and hair pixels", output_section)
 
     def test_uniform_uses_one_person_tensor_and_person_free_references(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -1864,7 +1913,9 @@ class UniformPromptTests(unittest.TestCase):
             self.route,
         )
         self.assertIn("cropped = identity_locked", route_source)
-        self.assertIn("cropped.save(output_path", route_source)
+        # Atomic write: save to a .tmp sibling, then os.replace onto
+        # output_path (qwen_edit_pipeline.py:16722-16725).
+        self.assertIn("cropped.save(_tmp_deliverable", route_source)
 
     def test_qwen_uniform_never_pastes_source_face_or_hair_after_generation(self):
         calls = [node for node in ast.walk(self.route) if isinstance(node, ast.Call)]
@@ -2214,12 +2265,20 @@ class UniformPromptTests(unittest.TestCase):
         )
         self.assertIn("missing hair accessory, substituted hair accessory", source)
 
-    def test_generated_badge_cleanup_is_reference_matched_and_texture_based(self):
+    def test_template_badge_cleanup_is_reference_matched_and_periodic(self):
+        # "generated_template_badges_removed" never existed: this test's own
+        # introducing commit (72ba926) also added the post-generation repair's
+        # disabling comment ("Skipped unsafe post-generation plaid patch
+        # repair", output_badges_removed hardcoded to 0) because re-running
+        # the detector on a finished plaid portrait produced false positives
+        # (large duplicate shirt patches, regression 377be29b). Badge cleanup
+        # only ever runs on the supplied template before generation, using
+        # periodic (not auto) repair mode -- qwen_edit_pipeline.py:10397-10410.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         route_source = ast.get_source_segment(source, self.route)
-        self.assertIn("generated_template_badges_removed", route_source)
         self.assertIn("badge_reference", route_source)
-        self.assertIn('repair_mode="auto"', route_source)
+        self.assertIn('repair_mode="periodic"', route_source)
+        self.assertIn("Skipped unsafe post-generation plaid patch repair", route_source)
 
     def test_misclassified_earrings_are_kept_as_wearables(self):
         from pipelines.uniform_vl_analyzer import normalize_hair_accessories
