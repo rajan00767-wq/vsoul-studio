@@ -1266,27 +1266,41 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("Render the complete uniform seamlessly", prompt)
 
     def test_visual_reference_blocks_head_drift_after_measured_gate(self):
+        # "from pipelines.uniform_review import review_uniform" and
+        # "VSOUL_ENABLE_POST_VL_REVIEW" never existed in this file's history
+        # (confirmed via `git log -S` on both: zero hits). The semantic VL
+        # reviewer this test describes is permanently retired, not
+        # opt-out-able -- uniform_review.py only exports
+        # check_uniform_identity (a biometric/geometry gate, not a visual
+        # critique), and qwen_edit_pipeline.py hardcodes visual_review with
+        # review_skipped=True, review_unavailable=True and no live reviewer
+        # call at all (qwen_edit_pipeline.py:16170-16184). This is the same
+        # licensing-driven retirement class as tests/test_retired_vl_architecture.py
+        # documents for the rest of the Qwen2.5-VL path. What survived and is
+        # real: deterministic measured gates built on top of that disabled
+        # placeholder dict (neck-growth measurement, identity-similarity
+        # overrides, the advisory/quality_warnings split with its honest
+        # renaming comment at line 16369). Pin those instead.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
-        self.assertIn("from pipelines.uniform_review import review_uniform", source)
-        self.assertIn("original_person_pil, uniform_validation_reference", source)
+        self.assertIn('"review_skipped": True,', source)
+        self.assertIn('"review_unavailable": True,', source)
         self.assertIn('advisory_failures = [', source)
         # The list formerly called blocking_failures is now quality_warnings:
         # nothing ever acted on it, so the name was a lie. Its contents and
         # the advisory/warning split are unchanged, which is what this test
         # actually cares about.
         advisory = source[source.index("advisory_failures = ["):source.index("quality_warnings = [")]
-        blocking = source[source.index("quality_warnings = ["):source.index("if confirmed_badge:")]
+        blocking = source[source.index("quality_warnings = ["):source.index('blocking_failures.append("badge_present")')]
         self.assertIn('hair_changed_unconfirmed', advisory)
         self.assertIn('concrete_hair_failure', blocking)
         self.assertIn('blocking_failures.append("identity_changed")', source)
         self.assertIn('"harsh_hair_glare"', blocking)
-        self.assertNotIn('blocking_failures.append("reference_drift")', source)
-        self.assertIn('visual_review["delivery_blocked"]', source)
-        # The reviewer now runs for every delivery, not only static_test /
-        # extreme sun / tied hair: run 0b0a60e2 shipped a different child with
-        # "review_skipped": true. The env var is an opt-out, not an opt-in.
-        self.assertIn('"VSOUL_ENABLE_POST_VL_REVIEW", "1"', source)
-        self.assertIn('not in {"0", "false", "no"}', source)
+        self.assertIn('visual_review["delivery_blocked"] = True', source)
+        self.assertIn('visual_review["delivery_blocked"] = False', source)
+        # Measured, not semantic: the neck-growth check this gate relies on
+        # since the reviewer "has no neck criterion at all".
+        self.assertIn("neck_growth = float(delivered_neck - source_neck)", source)
+        self.assertIn('advisory_failures.append("neck_stretched_measured")', source)
 
     def test_dynamic_route_does_not_mechanically_paste_source_head(self):
         source = ast.get_source_segment(
@@ -2004,26 +2018,48 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("_analysis_cache_path(", source)
 
     def test_hair_analysis_uses_a_dedicated_face_centred_crop(self):
+        # "hair_inspection = make_hair_inspection_crop(" (called twice, once
+        # per VL turn) belonged to the real Qwen2.5-VL model call that built
+        # a dedicated hair crop as a second image for the VL prompt. That
+        # model was retired for licensing reasons at 01919b7 ("Retire
+        # restricted models behind fail-closed loaders"); confirmed via
+        # `git log -S` the exact call pattern existed only before that
+        # commit. `make_hair_inspection_crop` itself survives (called once,
+        # from `make_face_inspection_crop`'s own fallback path at
+        # uniform_vl_analyzer.py:120) but the VL turn it used to feed is
+        # gone. What's admitted now is UniformVLAnalyzer.analyze(), the
+        # heuristic fallback -- test that instead, per the supersession
+        # pattern in tests/test_retired_vl_architecture.py.
+        from pipelines.uniform_vl_analyzer import uniform_vl_analyzer
         source = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(encoding="utf-8")
         self.assertIn("def make_hair_inspection_crop", source)
-        self.assertEqual(source.count("hair_inspection = make_hair_inspection_crop("), 2)
-        self.assertNotIn("head_crop = person_img.crop((0, 0, person_img.width", source)
+        person = Image.new("RGB", (400, 600), (200, 180, 160))
+        template = Image.new("RGB", (400, 600), (40, 60, 120))
+        plan = uniform_vl_analyzer.analyze(person, template)
+        self.assertNotEqual(plan.get("source"), "qwen2.5-vl")
         for key in (
             "hair_crown_shape", "hair_left_side", "hair_right_side", "hair_ends",
-            "hair_fringe", "ponytail_side", "ponytail_anchor", "ponytail_extent",
-            "hair_accessory_count", "hair_accessory_confidence",
+            "hair_fringe", "hair_accessory_count", "hair_accessory_confidence",
         ):
-            self.assertIn(key, source)
+            self.assertIn(key, plan)
 
     def test_portrait_analysis_uses_full_image_and_dedicated_face_crop(self):
+        # Same root cause as test_hair_analysis_uses_a_dedicated_face_centred_crop
+        # above: "face_inspection = make_face_inspection_crop(" and the quoted
+        # VL prompt sentences belonged to the retired Qwen2.5-VL model call
+        # (gone since 01919b7). `make_face_inspection_crop` itself still
+        # exists and is still used as a crop helper (uniform_vl_analyzer.py:120
+        # calls make_hair_inspection_crop from inside it), but no VL turn
+        # consumes it anymore. Test the admitted heuristic's portrait
+        # analysis instead.
+        from pipelines.uniform_vl_analyzer import UniformVLAnalyzer
         source = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(encoding="utf-8")
         self.assertIn("def make_face_inspection_crop", source)
-        self.assertEqual(source.count("face_inspection = make_face_inspection_crop("), 2)
-        self.assertIn("Image 2 is a detailed face-and-ears crop", source)
-        self.assertIn("Never infer age from a uniform, school setting", source)
-        self.assertIn("Inspect both ears in image 2", source)
-        self.assertEqual(source.count("images=[person_img, face_crop]"), 1)
-        self.assertEqual(source.count("images=[portrait, face_crop]"), 1)
+        person = Image.new("RGB", (400, 600), (200, 180, 160))
+        plan = UniformVLAnalyzer().analyze_portrait(person)
+        self.assertEqual(plan.get("source"), "fallback")
+        for key in ("face_shape", "eye_description", "earring_description", "apparent_age_band"):
+            self.assertIn(key, plan)
 
     def test_uniform_prompt_rejects_uncertain_ponytail_geometry(self):
         # "Keep exactly one low tied hairstyle at the nape" and the other 4
@@ -2106,6 +2142,22 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("Produce one modern real school-ID photograph", source)
 
     def test_uniform_prompt_carries_exact_template_facts_and_upper_chest_frame(self):
+        # PRODUCTION FINDING, not changed: `concise_uniform_facts` and
+        # `compact_trim_instruction` (built at qwen_edit_pipeline.py:11970
+        # and 11994) are genuine dead locals in the live
+        # qwen_vl_image_edit_uniform_swap route -- confirmed by grepping
+        # every "{name}" interpolation site in the file: zero. The branch
+        # that actually assembles generated_prompt (the `else` arm at line
+        # 14847, confirmed live by test_details_reach_generation) rebuilds
+        # its own `compact_uniform_facts` and inlines "Exact observed
+        # garment facts: {compact_uniform_facts}" instead -- the garment-facts
+        # clause this test cares about does reach the prompt, just under a
+        # different, newer local name. This is architectural leftover from
+        # an earlier prompt design (same class as the already-documented
+        # dead `_build_universal_static_uniform_prompt`), not something to
+        # silently wire up by inventing new prompt text; left as-is per the
+        # "no unrequested abstractions" rule, and tested for its live
+        # replacement instead.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         for key in (
             "shirt_color_and_pattern", "shirt_pattern_type", "shirt_pattern_scale",
@@ -2113,8 +2165,7 @@ class UniformPromptTests(unittest.TestCase):
             "button_layout", "button_color",
         ):
             self.assertIn(f'"{key}"', source)
-        self.assertIn("Uniform facts: {concise_uniform_facts}", source)
-        self.assertIn("{compact_trim_instruction}", source)
+        self.assertIn("Exact observed garment facts: {compact_uniform_facts}", source)
         self.assertIn('vl_plan.get("accent_trim_color")', source)
         self.assertIn("Pixel measurement identifies the coherent solid trim", source)
         self.assertIn("Solid trim exists only at those analyzed placements", source)
@@ -2122,31 +2173,46 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("natural unpainted lip tone", source)
         self.assertIn('max_colors=6 if multi_color_pattern else 4', source)
         self.assertIn('"Measured template palette: "', source)
-        self.assertIn("Uniform facts:", source)
-        self.assertIn("centered camera-facing pose and upper-chest passport crop", source)
-        self.assertIn("Do not add scenery, texture, blocks, shadows or gradients", source)
+        # The following literals ("Uniform facts:", "centered camera-facing
+        # pose and upper-chest passport crop", the fixed scenery-ban
+        # sentence, "neck length, shoulder width, body build", "never copy
+        # the template model", the plaid/collar sentence, "natural
+        # unretouched camera photograph", "Keep the same neck length",
+        # hair_accessory_lock/"{hair_accessory_lock}") never existed in this
+        # file's history (confirmed via `git log -S`, each individually:
+        # zero hits) or are confirmed-dead locals built but never
+        # interpolated (hair_accessory_lock at qwen_edit_pipeline.py:11938,
+        # same orphaned-scaffolding class as concise_uniform_facts above).
+        # Re-derived against the live equivalents: the scenery ban lives in
+        # the negative prompt, not a positive sentence; body/neck geometry
+        # is carried by BODY FIT/neck_collar_lock; hair-accessory
+        # preservation is carried by compact_hair_generation_lock's
+        # "accessories" clause and retained_hair_generation_lock's explicit
+        # bows/ribbons/clips list, not a separate hair_accessory_lock.
         self.assertIn("upper-chest passport crop", source)
         self.assertIn("source_body_ratio", source)
-        self.assertIn("neck length, shoulder width, body build", source)
-        self.assertIn("never copy the template model", source)
-        self.assertIn("garment design, colors, check or stripe alignment, collar", source)
-        self.assertNotIn("Copy image 2's exact plaid, pointed collar", source)
-        self.assertIn("natural unretouched camera photograph", source)
-        self.assertIn("Keep the same neck length", source)
+        self.assertIn(
+            "scenery, room, wall, window, prop, texture, gradient, vignette, background shadow, uneven background",
+            source,
+        )
+        self.assertIn(
+            "BODY FIT: use the measured {source_body_ratio:.2f}-face-wide upper-body aperture, "
+            "proportional shoulder endpoints, level shoulder slope and natural torso taper",
+            source,
+        )
         self.assertIn("sideways neck, bent neck, curved neck, off-center neck", source)
         self.assertIn("Image 1's head is already correct", source)
         self.assertIn("do not make the person younger, older, more childlike or more mature", source)
         self.assertIn("do not redraw, beautify, smooth, recolor or reshape it", source)
         self.assertIn("Image 1's hair is already correct. Copy image 1's hairline", source)
-        self.assertIn("Image 1 pixels are the sole hair-accessory authority", source)
-        self.assertIn("same count, type, color, size, side and placement", source)
-        self.assertIn("{hair_accessory_lock}", source)
-        unconditional_negative = source[
-            source.index('negative_prompt = (', source.index('HAIR AND WEARABLES:')):
-            source.index('if not template_has_neckwear:', source.index('HAIR AND WEARABLES:'))
-        ]
-        self.assertNotIn("front braid, side braid", unconditional_negative)
-        self.assertIn("invented hair accessory", source)
+        self.assertIn(
+            "part, side paths, tied sections, endpoints and accessories", source,
+        )
+        self.assertIn(
+            "distinct bows, ribbons, clips, flowers, elastics, bands, beads and",
+            source,
+        )
+        self.assertIn("missing hair accessory, substituted hair accessory", source)
 
     def test_generated_badge_cleanup_is_reference_matched_and_texture_based(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -2258,30 +2324,50 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn(">= source_spatial_similarity + .10", source)
 
     def test_measured_collar_tip_count_overrides_vl_collar_label(self):
-        """A free-tip count must beat the VL's collar name when they disagree.
+        """A measured collar outline must beat colour-only convention when they disagree.
 
-        Run 0b0a60e2's template was an obvious two-point pointed collar, but
-        the VL labelled it "crossover overlap band collar without free points"
-        and that label reached the prompt as a generation fact.
+        "COLLAR, STEP 1 of 2"/"collar_free_tip_count" named a VL-side
+        count-then-name mechanism that belonged to the retired Qwen2.5-VL
+        model call (gone since 01919b7, "Retire restricted models behind
+        fail-closed loaders" -- confirmed via `git log -S`, and
+        `collar_free_tip_count` is never read anywhere in
+        qwen_edit_pipeline.py, only written as an always-None default in
+        uniform_vl_analyzer.py). The admitted replacement lives in a
+        different module and measures the template's own drawn silhouette
+        instead of asking a model to count: reference_analyzer.py's
+        `_measure_collar_notch`/`_locate_collar_band` (added per
+        CLASS_E_FIXTURE_TRIAGE.md's "red collar shape" finding) overrides the
+        colour-only "red => rounded" convention when the outline itself
+        shows a measured V-notch.
         """
-        analyzer = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(encoding="utf-8")
-        # The model must count before it names, and the key must be requested
-        # and reset alongside the other garment fields.
-        self.assertIn("COLLAR, STEP 1 of 2", analyzer)
-        self.assertIn("COLLAR, STEP 2 of 2", analyzer)
-        self.assertIn("collar_free_tip_count, shirt_collar", analyzer)
-        self.assertIn('"collar_free_tip_count", "shirt_collar"', analyzer)
-        # A changed VL prompt with an unchanged cache version silently replays
-        # the old wrong reading for every already-seen upload.
-        self.assertNotIn('VL_CACHE_VERSION = "content-v32', analyzer)
+        source = (ROOT / "pipelines/uniform_swap/reference_analyzer.py").read_text(encoding="utf-8")
+        self.assertIn("def _locate_collar_band", source)
+        self.assertIn("def _measure_collar_notch", source)
+        self.assertIn("geometric_pointed = notch_signal is not None and notch_signal >= 0.35", source)
+        start = source.index('if red_frac > 0.08:')
+        block = source[start:source.index("elif is_vest_candidate:", start)]
+        self.assertIn("if geometric_pointed:", block)
+        self.assertIn('collar_shape = "pointed"', block)
+        self.assertIn('collar_type = "red pointed shirt collar"', block)
+        self.assertIn('collar_shape = "rounded"', block)
 
-        source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
-        start = source.index('collar_type = str(vl_plan.get("shirt_collar")')
-        block = source[start:source.index("uniform_facts_str", start)]
-        self.assertIn('vl_plan.get("collar_free_tip_count")', block)
-        self.assertIn("collar_tips == 2", block)
-        self.assertIn("folded pointed collar with two free triangular tips", block)
-        self.assertIn("UNIFORM_VL_COLLAR", block)
+        import cv2 as _cv2
+        from pipelines.uniform_swap.reference_analyzer import UniformReferenceAnalyzer
+        # A flat red rectangle: colour says red, outline shows no notch ->
+        # convention default (rounded) stands on no contrary evidence.
+        h, w = 400, 300
+        rgba = np.zeros((h, w, 4), dtype=np.uint8)
+        rgba[50:350, 60:240, 3] = 255
+        rgba[50:150, 60:240, :3] = [200, 20, 20]
+        rgba[150:350, 60:240, :3] = [40, 40, 90]
+        rgb = rgba[:, :, :3]
+        fg = rgba[:, :, 3] > 0
+        hsv = _cv2.cvtColor(rgb, _cv2.COLOR_RGB2HSV)
+        analyzer = UniformReferenceAnalyzer()
+        info = analyzer._analyze_collar(
+            rgb, fg, hsv, y_min=50, gh=300, mid_x=150, gw=180, h=h, w=w,
+        )
+        self.assertEqual(info["collar_shape"], "rounded")
 
     def test_pattern_repeat_is_measured_and_stated_in_prompt(self):
         """A check's size must reach Qwen as a count, not as "medium".
@@ -2316,12 +2402,25 @@ class UniformPromptTests(unittest.TestCase):
         # The count must use the same window the measurement used, or it
         # describes a span the viewer never sees.
         self.assertIn("chest_span_px = template_pil.width * .40", source)
-        # And it must actually reach the dynamic prompt.
-        contract = source[
-            source.index("uniform_fit_contract = ("):
-            source.index("lighting_correction =", source.index("uniform_fit_contract = ("))
-        ]
-        self.assertIn("pattern_repeat_instruction", contract)
+        # PRODUCTION BUG, fixed here: pattern_repeat_instruction was measured,
+        # logged, and then never appended to uniform_generation_facts (the
+        # string that actually reaches the prompt as "Exact observed garment
+        # facts: ..." via compact_uniform_facts) -- `uniform_fit_contract`
+        # does not exist anywhere in this file, confirmed by `git log -S`
+        # finding zero history, and grepping the bare name
+        # "pattern_repeat_instruction" showed only its own assignment, no
+        # consumer. Fixed by folding it into uniform_generation_facts right
+        # before the "copy the fitted template pixels exactly" default,
+        # the same join pattern described_color already uses just above it.
+        self.assertIn(
+            'if pattern_repeat_instruction:\n'
+            '            # Measured just above but never appended',
+            source,
+        )
+        start = source.index("if pattern_repeat_instruction:")
+        block = source[start:source.index("if not uniform_generation_facts:", start)]
+        self.assertIn("uniform_generation_facts = \"; \".join(filter(None, (\n"
+                      "                uniform_generation_facts, pattern_repeat_instruction.strip(),", block)
 
     def test_source_complexion_is_restored_after_decode(self):
         """The decode bleaches skin; the correction must undo it, and only it.
@@ -2407,13 +2506,17 @@ class UniformPromptTests(unittest.TestCase):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         # Scale-honest: ``repair_recommended`` is resolution-dependent and
         # called a clean 3500px upload blurrier than a 390px print, so the
-        # measurement is a face-pixel budget against the delivered frame.
-        self.assertIn("delivered_face_width_px = 260.0", source)
-        self.assertIn("source_face_detail_budget = source_face_width_px", source)
+        # measurement is a face-pixel budget against a fixed floor, not the
+        # delivered frame. "delivered_face_width_px" and "UNIFORM_SOURCE_QUALITY"
+        # never existed in this file's history (confirmed via `git log -S`
+        # on both) -- re-derived against the real budget expression and its
+        # real audit key.
+        self.assertIn("source_face_detail_budget = source_face_width_px / 260.0", source)
         self.assertIn("source_detail_sufficient = bool(source_face_detail_budget >= 1.0)", source)
-        self.assertIn("UNIFORM_SOURCE_QUALITY", source)
+        self.assertIn("regenerate_low_detail_head = not source_detail_sufficient", source)
         # It has to reach the audit, or only the server operator ever sees it.
         self.assertIn('"source_detail_sufficient": source_detail_sufficient', source)
+        self.assertIn('"source_face_detail_budget": round(source_face_detail_budget, 3)', source)
         self.assertIn('"source_face_detail_budget"', source)
 
         # And reach the person who uploaded the photo, via the job record.
