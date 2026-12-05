@@ -232,6 +232,11 @@ class _AdmittedFace:
         self.kps = kps
         self.det_score = det_score
         self.normed_embedding = normed_embedding
+        # InsightFace's Face object exposes the raw vector as .embedding;
+        # callers written against that API (quality_validator.py) read this
+        # name, not normed_embedding. The vector here is already normalised,
+        # which is also what those callers want.
+        self.embedding = normed_embedding
 
 
 class _AdmittedFaceApp:

@@ -240,7 +240,48 @@ ordinary drift, not segmentation:
   That contradicts the project's documented rule that collar type comes from
   edges, not pattern — worth its own look, but it is a production design
   question, not a fixture to retune.
-- The remaining 8 are vocabulary and threshold drift of the same kind.
+- The remaining 7 are vocabulary and threshold drift of the same kind.
+
+**`test_studio_quality_gates`'s 3 failures — real production defect found and
+fixed, plus a separate, unfixed geometry-convention gap exposed by the fix.**
+
+Real defect: `quality_validator.py:723-724` reads `cand_faces[0].embedding` /
+`src_faces[0].embedding`, but `_AdmittedFace`
+([phase2_planner.py:227](pipelines/phase2_planner.py#L227), the commercially
+admitted YuNet+SFace drop-in for the retired InsightFace detector) only ever
+set `.normed_embedding`. The attribute access raised, was swallowed by a
+broad `except`, and silently left `similarity = 0.0` for every candidate —
+which fails `pose_correction_identity_drift` (threshold 0.9) even when
+candidate and source are the same photo. Fixed by aliasing `.embedding =
+normed_embedding` on `_AdmittedFace` (the vector InsightFace's own `.embedding`
+holds is also already normalised, so no behaviour changes for callers using
+either name).
+
+That fix made real identity similarity reach `test_00_clean_baseline`, which
+then failed on a **different, pre-existing** gate:
+`face_neck_lighting_mismatch` samples a "neck ROI" as a fixed 25% extension
+below the detected face bbox's bottom edge. Measured directly
+(`scratch/_debug_lighting3.py`): on this baseline's real candidate photo, that
+box (`[196, 238, 571, 726]`, YuNet's own bbox convention) extends the sample
+region onto the red uniform collar fabric (RGB ≈ 242,11,50), not neck skin —
+so the gate measures face-skin-vs-collar-fabric lighting, not
+face-vs-neck-skin. `test_01_excessive_head_roll` and
+`test_08_facial_geometry_distortion` show the same class of problem from the
+other direction: YuNet's 5-point keypoints are less precise than InsightFace's
+richer landmarks, so injected 18° roll measures as 14.46° (just under the
+15.0° threshold) and an injected geometry warp measures well under its 0.040
+threshold.
+
+All three are the same root cause: these gates' fixed-fraction geometry and
+sensitivity were calibrated against retired InsightFace's bbox/landmark
+conventions, and the commercially admitted YuNet detector has different ones.
+Recalibrating the ROI fractions or thresholds needs real photo evidence, not
+an invented number, and changes what the gates measure — so, per explicit
+direction, left as-is and reported here rather than patched. This is a
+licensing-adjacent capability gap in the same family as the three P5-blocked
+tests above, not vocabulary drift. The `.embedding` fix itself verified with
+zero regressions on the full suite (87 failures after, same set as the other
+fixes in this pass).
 
 ## What was not done
 
