@@ -2048,8 +2048,14 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("masculine features", generation)
         self.assertIn("do not infer or change gender", generation)
         self.assertIn("def capped_words", source)
-        self.assertIn("[UNIFORM_PROMPT] Compacted verbose VL prompt", source)
-        self.assertIn("prefix_limit = max(1, 360 - len(finish_words))", source)
+        # The word-prefix VL-prompt compaction this test used to pin
+        # ("Compacted verbose VL prompt" / prefix_limit=360-len(finish_words))
+        # was retired at 0d2336c in favour of token-budget trimming
+        # (fit_prompt_to_token_budget, qwen_edit_pipeline.py:111) -- confirmed
+        # via `git log -S`, the literal has not existed since. Pin the
+        # mechanism that replaced it instead.
+        self.assertIn("generated_prompt = fit_prompt_to_token_budget(", source)
+        self.assertIn("generation_negative_prompt = fit_prompt_to_token_budget(", source)
         self.assertNotIn("Uniform generation prompt exceeds its safe conditioning budget", source)
 
     def test_school_uniform_prompt_does_not_deage_adult_or_drop_corroborated_tied_hair(self):

@@ -369,7 +369,12 @@ class GarmentReferenceSafetyTests(unittest.TestCase):
 
     def test_rough_composite_is_not_a_visual_authority(self):
         src = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
-        self.assertIn("generation_primary = primary_person_source", src)
+        # Default image-1 primary is the identity-only composite
+        # (qwen_edit_pipeline.py:14056); the rough composite is only used
+        # under the opt-in VSOUL_UNIFORM_ROUGH_PRIMARY experiment flag
+        # (qwen_edit_pipeline.py:14119), never unconditionally.
+        self.assertIn('generation_primary = Image.fromarray(identity_only_rgb, "RGB")', src)
+        self.assertIn("VSOUL_UNIFORM_ROUGH_PRIMARY", src)
         self.assertIn(
             "qwen_garment_references = [uniform_validation_reference]", src,
         )

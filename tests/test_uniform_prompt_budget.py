@@ -126,8 +126,17 @@ class LivePromptWiringTests(unittest.TestCase):
 
     def test_neck_lock_is_built_and_used(self):
         self.assertIn("neck_collar_lock = (", SOURCE)
-        # Built once, referenced in the live prompt and in the retained tail.
-        self.assertGreaterEqual(SOURCE.count("{neck_collar_lock}"), 2)
+        # neck_collar_lock is interpolated into the live prompt once
+        # (qwen_edit_pipeline.py:14855). Its survival-under-trimming
+        # guarantee is carried not by a second reference to the variable but
+        # by a literal restatement of the same facts (collar closed at
+        # throat base, no plunging neckline, seamless neck) directly inside
+        # keep_tail= (qwen_edit_pipeline.py:15015-15018) -- the same pattern
+        # used for retained_hair_generation_lock/retained_arm_generation_instruction,
+        # just as hardcoded text instead of a second variable reference.
+        self.assertEqual(SOURCE.count("{neck_collar_lock}"), 1)
+        self.assertIn("SEAMLESS NECK: smoothly connect and blend natural neck skin into collar opening", SOURCE)
+        self.assertIn("COLLAR AND FIT: standard folded pointed shirt collar", SOURCE)
 
     def test_both_prompts_are_budgeted_before_encoding(self):
         budget_at = SOURCE.index("generated_prompt = fit_prompt_to_token_budget")
@@ -160,11 +169,19 @@ class SourceGarmentRemovalTests(unittest.TestCase):
         idx = SOURCE.index('label="Positive uniform prompt"')
         tail = SOURCE[idx - 1800:idx]
         self.assertIn("SOURCE GARMENT:", tail)
-        self.assertIn("None of image 1's garment may remain visible.", tail)
+        # "None of image 1's garment may remain visible." never existed in
+        # production (git log -S finds nothing); the pinned positive-tail
+        # clause reads "replace all image 1 clothing and collar with image 2
+        # uniform fabric." instead.
+        self.assertIn("replace all image 1 clothing and collar with image 2 uniform fabric", tail)
 
     def test_pinned_clause_names_the_observed_leftovers(self):
-        idx = SOURCE.index('label="Positive uniform prompt"')
-        tail = SOURCE[idx - 1800:idx]
+        # The job-30399633 leftover items (pinafore/badge/crest/emblem) are
+        # pinned to the NEGATIVE prompt's retained tail
+        # (qwen_edit_pipeline.py:15047-15049), not the positive prompt's --
+        # the positive tail only carries the generic replacement clause.
+        idx = SOURCE.index('label="Uniform negative prompt"')
+        tail = SOURCE[idx - 1600:idx]
         for item in ("pinafore", "badge", "crest", "emblem"):
             self.assertIn(item, tail)
 
