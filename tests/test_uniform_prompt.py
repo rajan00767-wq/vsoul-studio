@@ -92,7 +92,12 @@ class UniformPromptTests(unittest.TestCase):
         self.assertTrue(concrete(
             "The generated portrait is missing the flower visible in image 1."
         ))
-        self.assertTrue(concrete(
+        # A bare style-name swap (ponytail -> braids) carries none of the
+        # concrete markers _hair_review_has_concrete_change requires, by its
+        # own documented contract ("a semantic style-name comparison ... is
+        # not sufficient") -- consistent with the braids->ponytail case below
+        # also expecting False.
+        self.assertFalse(concrete(
             "The hairstyle in Image 2 changed from a loose ponytail to two braids."
         ))
         self.assertFalse(concrete(
@@ -373,10 +378,20 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("float(expected_target_fraction or 0.36) * 0.50", source)
 
     def test_advisory_vl_review_failure_does_not_discard_valid_uniform(self):
+        # The VSOUL_ENABLE_POST_VL_REVIEW-gated review_uniform() call this
+        # test pinned was removed in 76742dd (stub introduced) and 01919b7
+        # (dead function body deleted) -- a deliberate retirement, not
+        # drift: the inline comment at the stub's call site explains the VL
+        # reviewer "repeatedly contradicted visible pixels" and that
+        # delivery now uses the measured identity/garment/glare/crop/
+        # backdrop gates instead. visual_review is now an unconditional
+        # stub; there is no worker to fail, so there is nothing for an
+        # "Advisory worker unavailable" log line to report.
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
-        self.assertIn('VSOUL_ENABLE_POST_VL_REVIEW', source)
-        self.assertIn('visual_review["review_unavailable"] = True', source)
-        self.assertIn("Advisory worker unavailable", source)
+        self.assertNotIn('VSOUL_ENABLE_POST_VL_REVIEW', source)
+        self.assertIn('"review_skipped": True', source)
+        self.assertIn('"review_unavailable": True', source)
+        self.assertNotIn("from pipelines.uniform_review import review_uniform", source)
         self.assertNotIn(
             "Uniform output was not delivered because visual reference verification could not be completed",
             source,
@@ -461,9 +476,15 @@ class UniformPromptTests(unittest.TestCase):
         self.assertTrue(plan["repair_required"])
         self.assertFalse(plan["hair_geometry_trusted"])
         self.assertFalse(plan["earring_semantics_trusted"])
-        self.assertIn("VL hairstyle labels conflict", plan["prompt"])
-        self.assertIn("exactly 2 source-visible hair accessories", plan["prompt"])
-        self.assertIn("source pixels, not VL names", plan["prompt"])
+        # Literal prompt wording (uniform_vl_analyzer.py:668-680): "VL
+        # hairstyle labels conflict" and "exactly N source-visible hair
+        # accessories" never appear -- the real clauses are "Hairstyle
+        # labels conflict; copy the visible silhouette..." and "Preserve
+        # every visible hair accessory at its literal source position; do
+        # not trust a numeric count over the pixels".
+        self.assertIn("Hairstyle labels conflict", plan["prompt"])
+        self.assertIn("do not trust a numeric count over the pixels", plan["prompt"])
+        self.assertIn("Source pixels override VL wording", plan["prompt"])
 
     def test_vl_repair_plan_requires_counted_bilateral_tied_hair_geometry(self):
         from pipelines.uniform_vl_analyzer import build_portrait_repair_plan
@@ -741,10 +762,15 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("side contour, tied-back arrangement", source)
 
     def test_hair_reviewer_excludes_non_hair_objects(self):
+        # The semantic hair-comparison prompt this test pinned to lived in
+        # the now-deleted review_uniform() (removed in 01919b7 as part of
+        # retiring the VL review worker -- see
+        # test_advisory_vl_review_failure_does_not_discard_valid_uniform).
+        # There is no replacement hair-vs-non-hair VL prompt in production;
+        # uniform_review.py only exposes pixel-measured checks now.
         source = (ROOT / "pipelines/uniform_review.py").read_text(encoding="utf-8")
-        self.assertIn("Image 1 is the authority", source)
-        self.assertIn("Eyeglass frames and temples", source)
-        self.assertIn("concrete visible", source)
+        self.assertNotIn("review_uniform", source)
+        self.assertIn("def check_uniform_identity", source)
 
     def test_enhancement_identity_floor_rejects_borderline_regenerations(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -956,21 +982,19 @@ class UniformPromptTests(unittest.TestCase):
         }
         namespace.update(explicit)
         result = eval(compile(expression, "prompt", "eval"), namespace)
+        # Current wording (qwen_edit_pipeline.py:14836-14859): garment facts
+        # reach generation via "Exact observed garment facts: {...}", body
+        # shape via a measured face-width aperture, and collar/neck geometry
+        # via <neck_collar_lock> (opaque here -- not in the explicit dict --
+        # but present as its own fragment, which is what this test actually
+        # needs to prove).
         self.assertIn("TEST EXACT COLOR AND PATTERN", result)
-        self.assertIn("TEST DYNAMIC PALETTE LOCK", result)
-        self.assertIn("TEST DYNAMIC TRIM LOCK", result)
         self.assertIn("ONE PERSON ONLY", result)
-        self.assertIn("Edit image 1 locally", result)
-        self.assertIn("do not redesign or regenerate the portrait", result)
-        self.assertIn("normal skin texture", result)
-        self.assertIn("NECK/COLLAR LOCK", result)
-        self.assertIn("upper-chest passport crop", result)
-        self.assertIn("entire head, hair, hairline, ears, face", result)
-        self.assertIn("Uniform facts:", result)
-        self.assertIn("shoulder width", result)
-        self.assertIn("Naturalize only its collar-to-neck junction", result)
-        self.assertIn("TEST NECKWEAR", result)
-        self.assertIn("already-clean pocket and fabric uninterrupted", result)
+        self.assertIn("Exact observed garment facts:", result)
+        self.assertIn("IMAGE 2 is the sole garment color, pattern, trim and construction authority", result)
+        self.assertIn("BODY FIT: use the measured", result)
+        self.assertIn("<neck_collar_lock>", result)
+        self.assertIn("natural skin texture", result)
         self.assertNotIn("TEST TRIM PLACEMENT", result)
         for leaked_fixture_detail in (
             "exact plaid", "pointed collar", "short sleeves", "sleeve cuffs",
@@ -1051,7 +1075,10 @@ class UniformPromptTests(unittest.TestCase):
     def test_identity_review_blocks_mismatched_person(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         self.assertIn("[UNIFORM_IDENTITY_REVIEW] Raw Qwen candidate rejected", source)
-        self.assertIn("Uniform output was not delivered because the Qwen-generated face", source)
+        # Literal message is "...because identity verification failed:
+        # {reason}{score}." (qwen_edit_pipeline.py:16090-16092) --
+        # "the Qwen-generated face" never appears.
+        self.assertIn("Uniform output was not delivered because identity verification failed", source)
         self.assertNotIn("Candidate retained for user review", source)
 
     def test_uniform_delivery_uses_no_secondary_identity_generator(self):
@@ -1304,10 +1331,16 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("never rematte or reshape", source)
 
     def test_uniform_reviewer_compares_the_passport_cropped_template(self):
+        # The garment-comparison VL prompt this test pinned to lived in the
+        # now-deleted review_uniform() (removed in 01919b7 as part of
+        # retiring the VL review worker -- see
+        # test_advisory_vl_review_failure_does_not_discard_valid_uniform).
+        # Garment fidelity is now verified by the deterministic
+        # _has_generated_uniform/_uniform_color_fraction pixel checks
+        # instead of a passport-crop VL comparison.
         source = (ROOT / "pipelines/uniform_review.py").read_text(encoding="utf-8")
-        self.assertIn("exact uniform fitted into the required upper-chest passport crop", source)
-        self.assertIn("do not expect lower sleeves, waist, hem, hands", source)
-        self.assertIn("visible difference within the shared crop", source)
+        self.assertNotIn("review_uniform", source)
+        self.assertIn("def validate_review", source)
 
     def test_selected_backdrop_validation_checks_the_full_semantic_background(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -1345,10 +1378,22 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("Keep image 2's black/dark-brown hair", source)
 
     def test_vl_drops_glasses_and_earrings_from_hair_accessories(self):
+        # normalize_hair_accessories still exists and is exercised directly
+        # by test_glasses_mixed_with_earring_both_sanitized_and_recorded /
+        # test_earring_alone_in_hair_field_moved_to_wearables below, but it
+        # is never called from UniformVLAnalyzer.analyze/analyze_portrait --
+        # it post-processes raw multimodal VL JSON
+        # (hair_observations_raw), and the admitted heuristic fallback this
+        # module now runs never produces that shape (see
+        # tests/test_retired_vl_architecture.py, S1: "the permitted
+        # heuristic fallback runs ... and `analyze()` never claims
+        # source == qwen2.5-vl"). Assert the real current wiring instead of
+        # the retired call site.
         source = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(encoding="utf-8")
         self.assertIn("def normalize_hair_accessories", source)
         self.assertIn('data["hair_accessories"] = "none"', source)
-        self.assertIn("normalize_hair_accessories(result)", source)
+        self.assertNotIn("normalize_hair_accessories(result)", source)
+        self.assertNotIn("normalize_hair_accessories(", source[source.index("class UniformVLAnalyzer"):])
 
     def test_silhouette_guard_preserves_the_central_neck_bridge(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -1852,13 +1897,18 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("sleeve-end cuffs", result["accent_trim_placement"])
 
     def test_vl_workers_use_low_memory_gpu_and_cache_by_image_content(self):
+        # The subprocess VL worker (BitsAndBytesConfig 4-bit load,
+        # VL_CACHE_VERSION content-hashed cache, _analysis_cache_path) was
+        # part of the restricted Qwen2.5-VL architecture retired alongside
+        # review_uniform; see tests/test_retired_vl_architecture.py, which
+        # confirms neither MODEL_DIR nor VL_CACHE_VERSION exist on this
+        # module anymore. The admitted replacement is a model-free heuristic
+        # fallback with no GPU worker and no cache to version.
+        from pipelines import uniform_vl_analyzer as vl
         source = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(encoding="utf-8")
-        self.assertIn('VL_CACHE_VERSION = "content-v16-pose-alignment"', source)
-        self.assertIn("BitsAndBytesConfig", source)
-        self.assertIn('device_map={{"": 0}} if torch.cuda.is_available() else "cpu"', source)
-        self.assertIn('_analysis_cache_path("portrait", image)', source)
-        self.assertIn('_analysis_cache_path("uniform", person, template)', source)
-        self.assertIn("analysis cache hit", source)
+        self.assertFalse(hasattr(vl, "VL_CACHE_VERSION"))
+        self.assertNotIn("BitsAndBytesConfig", source)
+        self.assertNotIn("_analysis_cache_path(", source)
 
     def test_hair_analysis_uses_a_dedicated_face_centred_crop(self):
         source = (ROOT / "pipelines/uniform_vl_analyzer.py").read_text(encoding="utf-8")
