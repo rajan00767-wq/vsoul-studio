@@ -106,15 +106,20 @@ async def api_health():
     queued  = counts.get("queued", 0)
     active  = counts.get("processing", 0)
     qc      = _js.queue_counts()
+    redis_ok = _js.health_check()
     return {
+        # "status" reports the process (if this response is sent, it's
+        # "ok"); "server_status" was previously hardcoded "healthy"
+        # regardless of Redis state -- an operator polling during a Redis
+        # outage saw a false-healthy signal. Mirrors main.py's /health.
         "status": "ok",
-        "server_status": "healthy",
+        "server_status": "healthy" if redis_ok else "degraded",
         "qwen_enhance_enabled": True,
         "offline_enhance_enabled": True,
         "timestamp": time.time(),
         "version": "2.0.0",
         "gpu": gpu,
-        "redis": _js.health_check(),
+        "redis": redis_ok,
         "queue_length": _js.queue_length(),
         "queue_counts": qc,
         "active_jobs": active,
@@ -123,7 +128,9 @@ async def api_health():
         "average_processing_time": avg_t,
         "estimated_wait_time": queued * avg_t,
         "queued_jobs": queued,
-        "completed_jobs_24h": counts.get("done", 0),
+        # job_counts() sets the key "completed", never "done" -- this read
+        # "done" and silently reported 0 regardless of actual completions.
+        "completed_jobs_24h": counts.get("completed", 0),
         "failed_jobs_24h": counts.get("failed", 0),
     }
 
