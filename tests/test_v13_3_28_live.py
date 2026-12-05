@@ -48,7 +48,9 @@ def test_uniform_contract_and_review_result(tmp_path, monkeypatch):
 
     responses = asyncio.run(post())
     old, live = (jobs[r.json()["job_id"]] for r in responses)
-    assert old["metadata"]["engine"] == "catvton"
+    # catvton is retired (CLAUDE.md: "Legacy / unused code"); the submission
+    # contract's own Form default is qwen-image-edit (api/uniform_submission.py:23).
+    assert old["metadata"]["engine"] == "qwen-image-edit"
     assert live["metadata"]["engine"] == "fashn_live_review"
 
     def review(person, garment, background, job_id, *, destination):

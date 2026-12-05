@@ -226,6 +226,11 @@ ordinary drift, not segmentation:
 - `test_v13_3_28_live::test_uniform_contract_and_review_result` expects the
   default engine to be `catvton`; it is now `qwen-image-edit`. The test encodes
   a retired default.
+
+  **Update — fixed.** `api/uniform_submission.py:23` sets the contract's own
+  `Form` default to `"qwen-image-edit"`; `catvton` is documented in CLAUDE.md
+  as legacy/unused. Corrected the assertion to the real default. Full suite:
+  91→87 failures, zero regressions.
 - `test_v12_3_fidelity::test_v12_3_uniform_reference_matching` expects
   `"solid red pointed collar"`. Production returns `"solid red rounded
   collar"` — and it always will, because
