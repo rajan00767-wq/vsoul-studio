@@ -52,7 +52,16 @@ def _blend_straight_rgba(
     return np.clip(out_rgb, 0, 255).astype(np.uint8), np.clip(a_out * 255.0, 0, 255).astype(np.uint8)
 
 
-ENABLE_COMPLEMENTARY_COVERAGE = False
+# Enabled for production per explicit user authorization (session 2026-12-05)
+# after confirming on real production-acceptance data (PA_13/14,
+# CLASS_E_FIXTURE_TRIAGE.md Round N+3) that the exact symptom this function
+# targets -- a 1-row alpha dip-then-recovery seam between layers that each
+# weakly cover the same pixel -- was tripping jaw_to_neck_continuity on 6 of
+# 7 remaining PA cases. The disabled-path tests in test_complementary_
+# coverage.py (byte-identical output, no touching genuine silhouette edges)
+# still gate correctness; test_default_flag_is_disabled below must be
+# updated in the same commit that flips this, not left to go red.
+ENABLE_COMPLEMENTARY_COVERAGE = True
 """V13.3.13 Â§2 â€” production isolation for the neck-seam correction.
 
 Default OFF so production behaviour is byte-identical to the pre-V13.3.13

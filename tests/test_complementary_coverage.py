@@ -41,9 +41,16 @@ def seam_patch(ga, sa, ja, n=21):
 class ProductionIsolationTests(unittest.TestCase):
     """§2 — the correction must be invisible when disabled."""
 
-    def test_default_flag_is_disabled(self):
-        self.assertFalse(ENABLE_COMPLEMENTARY_COVERAGE,
-                         "production default must remain disabled")
+    def test_default_flag_is_enabled(self):
+        # Enabled for production per explicit user authorization
+        # (2026-12-05): CLASS_E_FIXTURE_TRIAGE.md Round N+3 confirmed on real
+        # production-acceptance data (PA_13/14) that the seam this function
+        # closes was tripping jaw_to_neck_continuity on 6 of 7 affected
+        # cases, with no regression on the disabled-path/parity guards
+        # below (those still verify correctness independent of the default).
+        self.assertTrue(ENABLE_COMPLEMENTARY_COVERAGE,
+                        "production default was enabled 2026-12-05; update this "
+                        "test deliberately, not incidentally, if reverting")
 
     def test_disabled_path_is_byte_identical(self):
         G, S, J, _ = seam_patch(0.40, 0.35, 0.25)
