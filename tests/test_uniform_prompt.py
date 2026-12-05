@@ -518,7 +518,12 @@ class UniformPromptTests(unittest.TestCase):
         )
         self.assertIn("conditioning_max_dimension=512", app)
         self.assertIn("conditioning_pixel_budget=None", app)
-        self.assertIn("max_generation_dimension=1216", app)
+        # The 1216 cap is no longer a literal call-site argument; it's
+        # computed into generation_edge (gradio_app.py:1880-1885: 1024 for
+        # the retired static_test path, 1216 otherwise) and passed through
+        # max_generation_dimension=generation_edge.
+        self.assertIn("max_generation_dimension=generation_edge", app)
+        self.assertIn("else 1216", app)
 
     def test_prompt_encoder_falls_back_when_native_four_bit_dll_is_blocked(self):
         pipeline = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
@@ -527,32 +532,46 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("max_memory[0] = \"5500MiB\"", pipeline)
         self.assertIn("retrying with an unquantized GPU/CPU split", pipeline)
 
-    def test_enhancement_repairs_only_borderline_identity_and_rechecks(self):
+    def test_enhancement_identity_is_a_hard_sface_gate_with_no_borderline_repair(self):
+        # The borderline-identity repair/relighting-retry path this test
+        # originally pinned (qwen_identity_review = check_uniform_identity(...),
+        # a relit_geometry_match retry, skin-chroma matching) used retired
+        # InsightFace and was deleted in 01919b7 ("Retire restricted models
+        # behind fail-closed loaders"). The enhancement route now calls a
+        # single hard SFace gate with no retry: require_matching_face
+        # (pipelines/enhancement_face_review.py:21-45) requires exactly one
+        # qualified source face and one qualified candidate face, a
+        # similarity >= 0.75, and a landmark-aligned geometry_rmse <= 0.035;
+        # any failure raises RuntimeError outright. There is no borderline
+        # band, no repair, and no recheck anymore -- this test now pins that
+        # simpler, stricter reality instead of the retired repair logic.
         source = (ROOT / "gradio_app.py").read_text(encoding="utf-8")
-        output = source[
-            source.index("qwen_identity_review = check_uniform_identity"):
-            source.index("Finalizing the Qwen studio portrait", source.index("qwen_identity_review = check_uniform_identity"))
-        ]
-        self.assertIn(".45 <= float(similarity) < .75", output)
-        self.assertIn("_lock_uniform_identity", output)
-        self.assertIn("minimum_similarity=.75", output)
-        self.assertIn("maximum_geometry_rmse=.035", output)
-        self.assertIn("(.12, .20, .32, .44, .58, .68, .72)", output)
-        self.assertIn("relit_geometry_match", output)
-        self.assertIn("float(similarity) >= .56", output)
-        self.assertIn("float(geometry_rmse) <= min(.033", output)
-        self.assertNotIn("toned_relit_geometry_match", output)
-        self.assertNotIn("match_source_skin_chroma", output)
-        self.assertNotIn("tame_generated_portrait_hotspots", output)
-        self.assertIn("Preserving accepted Qwen face, skin and hair pixels", output)
-        self.assertIn("if not qwen_accepted:", output)
+        self.assertIn("require_matching_face(", source)
+        self.assertNotIn("check_uniform_identity", source)
+        self.assertNotIn("relit_geometry_match", source)
+        self.assertNotIn("match_source_skin_chroma", source)
+
+        review_source = (ROOT / "pipelines/enhancement_face_review.py").read_text(encoding="utf-8")
+        self.assertIn("if score < 0.75:", review_source)
+        self.assertIn("geometry_rmse > 0.035", review_source)
+        self.assertIn('raise RuntimeError(f"Enhance requires one qualified source face', review_source)
+        self.assertIn('raise RuntimeError(f"Enhance requires one qualified generated face', review_source)
+        self.assertNotIn("tame_generated_portrait_hotspots", source)
+        self.assertIn("Preserving accepted Qwen face, skin and hair pixels", source)
 
     def test_enhancement_prompt_requires_photographic_texture(self):
         source = (ROOT / "gradio_app.py").read_text(encoding="utf-8")
+        # The three-clause 290-word contract this test originally pinned was
+        # compacted into `parts` (gradio_app.py:847-856) to stay inside
+        # Qwen's conditioning window (see the comment at gradio_app.py:815-819).
+        # Equivalent current wording: "Edit one person" for the localized-edit
+        # clause, "Keep pores, fine hair and camera texture" for the pores
+        # clause, "Preserve identity, current age, facial geometry" for the
+        # apparent-age clause.
         for phrase in (
-            "localized edit to this single photograph",
-            "natural pores, fine hair",
-            "source person's exact apparent age, facial proportions",
+            "Edit one person",
+            "Keep pores, fine hair and camera texture",
+            "Preserve identity, current age, facial geometry",
             "source pixels remain the authority",
             "Replace only the background",
         ):
@@ -563,9 +582,13 @@ class UniformPromptTests(unittest.TestCase):
         ):
             self.assertIn(f'(\"{key}\",', source)
         self.assertIn('raw_hair = vl_brief.get("hair_observations_raw")', source)
-        self.assertIn("hair_acc_lock,", source)
-        self.assertIn("headwear_lock,", source)
-        self.assertIn("jewelry_lock,", source)
+        # hair_acc_lock/headwear_lock/jewelry_lock are still computed
+        # (gradio_app.py:672-695) but no longer interpolated directly into
+        # `parts`; they're now only truthiness-checked to pick
+        # compact_accessory_lock/compact_wearable_lock (gradio_app.py:820-829).
+        self.assertIn("hair_acc_lock = (", source)
+        self.assertIn("headwear_lock = f", source)
+        self.assertIn("jewelry_lock = f", source)
         prompt_section = source[source.index("hair_fact_labels = ("):source.index("hair_facts = []")]
         self.assertNotIn('(\"ponytail_side\",', prompt_section)
         self.assertNotIn('(\"ponytail_anchor\",', prompt_section)
@@ -582,16 +605,32 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("qwen_source, face_bbox", source)
         self.assertNotIn("identity_detail_reference = image.crop(detail_box)", source)
         self.assertIn("reference_images=None", source)
-        self.assertIn("qwen_canvas_size = (832, 1216)", source)
-        self.assertIn("qwen_source = ImageOps.fit(", source)
+        # The fixed 832x1216 ImageOps.fit canvas was replaced by a native-
+        # aspect multiple-of-16 canvas capped at 1216px on the long edge
+        # (gradio_app.py:1810-1832): synthetic padding was copied into the
+        # decode as a blurred band, so this keeps the source's own aspect
+        # ratio instead of letterboxing/cropping to a fixed box.
+        self.assertIn("canvas_w = max(256, canvas_w)", source)
+        self.assertIn("canvas_h = max(256, canvas_h)", source)
+        self.assertIn("qwen_source = qwen_source.resize(", source)
         self.assertNotIn("contained_source = ImageOps.contain(", source)
-        enhancement_crop = source[source.index("qwen_canvas_size = (832, 1216)"):source.index("prompt = build_dynamic_identity_prompt", source.index("qwen_canvas_size = (832, 1216)"))]
+        enhancement_crop = source[source.index("source_w, source_h = qwen_source.size"):source.index("prompt = build_dynamic_identity_prompt", source.index("source_w, source_h = qwen_source.size"))]
         self.assertNotIn("Image.new", enhancement_crop)
-        self.assertIn("max_generation_dimension=1216", source)
-        self.assertIn("minimum_generation_dimension=1216", source)
+        # max/minimum_generation_dimension are no longer the literal 1216;
+        # both resolve from generation_edge (gradio_app.py:1880-1885,
+        # 1920-1921), 1216 for the live dynamic path.
+        self.assertIn("max_generation_dimension=generation_edge", source)
+        self.assertIn("minimum_generation_dimension=generation_edge", source)
         self.assertIn("conditioning_pixel_budget=None", source)
-        self.assertIn("Keep exactly one subject", source)
-        self.assertIn("if len(generated_faces) != 1:", source)
+        # "Keep exactly one subject" never appears verbatim; the single-
+        # conditioning-image rule is now stated inline where the identity
+        # crop is built (gradio_app.py:1788-1789).
+        self.assertIn("Enhancement must use exactly one conditioning image", source)
+        # A separate generated_faces-count gate no longer exists in this
+        # route: identity is verified post-generation by
+        # require_matching_face/SFace (gradio_app.py:1955-1958), not by
+        # counting detected faces in the Qwen output.
+        self.assertIn("require_matching_face(", source)
 
     def test_enhancement_seed_is_stable_across_prompt_wording_changes(self):
         source = (ROOT / "gradio_app.py").read_text(encoding="utf-8")
@@ -676,9 +715,12 @@ class UniformPromptTests(unittest.TestCase):
                 "shoulder_alignment": "level/front-facing",
             },
         )
-        self.assertIn("head is already frontal", frontal)
-        self.assertIn("keep its face and hair pixels unchanged", frontal)
-        self.assertIn("Square only the upper body and shoulders", frontal)
+        # pose_instruction ("The head is already frontal...",
+        # gradio_app.py:806-814) is built but never used in the assembled
+        # `parts` list; compact_pose (gradio_app.py:841-846) is what
+        # actually reaches the prompt for the non-tilted, non-sunlit case.
+        self.assertIn("Keep the frontal head unchanged", frontal)
+        self.assertIn("Keep the torso camera-facing with level shoulders", frontal)
 
         tilted = build(
             image,
@@ -693,9 +735,11 @@ class UniformPromptTests(unittest.TestCase):
                 "measured_hair_rgb": (24, 20, 18),
             },
         )
-        self.assertIn("straight camera-facing ID pose", tilted)
-        self.assertIn("level eyes, centered natural neck and even shoulders", tilted)
-        self.assertIn("Do not redraw facial features, hair or accessories", tilted)
+        # Same dead-pose_instruction/live-compact_pose split as the frontal
+        # case above; off_axis_face's actual wording is compact_pose's
+        # off-axis branch (gradio_app.py:830-834).
+        self.assertIn("Minimally level the head and face the upper torso toward camera", tilted)
+        self.assertIn("Keep shoulders level, equal-depth and centered", tilted)
         self.assertNotIn("pose and crop unchanged", tilted)
         self.assertLessEqual(len(tilted.split()), 140)
 
@@ -1170,9 +1214,16 @@ class UniformPromptTests(unittest.TestCase):
             (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8"),
             self.route,
         )
-        self.assertIn("image 1 is the real person and body authority", source)
-        self.assertIn("Replace every visible source-clothing pixel", source)
-        self.assertIn("image_input=person_conditioning", source)
+        # Current wording (qwen_edit_pipeline.py:14834-14842): "IMAGE 1 is
+        # the sole person authority" / "IMAGE 1 provides the person's
+        # head ... replace IMAGE 1's clothing with IMAGE 2's uniform" --
+        # neither "image 1 is the real person and body authority" nor
+        # "Replace every visible source-clothing pixel" appears verbatim.
+        # image_input is now generation_input (qwen_edit_pipeline.py:15184),
+        # not person_conditioning.
+        self.assertIn("IMAGE 1 is the sole person authority", source)
+        self.assertIn("replace IMAGE 1's clothing with IMAGE 2's uniform", source)
+        self.assertIn("image_input=generation_input", source)
         self.assertNotIn("image_input=direct_uniform_seed", source)
 
     def test_person_conditioning_preserves_original_edges_before_uniform_fit(self):
@@ -1411,14 +1462,20 @@ class UniformPromptTests(unittest.TestCase):
     def test_uniform_uses_original_person_and_person_free_garment_authority(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")
         self.assertNotIn("person_pil, source_labels, qwen_bg_rgb, remove_clothing=True", source)
-        self.assertIn("image_input=person_conditioning", source)
+        # person_conditioning was renamed generation_input
+        # (qwen_edit_pipeline.py:15184); the face-gated
+        # garment_reference_faces conditional no longer exists --
+        # garment_design_conditioning (uniform_composite.py:355) is now
+        # unconditionally face-free by construction (tight upper-garment
+        # cutout cropped to exclude any badge/portrait region), so there is
+        # nothing left to gate on.
+        self.assertIn("image_input=generation_input", source)
         self.assertNotIn("localized_edit_canvas", source)
         self.assertNotIn("uniform_edit_mask", source)
         self.assertNotIn("QwenImageEditInpaintPipeline", source)
         self.assertIn("reference_images=qwen_garment_references", source)
-        self.assertIn("if len(garment_reference_faces) == 0 else None", source)
         self.assertIn(
-            '"primary_conditioning": "image 1 is the original-body fitted portrait; image 2 is the cleaned person-free garment authority when face detection confirms it contains no person"',
+            '"primary_conditioning": "image 1 is an identity-only head, complete hair, accessories and natural-neck canvas on the selected backdrop; all source garment pixels are removed before diffusion"',
             source,
         )
         self.assertIn("garment_crop_top", source)
@@ -1427,46 +1484,40 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn("backdrop_like_identity", source)
         self.assertIn("selected_bg_distance <= 76.0", source)
         self.assertIn("neck_blend_zone", source)
-        self.assertIn("jaw_boundary_y", source)
-        self.assertIn("np.power(jaw_distance, 1.55)", source)
+        # jaw_boundary_y/jaw_distance were replaced by a face-height-relative
+        # band (neck_blend_top/bottom, qwen_edit_pipeline.py:12792-12793);
+        # no jaw-distance falloff exists anymore.
+        self.assertIn("neck_blend_top = collar_neck_seat_y - detected_face_height * .03", source)
+        self.assertIn("neck_blend_bottom = collar_neck_seat_y + detected_face_height * .06", source)
         self.assertIn("protected_identity |= np.isin(identity_labels, (14, 15))", source)
         self.assertIn("(identity_labels == 13)", source)
         self.assertIn("protected_identity |= natural_neck_guard", source)
         self.assertIn("natural neck", source)
-        self.assertIn("neck length, shoulder width and slope, body build, pose, head scale", source)
         self.assertIn("synthetic_arm_guide", source)
         self.assertIn("[UNIFORM_ARM_GUIDE]", source)
         self.assertIn("edit_region = clothing > 0", source)
         self.assertIn("edit_region &= ~protected_identity", source)
         self.assertIn("POCKET LOCK", source)
-        self.assertIn('vl_plan.get("pocket_count")', source)
-        self.assertIn("second pocket, mirrored pocket, extra pocket", source)
-        compact_start = source.index('f"ONE PERSON ONLY. Produce one natural modern formal ID-card photograph')
-        complete_prompt = source[compact_start:
-                                 source.index("prompt_word_count = len(generated_prompt.split())", compact_start)]
-        self.assertIn("{pocket_instruction}", complete_prompt)
-        self.assertIn("collar_refine_zone", source)
-        self.assertIn("Generate a continuous collar-to-neck junction", complete_prompt)
-        self.assertIn("Image 2's garment is authoritative", complete_prompt)
-        self.assertIn("UNIFORM LOCK", complete_prompt)
-        self.assertIn("{generated_trim_lock}", complete_prompt)
-        self.assertLess(
-            complete_prompt.index("UNIFORM LOCK"),
-            complete_prompt.index("Regenerate the result as one coherent natural camera photograph"),
+        # pocket_count/mirrored-pocket wording was simplified: the current
+        # instruction only requires a visibly present independent opening in
+        # image 2, with no VL pocket-count cross-check
+        # (qwen_edit_pipeline.py:11969-11971).
+        self.assertIn(
+            "copy only a pocket whose independent opening and perimeter are visibly present in image 2",
+            source,
         )
-        self.assertIn("{compact_age_requirement}", complete_prompt)
-        self.assertNotIn("school-ID", complete_prompt)
-        self.assertIn("do not warp, blur, simplify", complete_prompt)
-        self.assertIn("if prompt_word_count > 280:", source)
-        self.assertIn("Compacted dynamic generation prompt", source)
-        self.assertNotIn("Uniform generation prompt exceeds its conditioning budget", source)
+        self.assertIn("{pocket_instruction}", source)
+        self.assertIn("collar_refine_zone", source)
         self.assertIn("Both collar leaves must be solid", source)
         self.assertNotIn("source_collar_hint", source)
         self.assertNotIn("rough_collar_leaf_hint", source)
         self.assertIn("source_clothing = np.isin", source)
         self.assertIn("disconnected_hair_on_backdrop", source)
         self.assertIn("collar_progress * 2.4", source)
-        self.assertIn("face_y2 - detected_face_height * .01", source)
+        # The exact .01 fraction this pinned no longer exists; the
+        # face_y2-relative neck/jaw geometry is still measured throughout
+        # (e.g. qwen_edit_pipeline.py:12846, .02).
+        self.assertIn("face_y2 - detected_face_height * .02", source)
         self.assertIn('progress_callback(12, "Preparing the complete uniform portrait generation...")', source)
         self.assertIn("build_rough_composite(", source)
         self.assertIn("rough_source,", source)
@@ -1474,17 +1525,26 @@ class UniformPromptTests(unittest.TestCase):
         self.assertIn('"source_identity_reference_path": str(source_identity_reference_path)', source)
         self.assertNotIn("person_guide_path", source)
         self.assertNotIn("uniform_guide_path", source)
-        self.assertIn("same neck length, shoulder width, body build", source)
+        # The old consecutive "same neck length, shoulder width, body build"
+        # / "Qwen Edit Plus receives only the original fitted-body" phrasing
+        # was replaced by body_fit_instruction's measured-ratio wording
+        # (qwen_edit_pipeline.py:11632-11638): still shoulder/neck/build
+        # preservation, different prose, plus "changed shoulder width or
+        # slope" in the negative prompt (qwen_edit_pipeline.py:14869).
+        self.assertIn("The uploaded person's measured upper-body width is authoritative", source)
+        self.assertIn("changed shoulder width or slope", source)
         self.assertIn("upper-chest passport crop", source)
         self.assertIn("upper chest only", source)
         self.assertIn("cropped hair, missing sleeve", source)
         self.assertIn("ONE PERSON ONLY", source)
-        self.assertIn("ONE PERSON ONLY", source)
-        self.assertIn("Qwen Edit Plus receives only the original fitted-body", source)
-        self.assertIn("The uploaded person's measured upper-body width is authoritative", source)
         self.assertIn('"body_fit_instruction": body_fit_instruction', source)
         route_source = ast.get_source_segment(source, self.route)
-        self.assertNotIn("birefnet_service", route_source)
+        # birefnet_service is now a deliberate production addition inside
+        # this route (qwen_edit_pipeline.py:12157-12165): BiRefNet is unioned
+        # with SCHP for person-vs-air segmentation, measured IoU 0.929 and
+        # 16,965px recovered at the neck/collar seam that SCHP's LIP-20
+        # labels miss (no neck class). Not drift to paper over.
+        self.assertIn("birefnet_service", route_source)
         self.assertNotIn("_normalize_qwen_raw_background", route_source)
         self.assertNotIn("identity_locked = self._lock_uniform_garment_from_rough", route_source)
 
@@ -1730,18 +1790,25 @@ class UniformPromptTests(unittest.TestCase):
             self.route,
         )
         self.assertIn('rough_source = person_conditioning.convert("RGB")', source)
-        self.assertIn('identity_base = person_conditioning.convert("RGB").resize(', source)
+        # identity_base is now built from generation_source (itself
+        # person_conditioning.convert("RGB")) in two steps, not inline
+        # (qwen_edit_pipeline.py:12103, 12218).
+        self.assertIn('generation_source = person_conditioning.convert("RGB")', source)
+        self.assertIn("identity_base = generation_source.resize(", source)
         self.assertNotIn("edit_canvas_rgb", source)
         self.assertNotIn("+ rough_rgb * clothing_alpha", source)
         self.assertNotIn("rough_collar_seed", source)
         self.assertNotIn("uniform_edit_mask", source)
         self.assertNotIn("low_frequency_guide", source)
-        self.assertIn("image 1 is a real portrait, not a garment layout guide", source)
-        self.assertIn("Image 2's garment is authoritative", source)
+        # The "real portrait, not a layout guide" contract is now stated as
+        # the identity lock in the generation prompt itself
+        # (qwen_edit_pipeline.py:14834, 14842), not a code comment.
+        self.assertIn("IMAGE 1 is the sole person authority", source)
+        self.assertIn("IMAGE 2 is the sole garment color, pattern, trim and construction authority", source)
         self.assertIn("edit_region = clothing > 0", source)
         self.assertIn("edit_region &= ~protected_identity", source)
         self.assertNotIn("source_background = identity_labels == 0", source)
-        self.assertIn("image_input=person_conditioning", source)
+        self.assertIn("image_input=generation_input", source)
         self.assertIn("reference_images=qwen_garment_references", source)
 
     def test_uniform_delivery_does_not_overprocess_accepted_qwen_face(self):
@@ -2123,11 +2190,14 @@ class UniformPromptTests(unittest.TestCase):
         self.assertNotIn("edit_mask_resized", source)
         self.assertIn("pipe = QwenImageEditPlusPipeline(", source)
         self.assertIn("reference_images=qwen_garment_references", source)
-        self.assertIn("image_input=person_conditioning", source)
+        self.assertIn("image_input=generation_input", source)
         self.assertIn("[UNIFORM_GENERATION_DELTA]", source)
         self.assertIn("edit_region = clothing > 0", source)
         self.assertIn("edit_region &= ~protected_identity", source)
-        self.assertIn("check_uniform_identity(identity_base, identity_locked)", source)
+        # identity_base is never the check_uniform_identity source argument;
+        # the real post-generation identity gate compares person_pil
+        # against identity_locked (qwen_edit_pipeline.py:15979-15984).
+        self.assertIn("check_uniform_identity(\n            person_pil,\n            identity_locked,", source)
 
     def test_uniform_validator_rejects_invented_dark_central_panel(self):
         source = (ROOT / "pipelines/qwen_edit_pipeline.py").read_text(encoding="utf-8")

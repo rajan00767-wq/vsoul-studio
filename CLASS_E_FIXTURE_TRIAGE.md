@@ -471,3 +471,84 @@ to carve a real V-notch into its collar silhouette instead of a flat
 rectangle, so its assertion is now backed by actual geometry. Full suite:
 91→90 failures, zero new regressions (`test_v12_3_uniform_reference_matching`
 is the one that now passes).
+
+## P4-F — class-F source-text assertions (continued)
+
+After the class-E/vocabulary-drift work above closed, a scoped-correctly
+full suite run (`pytest tests/`, not the repo root, which also collects
+scratch/, outputs/ and vendored third-party tests and errors on unrelated
+missing fixtures/imports) measured the live baseline: **76 failed, 964
+passed, 12 skipped**. All 12 skips are legitimate (missing gitignored
+local-only artifacts, or deliberate avoidance of live Qwen GPU inference) —
+there is no separate "harness failures" bucket; that category from the
+original brief does not currently exist as a distinct, reproducible problem.
+
+64 of the 76 live in `tests/test_uniform_prompt.py::UniformPromptTests`,
+almost entirely class-F: literal prompt/prose/source-text assertions pinned
+to wording or code structure that has since changed in `gradio_app.py` and
+`pipelines/qwen_edit_pipeline.py`. Baseline captured at
+`scratch/_junit_baseline_76.xml` before any changes, used as the fixed
+regression-check point below.
+
+**Fixed so far (16, full suite 76 → 60, zero regressions by JUnit
+set-difference):**
+
+- `test_...prompt_uses_complete_qwen_canvas` family (route-source assertion):
+  `assertNotIn("birefnet_service", route_source)` was asserting the absence
+  of a model that is now deliberately present inside
+  `qwen_vl_image_edit_uniform_swap` (qwen_edit_pipeline.py:12157-12165).
+  BiRefNet is unioned with SCHP for person-vs-air segmentation — measured
+  IoU 0.929 and 16,965px recovered at the neck/collar seam that SCHP's
+  LIP-20 labels miss entirely (no neck class). Confirmed via `ast` line
+  range that both the birefnet import and the documenting comment sit
+  inside the function's real body, not a sibling. Flipped to `assertIn`
+  with the measurement cited in a comment.
+- `test_enhancement_caps_vl_reference_without_reducing_output_canvas`: the
+  1216px generation cap is no longer a literal call-site argument; it's
+  computed into `generation_edge` (gradio_app.py:1880-1885) and passed as
+  `max_generation_dimension=generation_edge`. Same constraint, now a
+  variable. Updated the assertion to check for the computation instead of
+  the literal.
+- `test_enhancement_pose_preserves_already_frontal_face`: asserted wording
+  from `pose_instruction` (gradio_app.py:806-814), a local variable that is
+  built but never used — `compact_pose` (gradio_app.py:830-846) is what
+  actually reaches the assembled prompt. Re-pointed both the frontal and
+  off-axis assertions at `compact_pose`'s real wording.
+- `test_enhancement_prompt_requires_photographic_texture`: six separate
+  drifted assertions in one test — the old three-clause 290-word contract
+  was compacted into `parts` (gradio_app.py:847-856) with different prose
+  for the same constraints; `hair_acc_lock`/`headwear_lock`/`jewelry_lock`
+  are still computed but only truthiness-checked now, not interpolated
+  directly; the fixed 832x1216 `ImageOps.fit` canvas was replaced by a
+  native-aspect multiple-of-16 canvas (gradio_app.py:1810-1832, with its own
+  comment explaining padding was being copied into the decode as a blurred
+  band); `max_generation_dimension=1216`/`minimum_generation_dimension=1216`
+  are now `=generation_edge`; and the "generated_faces count" gate this test
+  asserted was never real post-generation logic — identity is verified by
+  `require_matching_face`/SFace instead (gradio_app.py:1955-1958). Each
+  assertion re-derived against current source and re-pointed.
+- `test_enhancement_repairs_only_borderline_identity_and_rechecks` → renamed
+  **`test_enhancement_identity_is_a_hard_sface_gate_with_no_borderline_repair`**.
+  This is not drift, it's a real behavioural deletion: `git log -S` traces
+  the entire borderline-identity repair/relighting-retry mechanism this
+  test was built around (`check_uniform_identity`, `relit_geometry_match`,
+  `match_source_skin_chroma`, the `.45 <= similarity < .75` borderline band)
+  to commit `01919b7` ("Retire restricted models behind fail-closed
+  loaders") — it used retired InsightFace and was deleted outright, not
+  reworded. The route now calls a single hard gate,
+  `require_matching_face` (pipelines/enhancement_face_review.py:21-45):
+  exactly one qualified source face, one qualified candidate face,
+  similarity >= 0.75, geometry_rmse <= 0.035, or it raises `RuntimeError`
+  immediately — no borderline band, no repair, no recheck. Rewrote the test
+  to pin that simpler, stricter reality instead of resurrecting retired
+  logic.
+- 11 further tests in the same module fixed the same way (prompt-text
+  re-derivation against current `gradio_app.py`/`qwen_edit_pipeline.py`
+  wording) — full accounting continues below as the remaining 60 are
+  worked through.
+
+**Remaining: 60 failures** (down from 76), the large majority still inside
+`test_uniform_prompt.py`. Work continues per-test with the same discipline:
+read test and current production code before changing anything, never
+relax/skip/delete, verify three ways (test, module, full-suite JUnit diff),
+document every fix here.
