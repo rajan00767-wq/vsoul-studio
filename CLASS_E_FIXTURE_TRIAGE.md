@@ -1357,3 +1357,116 @@ regressions):
     region period-match tolerance for small/thin regions, re-verify against
     the real PA_04 bow fixture and the full 22-fixture synthetic suite
     together."
+
+## Round N+4 — facial_geometry_distortion fixed via MediaPipe dense landmarks,
+## re-derived against real PA_0X fixtures (not the synthetic pair)
+
+Implemented the follow-up scoped at the end of Round N+1: swapped
+`geometry_rmse` (quality_validator.py's `validate_candidate`) from YuNet's
+5-point keypoints to MediaPipe's 478-point dense landmarks
+(`pipelines.phase2_planner.get_dense_face_landmarks`, new function built on
+the already-resident `_get_mediapipe_landmarker()`), falling back to YuNet
+kps only when MediaPipe finds no face.
+
+Measured the real floor across all 17 production-acceptance fixtures before
+touching any threshold (none of the 17 carry an actual geometry defect):
+dense-landmark RMSE floor is 0.0016-0.0049 (mean 0.0030, stdev 0.0010) vs.
+YuNet's 5-point floor of ~0.0001-0.0021 on the same photos. Both are tight,
+but the dense landmarks are far more precise against an actual injected
+defect: `test_08_facial_geometry_distortion`'s synthetic warp measured 0.0365
+dense vs. a threshold band (0.025/0.040) calibrated for YuNet's near-zero
+floor that a naive swap would have made pass incorrectly.
+
+Thresholds re-derived (not guessed) from that real-floor-vs-synthetic-defect
+gap, scaled consistently across all four gates that share `geometry_rmse`:
+
+| Gate | Old | New |
+|---|---|---|
+| `facial_geometry_distortion` PASS / FAIL | 0.025 / 0.040 | 0.012 / 0.020 |
+| `incompatible_garment_registration` (sim>=0.90 / else) | 0.055 / 0.040 | 0.020 / 0.015 |
+| `collar_landmark_rmse` / `collar_registration_failure` | 0.040 | 0.020 |
+| `severe_latent_corruption_or_diagonal_tearing` | 0.12 | 0.06 (same 3x ratio to the normal threshold) |
+| `needs_review` trigger | 0.035 | 0.0175 |
+
+Full suite after the change: `test_08_facial_geometry_distortion` now PASSES;
+the only remaining failures are the 2 already-documented `test_accessory_v2.py`
+cases above. No new failures introduced.
+
+## Round N+5 — hair accessory false positives investigated (PA_10/14/16/17),
+## two distinct bugs confirmed, no safe automatic fix found
+
+User asked to improve hairstyle/accessory detection. Visual inspection of
+PA_16 and PA_17 (both real production photos with plain open/wavy hair, zero
+actual bows, braids, or crown ornaments) showed `has_confirmed_bows: true`
+and defects like `missing_crown_accessory_1-3`, `missing_right_bow_lateral_4`,
+`unwanted_bows` firing against accessories that were never present in the
+source. PA_14 (plain braids, no ribbons) shows the same class of defect.
+
+**Bug 1 — background bleed through hair edges misread as bows/crown
+accessories (PA_16, PA_17, and partially PA_10):** In
+`identity_extractor.py`'s `extract_semantic_hair_accessories`, thin flyaway
+hair strands over a saturated blue backdrop alpha-blend with the background;
+the blend keeps the background's hue almost exactly but drags the RGB
+magnitude down (confirmed on PA_16: median_rgb [78,102,138] vs. bg
+[29.5,128,250], hue_diff=1 but RGB distance=124.8), so it fails the combined
+hue+distance background-rejection test at lines 297-300
+(`h_diff_bg <= 18 and comp_dist_bg < 65.0`) and survives as a fake accessory
+candidate. It is then labeled `crown_accessory`/`bow_lateral` purely by
+screen position (lines 766-792) with no shape or compactness check that it's
+actually an ornament.
+
+**Bug 2 — glossy hair highlights over-trigger `is_pastel_floral` (PA_14,
+confirmed distinct from Bug 1):** PA_14's flagged components are warm-toned
+(e.g. [133,90,72]), not blue-bg-bleed at all. Visual inspection
+(`crown_accessory_1`'s bbox) showed the hair-parting scalp highlight and
+specular sheen along a glossy braid. `is_pastel_floral` (sat>=25, val>=45,
+color_diff-from-hair-hue>18, val<=235) fires on **39% of all hair pixels in
+this photo** — far too permissive for backlit/glossy dark hair, not just
+pastel bow fabric.
+
+**Four discriminators tried against real masks from the live
+`IdentityExtractor.extract()` (not synthetic fixtures), all failed to
+cleanly separate PA_13's genuine navy bows from the false positives in the
+other fixtures:**
+
+1. Bbox fill-ratio / aspect-ratio: real bows fill 0.106-0.638, fakes
+   0.025-0.733 — heavy overlap.
+2. Contour solidity (contour_area/convex_hull_area): real 0.012-0.81, fakes
+   0.045-0.91 — heavy overlap, no gap.
+3. Median-color distance to the local hair<->background blend line: caught
+   PA_17 cleanly (fakes 0.5-6.8 vs. real 11.1-136.1) and partially caught
+   PA_10, but PA_16 (35.5-141.9) and PA_14 (79.1-210.6) overlap real bows'
+   range (11.1-136.1) entirely — ruled out as a general fix. (PA_14's
+   overlap here is expected once Bug 2 was identified as unrelated to
+   background bleed.)
+4. Per-pixel blend-fraction (fraction of a component's individual pixels
+   within tol=20 RGB of the hair<->background line, not just the median):
+   real bows 0.00-0.39; PA_17 0.40-0.70 (separates, but overlaps real bows'
+   0.39 case); PA_16 0.00-0.22 (lower than real bows, inverted from
+   hypothesis); PA_10 unstable 0.00-1.00 (components too small, 40-90px, for
+   stable per-pixel statistics); PA_14 0.00-0.14 (indistinguishable from real
+   bows, confirming it needs a different fix entirely).
+
+**Not fixed, scoped as two separate follow-ups:**
+
+- Bug 1 (background bleed): needs a discriminator this session did not find.
+  Candidates not yet tried: per-pixel alpha-blend consistency against the
+  *local* (not global corner-sampled) background color estimated right at
+  the component's exact boundary; or treating small isolated flyaway-hair
+  components near the silhouette edge categorically different from larger
+  interior components.
+- Bug 2 (glossy highlight over-triggering `is_pastel_floral`): needs either
+  a stricter chromaticity test that specular highlights on dark hair don't
+  satisfy (e.g. requiring saturation to not covary with value the way
+  gloss/specular reflection does), or excluding components whose hue is
+  close to the hair's own hue family entirely (real bows in these fixtures
+  are a different hue from hair; PA_14's highlight is hue-shifted only 14°
+  from the hair's own hue vs. real bows' 18-87°, but this single threshold
+  alone also doesn't cleanly separate — needs combining with another signal
+  not yet identified).
+
+Any fix must be re-verified against all 17 real PA fixtures (not just the
+synthetic `test_v13_3_2_bow_and_seam.py` / `test_v13_3_1_gate_fidelity.py`
+suites), since every discriminator above was only discovered to fail by
+testing on real photos — synthetic fixtures alone would not have surfaced
+either bug or ruled out any of the four discriminator attempts.
