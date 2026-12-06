@@ -1470,3 +1470,82 @@ synthetic `test_v13_3_2_bow_and_seam.py` / `test_v13_3_1_gate_fidelity.py`
 suites), since every discriminator above was only discovered to fail by
 testing on real photos — synthetic fixtures alone would not have surfaced
 either bug or ruled out any of the four discriminator attempts.
+
+## Round N+6 — Bug 1 (background bleed) partially mitigated: shape-based
+## review routing found via leave-one-fixture-out validation, Bug 2 remains open
+
+Continued from Round N+5 at explicit request to keep investigating Bug 1.
+Tried two more single-signal discriminators against the real per-object
+masks from the live `IdentityExtractor.extract()` on the same 6 fixtures:
+
+5. BiRefNet per-pixel alpha-blend prediction error (predict each pixel's RGB
+   as `alpha * hair_rgb + (1-alpha) * bg_rgb` using BiRefNet's own per-pixel
+   alpha as the blend weight, measure error vs. actual pixel color): real
+   bows 29.6-174.3, fakes 12.1-225.1 — heavy overlap, no gap.
+6. Boundary edge-gradient sharpness (Sobel gradient magnitude in a 7px ring
+   around each component, hypothesis: a real object has a crisp silhouette,
+   bg-bleed fades gradually): real bows p90 180.1-493.6, fakes
+   17.4-307.8 — overlap (PA_14's glossy-highlight artifact and PA_10's noisy
+   small components both crossed into real bows' range).
+
+Six discriminators had now failed. Pivoted to a combined approach: extracted
+11 features per component (area, fill, aspect, solidity,
+blend_line_err_median, blend_frac15, ring_grad_median, ring_grad_p90,
+alpha_frac240, alpha_median, median_hue_diff, median_sat) across all 33
+accessory_objects found on the 6 real fixtures (7 genuine bows from PA_13,
+26 confirmed-fake components from the other 5), saved to
+`scratch/_accessory_features.json`, and fit single-feature decision stumps
+plus a logistic regression with **leave-one-fixture-out cross-validation**
+(never training and testing on the same fixture, since a random split would
+leak and overstate generalization with only 6 fixtures).
+
+**Result: bbox aspect ratio alone (width/height) separates cleanly at
+32/33 (97%) accuracy**, threshold `aspect < 0.272` -> predict genuine bow:
+
+- PA_13's 7 real bows: aspect 0.125-0.248 (all comfortably below 0.272).
+- 25 of 26 fake components across PA_16/17/10/14/09: aspect 0.30-10.0.
+- The one exception: a 40px noise speck in PA_14 (aspect 0.06) -- too small
+  to matter in practice (`accessory_objects` already requires area >= 20-25).
+
+Physically sensible: these real bows are narrow, tall ribbon/tail shapes;
+background bleeding through gaps in a loose hair silhouette sprawls wide
+following the gap's shape, not narrow like a bow.
+
+**Caveat found before implementing, which changed the fix's design:**
+`tests/test_v13_3_2_bow_and_seam.py::test_chest_level_braid_bow_extraction`
+draws a round/oval maroon bow via `cv2.ellipse(..., (40, 25), ...)`, bbox
+aspect ~1.6, and asserts it IS extracted as a real accessory. The
+leave-one-fixture-out validation only had ONE real-bow fixture (PA_13's
+narrow ribbons), never saw a round bow, so a hard aspect-ratio reject would
+have both failed this committed test and likely rejected real round
+bows/pom-poms in production on an untested shape. There is no real
+production evidence either way for round bows.
+
+**Implemented (not a hard reject): `_is_sprawling_shape()` in
+`identity_extractor.py`** (new helper, two call sites in
+`extract_semantic_hair_accessories`'s braid-accessory and crown-accessory
+branches) routes a component with bbox aspect ratio >= 0.30 into the
+existing `uncertain_ownership_mask` for human review (already wired to
+`quality_validator.py`'s `uncertain_ownership` gate, REVIEW status above
+500px) WITHOUT removing it from `accessory_mask`/`accessory_objects`. This:
+
+- Does not silently delete any accessory of an unverified shape (round bows
+  included) — it still composites and preserves exactly as before.
+- Still routes sprawling background-bleed blobs toward human review instead
+  of confidently mislabeling them as `crown_accessory`/`bow_lateral`, which
+  is what was driving `missing_crown_accessory_N` / `unwanted_bows` false
+  defects on PA_10/14/16/17.
+- Verified via a baseline A/B (fix stashed vs. restored): PA_13's one
+  pre-existing non-zero `uncertain_ownership_px` (2371px, from an unrelated
+  distance-to-hair transition-band check already in the file) is identical
+  before and after the fix — confirms none of PA_13's 7 real bows cross the
+  0.30 threshold and get newly flagged.
+- Full suite: 680 tests, 2 failures (both the pre-existing
+  `test_accessory_v2.py` ones), 1 skipped — no regressions.
+  `test_v13_3_2_bow_and_seam.py`'s round-bow test still passes (review
+  routing never removes the component).
+
+**Bug 2 (glossy `is_pastel_floral` over-triggering, PA_14) remains
+unresolved** — out of scope for this round; still needs the approach
+scoped in Round N+5 (a stricter chromaticity test or hue-family exclusion,
+neither of which separated cleanly on a single threshold either).

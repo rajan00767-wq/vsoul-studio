@@ -42,6 +42,29 @@ from pipelines.uniform_swap.ontology_registry import (
 logger = logging.getLogger(__name__)
 
 
+def _is_sprawling_shape(bbox: Tuple[int, int, int, int], threshold: float = 0.30) -> bool:
+    """True when a candidate accessory's bbox is wide/sprawling rather than
+    bow-tail-narrow (V13.3 Round N+5: background bleeding through gaps in a
+    loose hair silhouette produces wide, low-aspect blobs -- measured on real
+    production-acceptance photos at aspect >= ~0.30, see
+    CLASS_E_FIXTURE_TRIAGE.md Round N+5).
+
+    This is a REVIEW signal, not a rejection: a leave-one-fixture-out check
+    against the one real bow fixture available (PA_13, narrow ribbon tails,
+    aspect 0.12-0.25) separated cleanly from 25 confirmed-fake background-
+    bleed components (aspect 0.30-10.0) at this threshold, but the only round/
+    oval bow shape this codebase models in tests
+    (tests/test_v13_3_2_bow_and_seam.py's cv2.ellipse bow, aspect ~1.6) would
+    also cross it. There is no evidence either way for round bows in real
+    production data, so a sprawling shape is routed to `uncertain_ownership`
+    for human review rather than dropped -- it still contributes to
+    `accessory_mask`/`accessory_objects` exactly as before.
+    """
+    _x, _y, bw, bh = bbox
+    aspect = bw / max(1, bh)
+    return aspect >= threshold
+
+
 def _experimental_discovery_enabled(parse_data: Optional[Dict[str, Any]]) -> bool:
     """Is the V13.3.13 experimental accessory discovery path switched on?
 
@@ -402,6 +425,8 @@ class IdentityExtractor:
                         obj_entry["mask"] = clean_comp
                         obj_entry["area"] = int(np.sum(clean_comp))
                         accessory_objects.append(obj_entry)
+                        if _is_sprawling_shape(obj_entry["bbox"]):
+                            uncertain_ownership_mask |= clean_comp
                 else:
                     # Crown/upper accessories (hairpins, clips, barrettes):
                     # Must be discrete ornaments, NOT natural scalp hair highlights.
@@ -421,6 +446,8 @@ class IdentityExtractor:
                         obj_entry["mask"] = clean_comp
                         obj_entry["area"] = int(np.sum(clean_comp))
                         accessory_objects.append(obj_entry)
+                        if _is_sprawling_shape(obj_entry["bbox"]):
+                            uncertain_ownership_mask |= clean_comp
             elif not touches_hair and cy > chin_y + fh * 0.28 and np.any(closed_comp & schp_cloth):
                 # An emblem, patch, or school badge on the chest / torso garment away from hair
                 badge_mask |= closed_comp
