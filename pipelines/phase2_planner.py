@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import cv2
 import numpy as np
@@ -23,12 +23,10 @@ _MP_LANDMARKER = None
 _MP_INIT_COUNT = 0
 
 
-def assess_pose_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
-    """Resident CPU MediaPipe FaceLandmarker 3D pose (roll, yaw, pitch) without biometric ID."""
+def _get_mediapipe_landmarker():
     global _MP_LANDMARKER, _MP_INIT_COUNT
     if not _MP_TASK_PATH.exists():
-        return {"pose_source": "mediapipe_missing", "roll_deg": "UNKNOWN", "yaw_deg": "UNKNOWN", "pitch_deg": "UNKNOWN"}
-    import mediapipe as mp
+        return None
     from mediapipe.tasks import python as mp_python
     from mediapipe.tasks.python import vision as mp_vision
 
@@ -41,9 +39,18 @@ def assess_pose_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
         )
         _MP_LANDMARKER = mp_vision.FaceLandmarker.create_from_options(opts)
         _MP_INIT_COUNT += 1
+    return _MP_LANDMARKER
+
+
+def assess_pose_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
+    """Resident CPU MediaPipe FaceLandmarker 3D pose (roll, yaw, pitch) without biometric ID."""
+    landmarker = _get_mediapipe_landmarker()
+    if landmarker is None:
+        return {"pose_source": "mediapipe_missing", "roll_deg": "UNKNOWN", "yaw_deg": "UNKNOWN", "pitch_deg": "UNKNOWN"}
+    import mediapipe as mp
 
     mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb_u8))
-    res = _MP_LANDMARKER.detect(mp_img)
+    res = landmarker.detect(mp_img)
     if not res.face_landmarks or not res.facial_transformation_matrixes:
         return {"pose_source": "mediapipe", "landmark_count": 0, "roll_deg": "UNKNOWN", "yaw_deg": "UNKNOWN", "pitch_deg": "UNKNOWN", "init_count": _MP_INIT_COUNT}
 
@@ -58,6 +65,30 @@ def assess_pose_mediapipe(rgb_u8: np.ndarray) -> dict[str, Any]:
         "pitch_deg": pitch_deg,
         "init_count": _MP_INIT_COUNT,
     }
+
+
+def get_dense_face_landmarks(rgb_u8: np.ndarray) -> Optional[np.ndarray]:
+    """478-point MediaPipe FaceLandmarker landmarks in pixel coordinates, or None.
+
+    Used for geometry_rmse (V13.3 Round N+4): YuNet's 5-point keypoints made
+    this measurement too noisy to calibrate (see CLASS_E_FIXTURE_TRIAGE.md
+    Round N+1/N+4); this dense landmark set is far more precise on the same
+    injected defects, at a real-data floor of ~0.0016-0.0049 RMSE (measured
+    across all 17 production-acceptance fixtures, none of which carry a real
+    geometry defect) rather than YuNet's noisier near-zero floor.
+    """
+    landmarker = _get_mediapipe_landmarker()
+    if landmarker is None:
+        return None
+    import mediapipe as mp
+
+    mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb_u8))
+    res = landmarker.detect(mp_img)
+    if not res.face_landmarks:
+        return None
+    h, w = rgb_u8.shape[:2]
+    pts = res.face_landmarks[0]
+    return np.array([[p.x * w, p.y * h] for p in pts], dtype=np.float32)
 
 
 def _detect_yunet_pose(rgb_u8: np.ndarray) -> dict[str, Any]:
