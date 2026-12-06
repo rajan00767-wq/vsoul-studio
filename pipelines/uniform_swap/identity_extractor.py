@@ -65,6 +65,29 @@ def _is_sprawling_shape(bbox: Tuple[int, int, int, int], threshold: float = 0.30
     return aspect >= threshold
 
 
+def _is_dominated_by_unsupported_saturation(
+    comp_mask: np.ndarray, sat85_hue_unsupported: np.ndarray, threshold: float = 0.5,
+) -> bool:
+    """True when most of a candidate's pixels were admitted only through
+    `is_vibrant`'s unconditional `sat >= 85` clause, with no hue-distance
+    support from the local hair colour (V13.3 Round N+6).
+
+    A genuine bow's saturation is driven by its own pigment and is usually
+    hue-distinct from hair; a specular highlight on dark/glossy hair reaches
+    the same saturation purely from gloss, at the hair's own hue. Measured on
+    real photos (CLASS_E_FIXTURE_TRIAGE.md Round N+6): a confirmed false
+    positive (PA_14's hair-parting highlight) was 97%/99% dominated by this
+    clause; PA_13's real bows were mostly under 0.32, with one small 67px
+    fragment at 0.94 (below the area floor that drives defect scoring).
+    Like `_is_sprawling_shape`, this routes to review rather than rejecting,
+    since the evidence is suggestive, not a clean separation.
+    """
+    total = int(comp_mask.sum())
+    if total == 0:
+        return False
+    return float(sat85_hue_unsupported[comp_mask].sum()) / total >= threshold
+
+
 def _experimental_discovery_enabled(parse_data: Optional[Dict[str, Any]]) -> bool:
     """Is the V13.3.13 experimental accessory discovery path switched on?
 
@@ -266,6 +289,17 @@ class IdentityExtractor:
         chromatic_cand = is_chromatic_diff & (val >= 35) & acc_corridor
         bright_cand = (val >= 210) & ((val - hair_v) > 65.0) & (sat < 45) & hair_mask & ~is_ambient_bg
 
+        # V13.3 Round N+6: is_vibrant's `sat >= 85` clause alone (no hue
+        # support) also fires on glossy specular highlights on dark hair
+        # (measured: a real hair-parting/scalp highlight on PA_14 reached
+        # sat 100-143 purely from gloss, no accessory present) -- raising
+        # the threshold would equally reject real bows, which reach the
+        # same sat range from pigment (PA_13: sat up to 254). A component
+        # dominated by this unsupported clause is flagged for review
+        # (see `_is_dominated_by_unsupported_saturation` below) rather than
+        # confidently accepted, same pattern as `_is_sprawling_shape`.
+        sat85_hue_unsupported = (sat >= 85) & ~((color_diff > 25.0) & (sat >= 55))
+
         if birefnet_alpha is not None:
             fg = (birefnet_alpha > 80)
             candidate_map = (sem_acc | chromatic_cand | bright_cand) & fg & valid_acc_zone
@@ -425,7 +459,9 @@ class IdentityExtractor:
                         obj_entry["mask"] = clean_comp
                         obj_entry["area"] = int(np.sum(clean_comp))
                         accessory_objects.append(obj_entry)
-                        if _is_sprawling_shape(obj_entry["bbox"]):
+                        if _is_sprawling_shape(obj_entry["bbox"]) or _is_dominated_by_unsupported_saturation(
+                            clean_comp, sat85_hue_unsupported
+                        ):
                             uncertain_ownership_mask |= clean_comp
                 else:
                     # Crown/upper accessories (hairpins, clips, barrettes):
@@ -446,7 +482,9 @@ class IdentityExtractor:
                         obj_entry["mask"] = clean_comp
                         obj_entry["area"] = int(np.sum(clean_comp))
                         accessory_objects.append(obj_entry)
-                        if _is_sprawling_shape(obj_entry["bbox"]):
+                        if _is_sprawling_shape(obj_entry["bbox"]) or _is_dominated_by_unsupported_saturation(
+                            clean_comp, sat85_hue_unsupported
+                        ):
                             uncertain_ownership_mask |= clean_comp
             elif not touches_hair and cy > chin_y + fh * 0.28 and np.any(closed_comp & schp_cloth):
                 # An emblem, patch, or school badge on the chest / torso garment away from hair
