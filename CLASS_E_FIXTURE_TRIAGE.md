@@ -1549,3 +1549,59 @@ existing `uncertain_ownership_mask` for human review (already wired to
 unresolved** — out of scope for this round; still needs the approach
 scoped in Round N+5 (a stricter chromaticity test or hue-family exclusion,
 neither of which separated cleanly on a single threshold either).
+
+## Round N+7 — Bug 2 (glossy highlight) fixed with the same review-routing
+## pattern as Bug 1
+
+Root cause, found by re-examining PA_14's two confirmed false-positive
+components pixel-by-pixel against `is_vibrant`'s two OR'd clauses
+(`(color_diff > 25.0) & (sat >= 55)` vs. unconditional `sat >= 85`): a
+specular highlight along a hair parting on glossy dark hair reaches
+saturation 100-143 from gloss alone, at the hair's own hue (so
+`color_diff` stays low) — admitted only through the unconditional
+`sat >= 85` clause, with zero hue support. A real bow's saturation comes
+from its own pigment and is normally hue-distinct from hair, but PA_13's
+real bows also legitimately reach sat up to 254, so directly raising the
+`sat >= 85` threshold would reject real bows too — same shape of problem
+as Bug 1's aspect ratio, same fix pattern applies.
+
+Measured the fraction of each component's pixels admitted *only* via the
+unsupported clause (`sat85_hue_unsupported = (sat>=85) & ~((color_diff>25)
+& (sat>=55))`):
+
+- PA_14's two confirmed false positives: 97% and 99% dominated by the
+  unsupported clause.
+- PA_13's 7 real bows: 0.0, 0.0, 0.02, 0.02, 0.08, 0.15, 0.32 — six of
+  seven well clear of a 0.5 threshold; one small 67px fragment measured
+  0.94 and crosses it (acceptable: below the 20-25px floor's margin of
+  consequence, and review-routing never removes it).
+
+**Implemented (not a hard reject): `_is_dominated_by_unsupported_saturation()`
+in `identity_extractor.py`**, same two call sites as `_is_sprawling_shape`,
+OR'd together — either check routes a component into
+`uncertain_ownership_mask` for review without removing it from
+`accessory_mask`/`accessory_objects`.
+
+Verified on the live `IdentityExtractor.extract()` across all 5 fixtures
+(`02_normalized_source.png` per fixture):
+
+| Fixture | uncertain_ownership_px | n_accessory_objects (expected) |
+|---|---|---|
+| PA_13 (real bows) | 2438 | 7 |
+| PA_14 (fake) | 19248 | 5 |
+| PA_16 (fake) | 3518 | 6 |
+| PA_17 (fake) | 20868 | 4 |
+| PA_10 (fake) | 1857 | 10 |
+
+All `n_accessory_objects` match the pre-fix baseline exactly — confirms
+pure review-routing, zero rejections. PA_14's `uncertain_ownership_px` is
+unchanged at 19248 versus Bug-1-only: both of PA_14's false-positive
+components (bbox aspect 1.01 and 0.62) already crossed Bug 1's
+`_is_sprawling_shape` aspect threshold (>= 0.30), so this fix is redundant
+on the specific fixtures available, but is a legitimate independent guard
+for a future narrow-aspect specular highlight that Bug 1's shape check
+would miss (e.g. a highlight running along a narrow braid).
+
+Full suite: 680 tests, 2 failures (the same pre-existing
+`test_accessory_v2.py` ones), 1 skipped — no regressions.
+`test_v13_3_2_bow_and_seam.py`'s round-bow test still passes.
