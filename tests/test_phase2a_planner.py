@@ -167,31 +167,35 @@ def test_phase7c_internal_pilot_gate_isolation(monkeypatch):
 
     monkeypatch.delenv("VSOUL_PUBLIC_RELEASE_ENABLED", raising=False)
     monkeypatch.delenv("VSOUL_INTERNAL_PILOT_ENABLED", raising=False)
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(cr.require_model_workflow_release())
-    assert exc.value.status_code == 403
+    loop = asyncio.new_event_loop()
+    try:
+        with pytest.raises(HTTPException) as exc:
+            loop.run_until_complete(cr.require_model_workflow_release())
+        assert exc.value.status_code == 403
 
-    # Non-loopback denied
-    req_remote = SimpleNamespace(client=SimpleNamespace(host="192.168.1.50"), headers={"X-VSoul-Pilot-Auth": "internal-pilot-authorized"})
-    monkeypatch.setenv("VSOUL_INTERNAL_PILOT_ENABLED", "1")
-    with pytest.raises(HTTPException):
-        asyncio.run(cr.require_internal_pilot_release(req_remote))
+        # Non-loopback denied
+        req_remote = SimpleNamespace(client=SimpleNamespace(host="192.168.1.50"), headers={"X-VSoul-Pilot-Auth": "internal-pilot-authorized"})
+        monkeypatch.setenv("VSOUL_INTERNAL_PILOT_ENABLED", "1")
+        with pytest.raises(HTTPException):
+            loop.run_until_complete(cr.require_internal_pilot_release(req_remote))
 
-    # VSOUL_PUBLIC_RELEASE_ENABLED=1 alone cannot activate internal pilot
-    monkeypatch.delenv("VSOUL_INTERNAL_PILOT_ENABLED", raising=False)
-    monkeypatch.setenv("VSOUL_PUBLIC_RELEASE_ENABLED", "1")
-    req_local = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"X-VSoul-Pilot-Auth": "internal-pilot-authorized"})
-    with pytest.raises(HTTPException):
-        asyncio.run(cr.require_internal_pilot_release(req_local))
+        # VSOUL_PUBLIC_RELEASE_ENABLED=1 alone cannot activate internal pilot
+        monkeypatch.delenv("VSOUL_INTERNAL_PILOT_ENABLED", raising=False)
+        monkeypatch.setenv("VSOUL_PUBLIC_RELEASE_ENABLED", "1")
+        req_local = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"X-VSoul-Pilot-Auth": "internal-pilot-authorized"})
+        with pytest.raises(HTTPException):
+            loop.run_until_complete(cr.require_internal_pilot_release(req_local))
 
-    # Missing operator header denied
-    monkeypatch.setenv("VSOUL_INTERNAL_PILOT_ENABLED", "1")
-    req_no_hdr = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={})
-    with pytest.raises(HTTPException):
-        asyncio.run(cr.require_internal_pilot_release(req_no_hdr))
+        # Missing operator header denied
+        monkeypatch.setenv("VSOUL_INTERNAL_PILOT_ENABLED", "1")
+        req_no_hdr = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={})
+        with pytest.raises(HTTPException):
+            loop.run_until_complete(cr.require_internal_pilot_release(req_no_hdr))
 
-    # Valid loopback + pilot flag + operator header passes
-    asyncio.run(cr.require_internal_pilot_release(req_local))
+        # Valid loopback + pilot flag + operator header passes
+        loop.run_until_complete(cr.require_internal_pilot_release(req_local))
+    finally:
+        loop.close()
 
 
 def test_phase2c_pose_flag_default_off(monkeypatch):
