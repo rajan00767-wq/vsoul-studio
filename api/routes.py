@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional, List
 
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request, Depends
-from api.commercial_release import require_model_workflow_release, require_legacy_workflow_release
+from api.commercial_release import require_internal_pilot_release, require_model_workflow_release, require_legacy_workflow_release
 from api.delivery_routes import router as delivery_router
 from api.uniform_submission import uniform_batch, uniform_swap
 from utils.job_eta import estimate_job_time
@@ -638,6 +638,7 @@ async def get_styles():
 # ─── Uniform Swap ─────────────────────────────────────────────────────────────
 
 router.post("/uniform", dependencies=[Depends(require_model_workflow_release)])(uniform_swap)
+router.post("/internal/pilot/uniform", dependencies=[Depends(require_internal_pilot_release)])(uniform_swap)
 router.post("/uniform/batch", dependencies=[Depends(require_model_workflow_release)])(uniform_batch)
 
 
