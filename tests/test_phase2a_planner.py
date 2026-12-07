@@ -150,6 +150,14 @@ def test_collar_type_uniform_prompt():
     assert "Mandarin" not in general
 
 
+def test_phase7_uniform_analyzer_normalized_schema():
+    norm = p2.normalize_uniform_analyzer_schema({"source": "phase2_admitted", "collar_type": "MANDARIN"})
+    assert norm["fields"]["collar_type"]["state"] == "VERIFIED_PRESENT"
+    assert norm["fields"]["earrings"]["state"] == "UNSUPPORTED"
+    assert norm["fields"]["earrings"]["value"] != False  # noqa: E712
+    assert norm["disposition"] == "REVIEW_REQUIRED"
+
+
 def test_phase2c_pose_flag_default_off(monkeypatch):
     monkeypatch.delenv("VSOUL_PHASE2C_POSE_ENABLED", raising=False)
     assert p2.is_phase2c_pose_enabled() is False
