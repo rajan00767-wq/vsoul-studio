@@ -1,8 +1,9 @@
 """Commercial release gate for workflows with pending artifact clearance."""
 
+import hashlib
 import os
 from pathlib import Path
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 
 RELEASE_BLOCK_REASON = (
@@ -41,3 +42,22 @@ async def require_legacy_workflow_release() -> None:
     # client-supplied generate() dimensions -- see production-readiness audit).
     if os.getenv("VSOUL_LEGACY_ORCHESTRATOR_ENABLED") != "1":
         raise HTTPException(status_code=403, detail=LEGACY_BLOCK_REASON)
+
+
+_MEDIAPIPE_TASK_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+
+
+async def require_internal_pilot_release(request: Request) -> None:
+    """Loopback-only internal pilot gate requiring explicit operator authorization and verified artifacts."""
+    host = request.client.host if request.client else ""
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403, detail="PILOT_ACCESS_DENIED: loopback only")
+    if os.getenv("VSOUL_INTERNAL_PILOT_ENABLED") != "1":
+        raise HTTPException(status_code=403, detail="PILOT_ACCESS_DENIED: internal pilot disabled")
+    if request.headers.get("X-VSoul-Pilot-Auth") != "internal-pilot-authorized":
+        raise HTTPException(status_code=403, detail="PILOT_ACCESS_DENIED: missing operator authorization")
+    if not all(p.exists() for p in _REQUIRED_OFFLINE_ARTIFACTS):
+        raise HTTPException(status_code=403, detail=RELEASE_BLOCK_REASON)
+    mp_sha = hashlib.sha256(_REQUIRED_OFFLINE_ARTIFACTS[2].read_bytes()).hexdigest()
+    if mp_sha != _MEDIAPIPE_TASK_SHA256:
+        raise HTTPException(status_code=403, detail="PILOT_ACCESS_DENIED: face_landmarker.task checksum mismatch")
