@@ -542,8 +542,9 @@ class UniformCompositor:
         # Layer 2: Continuous Visible Skin (feather neck-to-collar overlap to avoid hard horizontal seam)
         _skin_overlap = (visible_skin_alpha > 0) & (lower_alpha > 0)
         if np.any(_skin_overlap):
+            _skin_band = cv2.dilate(_skin_overlap.astype(np.uint8), np.ones((5, 3), np.uint8)) > 0
             _blurred_skin = cv2.GaussianBlur(visible_skin_alpha, (0, 0), sigmaX=2.0, sigmaY=6.0)
-            visible_skin_alpha = np.where(_skin_overlap, _blurred_skin, visible_skin_alpha).astype(np.uint8)
+            visible_skin_alpha = np.where(_skin_band, _blurred_skin, visible_skin_alpha).astype(np.uint8)
         fg_rgb, fg_alpha = _blend_straight_rgba(
             fg_rgb, fg_alpha,
             src_rgb_bled, visible_skin_alpha
