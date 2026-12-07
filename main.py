@@ -247,7 +247,8 @@ async def _execute_queued_job(job_id: str, job: dict):
             return
         if not LIVE_ONLY and job_type not in ("qwen_enhance", "uniform_swap"):
             raise RuntimeError(RELEASE_BLOCK_REASON)
-        await require_model_workflow_release()
+        if not (os.getenv("VSOUL_INTERNAL_PILOT_ENABLED") == "1" and job_type == "uniform_swap"):
+            await require_model_workflow_release()
         loop = asyncio.get_running_loop()
         _cached_fix = (
             _v13_3_44_finishing.resolve_authorized_cached_fixture(
