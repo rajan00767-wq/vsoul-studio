@@ -567,6 +567,26 @@ class UniformCompositor:
         if valid_domain is not None:
             subject_alpha = np.where(valid_domain, subject_alpha, 0).astype(np.uint8)
 
+        # Narrow source-supported repair for enclosed head/neck alpha holes (e.g., hairline-to-forehead gap)
+        # without filling natural background spaces between braids.
+        _fg_bin = (subject_alpha >= 128).astype(np.uint8) * 255
+        _padded = np.pad(_fg_bin, 1, mode="constant", constant_values=0)
+        _fmask = np.zeros((_padded.shape[0] + 2, _padded.shape[1] + 2), dtype=np.uint8)
+        cv2.floodFill(_padded, _fmask, (0, 0), 255)
+        _enclosed_holes = (_padded[1:-1, 1:-1] == 0)
+        if np.any(_enclosed_holes):
+            _head_neck_cap = int(subject_alpha.shape[0] * 0.62)
+            _repair_mask = _enclosed_holes.copy()
+            _repair_mask[_head_neck_cap:, :] = False
+            if "orig_garment" in locals() and orig_garment is not None:
+                _repair_mask &= ~np.asarray(orig_garment, dtype=bool)
+            if "person_alpha" in locals() and person_alpha is not None:
+                _repair_mask &= (np.asarray(person_alpha) >= 128)
+            if np.any(_repair_mask):
+                subject_alpha = np.where(_repair_mask, 255, subject_alpha).astype(np.uint8)
+                fg_rgb = np.where(_repair_mask[:, :, None], src_rgb_bled, fg_rgb)
+                repair_actions.append("repaired_source_head_neck_alpha_holes")
+
         foreground_rgb = fg_rgb
         if config.v13_3_15_foreground:
             # Retain the legacy flat RGB quantization. Reusable foreground must
@@ -634,6 +654,38 @@ class UniformCompositor:
             )
             fg_rgb, foreground_rgb, subject_alpha = trial["flat"], trial["rgb"], trial["alpha"]
             repair_actions.append("experimental_source_first_transfer")
+
+        # Recover enclosed head/neck seams where the parser's face, hair and
+        # neck masks leave a gap despite strong support from the source person
+        # matte. This is deliberately limited to the authentic head/neck
+        # corridor, excludes source clothing and known source background, and
+        # copies only original portrait pixels.
+        from .foreground_stabilization import recover_supported_head_neck_holes
+
+        alpha_before_seam_recovery = subject_alpha.copy()
+        foreground_rgb, subject_alpha, recovered_px = recover_supported_head_neck_holes(
+            foreground_rgb=foreground_rgb,
+            subject_alpha=subject_alpha,
+            source_rgb=src_rgb_bled,
+            source_matte=biref_src_u8,
+            head_neck_mask=authentic_head_neck_mask | hair_m | acc_m,
+            original_garment_mask=identity_layer.get("original_garment_mask"),
+            source_background=src_bg_col,
+            background_confidence=bg_conf,
+            chin_y=src_chin_y,
+            face_height=src_fh,
+            face_center_x=src_fcx,
+            face_width=src_fw,
+        )
+        if recovered_px:
+            recovered_mask = (alpha_before_seam_recovery <= 30) & (subject_alpha > 30)
+            recovered_alpha = subject_alpha[recovered_mask].astype(np.float32)[:, None] / 255.0
+            fg_rgb[recovered_mask] = np.rint(
+                foreground_rgb[recovered_mask].astype(np.float32) * recovered_alpha
+                + bg_canvas[recovered_mask].astype(np.float32) * (1.0 - recovered_alpha)
+            ).clip(0, 255).astype(np.uint8)
+            repair_actions.append(f"recovered_source_supported_head_neck_alpha_holes({recovered_px}px)")
+
         assembled_rgba = np.dstack([foreground_rgb, subject_alpha])
 
         # Flat composite on background
