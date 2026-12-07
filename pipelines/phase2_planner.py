@@ -734,3 +734,40 @@ def correct_localized_lighting(
         "max_gain_applied": 1.0,
         "lighting_class": pre["lighting_class"],
     }
+
+
+def normalize_uniform_analyzer_schema(raw_plan: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Normalize analyzer output into explicit states without inventing absent/unknown defaults."""
+    plan = dict(raw_plan or {})
+    source = str(plan.get("source") or "UNKNOWN")
+    consequential_fields = (
+        "collar_type",
+        "garment_components",
+        "shirt_color_and_pattern",
+        "tie_policy",
+        "earrings",
+        "hair_style",
+        "glasses",
+    )
+    fields: dict[str, dict[str, Any]] = {}
+    missing_consequential: list[str] = []
+    for name in consequential_fields:
+        val = plan.get(name, "UNKNOWN")
+        if val is None or str(val).strip().upper() in ("", "UNKNOWN", "UNSUPPORTED"):
+            state = "UNSUPPORTED" if source == "phase2_admitted" and name in ("earrings", "hair_style") else "UNKNOWN"
+            fields[name] = {"value": state, "state": state, "source": source}
+            missing_consequential.append(name)
+        elif val is True:
+            fields[name] = {"value": True, "state": "VERIFIED_PRESENT", "source": source}
+        elif val is False:
+            fields[name] = {"value": False, "state": "VERIFIED_ABSENT", "source": source}
+        else:
+            fields[name] = {"value": val, "state": "VERIFIED_PRESENT", "source": source}
+
+    return {
+        "schema_version": "uniform_analyzer_normalized_v1",
+        "source": source,
+        "fields": fields,
+        "missing_consequential": missing_consequential,
+        "disposition": "REVIEW_REQUIRED" if missing_consequential else "READY",
+    }
