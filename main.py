@@ -20,6 +20,7 @@ from utils.job_eta import estimate_job_time
 from fastapi.responses import FileResponse
 from api.commercial_release import (
     RELEASE_BLOCK_REASON,
+    require_internal_pilot_release,
     require_model_workflow_release,
 )
 
@@ -62,6 +63,7 @@ if LIVE_ONLY:
     from api.uniform_submission import uniform_batch, uniform_swap
 
     api_router.post("/uniform", dependencies=[Depends(require_model_workflow_release)])(uniform_swap)
+    api_router.post("/internal/pilot/uniform", dependencies=[Depends(require_internal_pilot_release)])(uniform_swap)
     api_router.post("/uniform/batch", dependencies=[Depends(require_model_workflow_release)])(uniform_batch)
     orchestrator = None
 else:
