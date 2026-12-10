@@ -1199,7 +1199,7 @@
   </div>
 
   <!-- ─── Private operator review ─── -->
-  <section id="private-review" style="max-width:1500px;width:calc(100% - 4rem);margin:0 auto 2rem;padding:1.25rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);">
+  <section id="private-review" style="display:none;">
     <h2 style="font-family:var(--font-display);font-size:1.1rem;color:var(--gold);margin-bottom:.4rem">Private operator review</h2>
     <p style="font-size:.78rem;color:var(--muted);margin-bottom:1rem">Local, expiring job grants required. Credentials stay in this tab's memory and are cleared on refresh. Private approvals never enable customer delivery.</p>
     <details style="margin-bottom:1rem"><summary style="cursor:pointer;color:var(--text)">Submit an already authorized private qualification</summary>
@@ -1372,7 +1372,7 @@
       const j=privateCurrentJob(),fresh=!!j&&j.authoritative!==false&&!j.refreshing;
       const waiting=fresh&&privateReviewStatuses.includes(j.status),checklist=privateChecklistData();
       const confirm=document.getElementById('pr-approve-confirm');
-      document.getElementById('pr-approve').disabled=!(waiting&&j.approve&&checklist&&confirm.checked&&!j.busy);
+      document.getElementById('pr-approve').disabled=!(waiting&&j.approve&&checklist&&confirm.checked&&!j.busy&&!j.compositing_blocked);
       document.getElementById('pr-reject').disabled=!(waiting&&j.reject&&document.getElementById('pr-reject-reason').value.trim().length>=3&&!j.busy);
       const validHash=typeof j?.candidate_sha256==='string'&&/^[0-9a-f]{64}$/.test(j.candidate_sha256);
       document.getElementById('pr-download').disabled=!(fresh&&j.status==='done'&&j.review?.operator_approved===true&&j.download&&validHash&&!j.busy);

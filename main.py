@@ -22,6 +22,7 @@ from api.commercial_release import (
     RELEASE_BLOCK_REASON,
     require_internal_pilot_release,
     require_model_workflow_release,
+    require_queued_model_workflow_release,
 )
 
 # Transformers 5.x imports the optional `kernels` package whenever it is
@@ -193,13 +194,31 @@ async def _execute_queued_job(job_id: str, job: dict):
             qualification_candidate = await asyncio.to_thread(run_qualification, job_id, qualification_progress)
             if (_js.get_job(job_id) or {}).get("status") != "cancelled":
                 source_name = Path(job.get("input_path") or "photograph.png").name
+                preview = Path(qualification_candidate)
+                output_hashes = {}
+                if job.get("preparation_hashes"):
+                    from hashlib import sha256
+                    from PIL import Image
+
+                    raw = preview
+                    preview = raw.with_name(f"{job_id}_framed_preview.png")
+                    with Image.open(raw) as decoder:
+                        if decoder.size != (432, 576):
+                            raise ValueError("Unexpected direct decoder dimensions")
+                        decoder.resize((600, 800), Image.Resampling.LANCZOS).save(preview)
+                    output_hashes = {
+                        "untouched_decoder_sha256": sha256(raw.read_bytes()).hexdigest(),
+                        "framed_output_sha256": sha256(preview.read_bytes()).hexdigest(),
+                        "untouched_decoder_path": str(raw),
+                    }
                 _js.update_job(
                     job_id, status="qualification_review", stage="qualification_review",
                     progress=100, message="Internal qualification artifacts are ready for local review",
-                    output_path="", result_url="", diagnostic_path=str(qualification_candidate),
+                    output_path="", result_url="", diagnostic_path=str(preview),
                     original_filename=job.get("original_filename") or source_name,
                     private_qualification=True, school_id_operator_review=True,
                     school_id_delivery_eligible=False,
+                    **output_hashes,
                 )
             return
         if not LIVE_ONLY:
@@ -210,7 +229,11 @@ async def _execute_queued_job(job_id: str, job: dict):
                 workflow = "quick"
             if job_type == "orchestrator":
                 workflow = "bulk" if metadata.get("batch") else "auto"
-            if workflow and adaptive_lighting.enabled():
+            accepted_portrait_owns_lighting = (
+                job_type == "uniform_swap" and metadata.get("internal_pilot_authorized") is True
+                and getattr(app.state, "studio_portrait_preparer", None) is not None
+            )
+            if workflow and adaptive_lighting.enabled() and not accepted_portrait_owns_lighting:
                 if (_js.get_job(job_id) or {}).get("status") == "cancelled":
                     return
                 decision, reason, corrected = await asyncio.to_thread(
@@ -247,8 +270,7 @@ async def _execute_queued_job(job_id: str, job: dict):
             return
         if not LIVE_ONLY and job_type not in ("qwen_enhance", "uniform_swap"):
             raise RuntimeError(RELEASE_BLOCK_REASON)
-        if not (os.getenv("VSOUL_INTERNAL_PILOT_ENABLED") == "1" and job_type == "uniform_swap"):
-            await require_model_workflow_release()
+        await require_queued_model_workflow_release(job_type, metadata)
         loop = asyncio.get_running_loop()
         _cached_fix = (
             _v13_3_44_finishing.resolve_authorized_cached_fixture(
@@ -481,15 +503,29 @@ async def _execute_queued_job(job_id: str, job: dict):
             from pipelines import phase2_planner as _p2
 
             studio_uniform = _p2.is_phase2_planner_enabled() or metadata.get("engine") == "qwen-image-edit"
+            neck_review = {"status": "REVIEW_REQUIRED", "reason": "neck_compositing_not_evaluated"}
 
             def _run_uniform_job():
                 if studio_uniform:
+                    import hashlib
                     from PIL import Image
                     from pipelines.qwen_studio_background import run_studio_uniform
 
                     generation_background = ",".join(str(value) for value in config.background_color)
                     if str(bg_color).strip().lower() == "transparent":
                         generation_background = "transparent"
+                    pilot_directory = None
+                    reference_sha256 = None
+                    if metadata.get("internal_pilot_authorized") is True:
+                        from uuid import UUID
+
+                        pilot_directory = Path("scratch/uniform_qualification") / str(UUID(job_id)) / "pilot_artifacts"
+                        reference_sha256 = hashlib.sha256(Path(uniform_path).read_bytes()).hexdigest()
+                    provider_options = {}
+                    if pilot_directory is not None:
+                        configured_provider = getattr(app.state, "qualified_studio_semantic_provider", None)
+                        if configured_provider is not None:
+                            provider_options["neck_input_provider"] = configured_provider
                     with Image.open(uniform_path) as reference:
                         return run_studio_uniform(
                             person_path, reference, job_id=f"qwen_uniform_{job_id}",
@@ -497,6 +533,10 @@ async def _execute_queued_job(job_id: str, job: dict):
                             collar_type=config.collar_type,
                             size=(int(metadata.get("width") or 600), int(metadata.get("height") or 800)),
                             progress_callback=_cb,
+                            review_details=neck_review,
+                            pilot_directory=pilot_directory,
+                            reference_sha256=reference_sha256,
+                            **provider_options,
                         )
                 return uniform_swap_orchestrator.run(
                     person_path,
@@ -506,14 +546,33 @@ async def _execute_queued_job(job_id: str, job: dict):
                     progress_callback=_cb,
                 )
 
-            delivery_res = await loop.run_in_executor(None, _run_uniform_job)
+            from pipelines.studio_neck_compositing import AwaitingStudioSemanticReview, StudioNeckPreflightReview
+
+            try:
+                delivery_res = await loop.run_in_executor(None, _run_uniform_job)
+            except AwaitingStudioSemanticReview as exc:
+                if (_js.get_job(job_id) or {}).get("status") != "cancelled":
+                    manifest = Path("scratch/uniform_qualification") / job_id / "pilot_artifacts" / "manifest.json"
+                    _js.update_job(job_id, status="needs_review", stage="awaiting_semantic_review", progress=100,
+                                   message=str(exc), semantic_manifest_path=str(manifest.resolve()),
+                                   private_qualification=True, school_id_delivery_eligible=False,
+                                   diagnostic_path="", output_path="", result_url="",
+                                   neck_compositing_review={"status": "REVIEW_REQUIRED", "reason": str(exc)},
+                                   defects=[str(exc)])
+                return
+            except StudioNeckPreflightReview as exc:
+                from api.school_id_review import record_uniform_review_candidate
+
+                record_uniform_review_candidate(_js, job_id, None, orig_name,
+                                                neck_review={"status": "REVIEW_REQUIRED", "reason": str(exc)})
+                return
             if not delivery_res:
                 raise RuntimeError("Qwen Image Edit uniform swap failed")
 
             if studio_uniform:
                 from api.school_id_review import record_uniform_review_candidate
 
-                record_uniform_review_candidate(_js, job_id, delivery_res, orig_name)
+                record_uniform_review_candidate(_js, job_id, delivery_res, orig_name, neck_review=neck_review)
                 return
 
             # Task 7: Correct production delivery gating
@@ -882,6 +941,10 @@ async def lifespan(app: FastAPI):
     yield
     cleanup_task.cancel()
     worker_task.cancel()
+    if os.getenv("VSOUL_STUDIO_RESIDENT_QUALIFICATION") == "1":
+        from pipelines.qwen_studio_background import close_qualification_pipeline
+
+        await asyncio.to_thread(close_qualification_pipeline)
     if os.getenv("VSOUL_FASHN_RESIDENT") == "1":
         from api.fashn_live_delivery import close_resident
 
@@ -930,7 +993,7 @@ async def serve_frontend():
 
 app.include_router(api_router, prefix="/api")
 from api.private_review import router as private_review_router
-app.include_router(private_review_router, prefix="/api")
+# app.include_router(private_review_router, prefix="/api")  # Removed Private Operator Review
 
 
 # ─── WebSocket: stream job progress from Redis ────────────────────────────────
