@@ -1,0 +1,92 @@
+[
+  {
+    "id": "BUG-001",
+    "title": "Wildcard CORS configuration in FastAPI app",
+    "verified_severity": "P1",
+    "fix_status": "FIXED",
+    "changed_files": ["main.py"],
+    "regression_test": "tests/test_phase1_security_and_cleanup.py::test_cors_allows_localhost_and_rejects_untrusted_origin",
+    "remaining_limitations": "Default origins restricted to localhost:8000 and 127.0.0.1:8000; configurable via VSOUL_ALLOWED_ORIGINS."
+  },
+  {
+    "id": "BUG-002",
+    "title": "Unsanitized innerHTML interpolation in frontend UI",
+    "verified_severity": "P1",
+    "fix_status": "FIXED",
+    "changed_files": ["index.html"],
+    "regression_test": "tests/test_phase1_security_and_cleanup.py::test_index_html_has_no_unsafe_innerhtml_or_private_review",
+    "remaining_limitations": "None."
+  },
+  {
+    "id": "BUG-003",
+    "title": "extract_clean_identity_layer passes unsupported kwargs to parse_body_parts_admitted",
+    "verified_severity": "P1",
+    "fix_status": "FIXED",
+    "changed_files": ["pipelines/uniform_hair_face_compositor.py"],
+    "regression_test": "tests/test_phase2_integration_and_isolation.py::test_parse_body_parts_admitted_signature_accepts_only_rgb",
+    "remaining_limitations": "None."
+  },
+  {
+    "id": "BUG-004",
+    "title": "Native 4-bit encoder worker crashes with Windows access violation 0xC0000005",
+    "verified_severity": "P1",
+    "fix_status": "MITIGATED",
+    "changed_files": ["pipelines/qwen_edit_pipeline.py"],
+    "regression_test": "pipelines/qwen_edit_pipeline.py::_NATIVE_4BIT_ENCODER_CONTAINMENT",
+    "remaining_limitations": "Root-cause bitsandbytes Windows crash requires Linux L40S 48 GB qualification."
+  },
+  {
+    "id": "BUG-005",
+    "title": "Mutable self._active_fg_alpha instance attribute for background latent lock",
+    "verified_severity": "P1",
+    "fix_status": "FIXED",
+    "changed_files": ["pipelines/qwen_edit_pipeline.py"],
+    "regression_test": "tests/test_phase2_integration_and_isolation.py::test_qwen_edit_enhancer_accepts_job_local_fg_alpha",
+    "remaining_limitations": "None."
+  },
+  {
+    "id": "BUG-006",
+    "title": "VSOUL_DIRECT_EXPORT=1 early return bypasses downstream metadata propagation",
+    "verified_severity": "P1",
+    "fix_status": "FIXED",
+    "changed_files": ["pipelines/qwen_edit_pipeline.py"],
+    "regression_test": "tests/test_direct_generation_guardrails.py",
+    "remaining_limitations": "Quality gate decision persisted to {job_id}_quality_gate.json sidecar."
+  },
+  {
+    "id": "BUG-007",
+    "title": "Private Operator Review UI only hidden via CSS instead of removed",
+    "verified_severity": "P2",
+    "fix_status": "FIXED",
+    "changed_files": ["index.html"],
+    "regression_test": "tests/test_phase1_security_and_cleanup.py::test_index_html_has_no_unsafe_innerhtml_or_private_review",
+    "remaining_limitations": "None."
+  },
+  {
+    "id": "BUG-008",
+    "title": "validate_uniform_candidate_quality lacks automatic missing braid/bow/earring detection",
+    "verified_severity": "P2",
+    "fix_status": "MITIGATED",
+    "changed_files": [],
+    "regression_test": "tests/test_phase3_reliability_and_benchmark.py::test_accessory_review_enforcement_blocks_auto_acceptance",
+    "remaining_limitations": "Enforces operator review when require_accessory_review=True; automated accessory detector deferred."
+  },
+  {
+    "id": "BUG-009",
+    "title": "linux_gpu_benchmark.py A_encoder mode only initializes pipeline",
+    "verified_severity": "P2",
+    "fix_status": "FIXED",
+    "changed_files": ["scripts/linux_gpu_benchmark.py"],
+    "regression_test": "tests/test_phase3_reliability_and_benchmark.py::test_a_encoder_benchmark_invokes_five_uncached_runs",
+    "remaining_limitations": "Linux GPU execution remains ON HOLD."
+  },
+  {
+    "id": "BUG-010",
+    "title": "4-step Qwen Lightning flat background drift and high latency on 8 GB RTX 5050",
+    "verified_severity": "P2",
+    "fix_status": "DEFERRED",
+    "changed_files": [],
+    "regression_test": "N/A",
+    "remaining_limitations": "Hardware/model limitation; deferred to Linux L40S 48 GB GPU qualification."
+  }
+]

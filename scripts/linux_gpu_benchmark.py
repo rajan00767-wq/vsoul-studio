@@ -31,10 +31,33 @@ def main() -> int:
         torch.cuda.reset_peak_memory_stats()
     t0 = time.perf_counter()
 
+def run_a_encoder_benchmark(pipe, runs: int = 5) -> list[dict]:
+    """Run `runs` consecutive uncached encoding operations and record per-run metrics."""
+    results = []
+    for idx in range(runs):
+        run_t0 = time.perf_counter()
+        res = pipe.encode_conditioning_once(cache_bypass=True, run_index=idx)
+        elapsed = round(time.perf_counter() - run_t0, 3)
+        vram_peak = round(torch.cuda.max_memory_allocated() / (1024 ** 2), 2) if torch.cuda.is_available() else 0.0
+        results.append({
+            "run": idx + 1,
+            "backend": res.get("backend", "unknown"),
+            "native_success": bool(res.get("native_success", False)),
+            "fallback_activated": bool(res.get("fallback_activated", False)),
+            "cold_or_warm": "cold" if idx == 0 else "warm",
+            "cache_status": "bypass",
+            "elapsed_s": elapsed,
+            "vram_peak_mib": vram_peak,
+            "tensor_shape": list(res.get("tensor_shape", [])),
+        })
+    return results
+
+
     if args.mode == "A_encoder":
         from pipelines.qwen_edit_pipeline import QwenEditPipeline
         pipe = QwenEditPipeline()
-        print(json.dumps({"mode": args.mode, "status": "initialized", "elapsed_s": round(time.perf_counter() - t0, 3)}, indent=2))
+        runs = run_a_encoder_benchmark(pipe, runs=5)
+        print(json.dumps({"mode": args.mode, "runs": runs, "elapsed_s": round(time.perf_counter() - t0, 3)}, indent=2))
         return 0
 
     from pipelines.qwen_edit_pipeline import QwenEditPipeline

@@ -1804,7 +1804,7 @@ def extract_clean_identity_layer(
     # 18: l_shoe, 19: r_shoe
     if schp_orig_res is None:
         from pipelines.phase2_planner import parse_body_parts_admitted as parse
-        schp_orig_res = parse(immutable_original_rgb, return_probabilities=True, return_all_classes=False)
+        schp_orig_res = parse(immutable_original_rgb)
     schp_labels = schp_orig_res["labels"]
     hair_prob = schp_orig_res.get("hair_prob")
     clothing_prob = schp_orig_res.get("clothing_prob")
@@ -2538,12 +2538,12 @@ def validate_and_composite_uniform(
     # SCHP LIP-20 Segmentation on registered identity_orig_rgb & qwen_rgb
     # ---------------------------------------------------------
     t_schp = time.perf_counter()
-    schp_orig_res = parse(identity_orig_rgb, return_probabilities=True)
+    schp_orig_res = parse(identity_orig_rgb)
     schp_orig = schp_orig_res["labels"]
     hair_prob = schp_orig_res.get("hair_prob")
     clothing_prob = schp_orig_res.get("clothing_prob")
 
-    schp_gen_res = parse(qwen_rgb, return_probabilities=True)
+    schp_gen_res = parse(qwen_rgb)
     schp_gen = schp_gen_res["labels"]
     hair_prob_gen = schp_gen_res.get("hair_prob")
     clothing_prob_gen = schp_gen_res.get("clothing_prob")
