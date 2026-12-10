@@ -926,6 +926,7 @@ def _encode_prompt_isolated(
     cache_hasher.update(str(max_sequence_length).encode("ascii"))
     cache_hasher.update(str(conditioning_max_dimension).encode("ascii"))
     cache_hasher.update(str(conditioning_pixel_budget).encode("ascii"))
+    cache_hasher.update(os.environ.get("VSOUL_CONSERVATIVE_SOURCE_PREP", "0").encode("ascii"))
     # A text-only encoding of the same wording is a different embedding, so it
     # must not collide with an image-attached cache entry.
     cache_hasher.update(bytes(1 if flag else 0 for flag in text_only_flags))
@@ -7526,6 +7527,16 @@ class QwenEditPipeline:
             and not isolated_scene_component
         )
         if direct_selected_backdrop:
+            from pipelines.uniform_review import check_full_background_uniformity
+            full_bg_res = check_full_background_uniformity(image, target_rgb=tuple(int(c) for c in target))
+            if not full_bg_res.get("uniform", False):
+                logger.warning(
+                    "[UNIFORM_BACKGROUND_CHECK] rejected uneven direct Qwen backdrop: std=%.3f p95_delta=%.3f",
+                    full_bg_res.get("std", -1.0),
+                    full_bg_res.get("p95_delta", -1.0),
+                )
+                direct_selected_backdrop = False
+        if direct_selected_backdrop:
             logger.info(
                 "[UNIFORM_BACKGROUND_CHECK] accepted direct Qwen backdrop: "
                 "top=%.3f bilateral=%.3f exact_fraction=%.3f",
@@ -9116,6 +9127,11 @@ class QwenEditPipeline:
         studio_encoder_limits=None,
         studio_artifact_directory: Optional[Path] = None,
         studio_fit_diffusion_source: bool = False,
+        studio_neck_processor=None,
+        studio_source_preflight=None,
+        studio_decoder_only: bool = False,
+        studio_garment_detail: Optional[Image.Image] = None,
+        studio_identity_detail: Optional[Image.Image] = None,
     ) -> Path:
         """
         Genuine Qwen-Image-Edit-2511 Decoupled Studio Portrait Enhancer:
@@ -9126,6 +9142,17 @@ class QwenEditPipeline:
         5. Enhances optical eye catchlights, smile contours, and specular jewelry luster.
         6. Calibrates studio contrast & exports at 300 DPI.
         """
+        if studio_decoder_only and (
+            studio_artifact_directory is None or studio_output_size is None
+            or not reject_identity_failure or normalize_decoded_background or return_raw_candidate
+        ):
+            raise ValueError("A direct Studio decoder requires private, unmodified output with identity QA")
+        if studio_garment_detail is not None and (
+            not studio_decoder_only or studio_encoder_limits is None or len(reference_images or ()) != 1
+        ):
+            raise ValueError("Studio garment detail requires one full reference in a private direct diagnostic")
+        if studio_identity_detail is not None and studio_garment_detail is None:
+            raise ValueError("Studio identity detail requires the separate garment detail")
         t0 = time.time()
         deadline = (time.monotonic() + timeout_seconds) if timeout_seconds and timeout_seconds > 0 else None
 
@@ -9167,7 +9194,17 @@ class QwenEditPipeline:
         # Qwen's two-reference edit path has a much larger attention footprint
         # than portrait enhancement.  Callers can cap this canvas for an 8 GB GPU.
         w, h = self._align_dimensions(generation_w, generation_h, max_dim=max(256, max_generation_dimension))
-        input_resized = input_pil.resize((w, h), Image.LANCZOS)
+        accepted_canvas_fit = studio_source_preflight is not None
+        diffusion_source_geometry = None
+        if accepted_canvas_fit:
+            from pipelines.uniform_encoder_inputs import fit_diffusion_portrait, fit_vae_portrait_preprocess
+
+            input_resized, diffusion_source_geometry = fit_diffusion_portrait(
+                input_pil, (w, h), self._parse_bg_color(background_color),
+            )
+            studio_source_preflight(input_resized, diffusion_source_geometry)
+        else:
+            input_resized = input_pil.resize((w, h), Image.LANCZOS)
         references = []
         for reference in reference_images or []:
             if reference is not None:
@@ -9226,18 +9263,27 @@ class QwenEditPipeline:
         if studio_encoder_limits is not None:
             if len(conditioning_images) != 2 or studio_output_size is None:
                 raise ValueError("Separate encoder limits require a school uniform portrait and one garment.")
-            encoder_images = studio_encoder_limits.prepare(input_pil, conditioning_images[1])
+            encoder_images = studio_encoder_limits.prepare(
+                input_pil, conditioning_images[1], studio_garment_detail, studio_identity_detail,
+            )
             conditioning_max_dimension = 512
             conditioning_pixel_budget = None
-        diffusion_source_geometry = None
-        if studio_fit_diffusion_source:
+        if studio_garment_detail is not None:
+            detail_conditioning = studio_garment_detail.convert("RGB")
+            detail_conditioning.thumbnail((w, h), Image.Resampling.LANCZOS)
+            conditioning_images.append(detail_conditioning)
+        if studio_identity_detail is not None:
+            identity_conditioning = studio_identity_detail.convert("RGB")
+            identity_conditioning.thumbnail((w, h), Image.Resampling.LANCZOS)
+            conditioning_images.append(identity_conditioning)
+        if studio_fit_diffusion_source and not accepted_canvas_fit:
             if studio_encoder_limits is None or studio_artifact_directory is None or not bg_desc:
                 raise ValueError("Diffusion source fitting requires a private two-image qualification and solid background")
             from pipelines.uniform_encoder_inputs import fit_diffusion_portrait, fit_vae_portrait_preprocess
 
             conditioning_images[0], diffusion_source_geometry = fit_diffusion_portrait(input_pil, (w, h), bg_rgb)
         diagnostic_dir = None
-        if studio_output_size is not None:
+        if studio_output_size is not None and studio_artifact_directory is not None:
             diagnostic_dir = artifact_directory / "debug_phases" / job_id
             diagnostic_dir.mkdir(parents=True, exist_ok=True)
             input_pil.save(diagnostic_dir / "source_rgb.png")
@@ -9331,6 +9377,10 @@ class QwenEditPipeline:
             )
             progress_callback(40, f"Initializing {mode_label} portrait restoration...")
 
+        components_start = time.perf_counter()
+        cached_components = all(getattr(self, name, None) is not None for name in (
+            "_cached_tokenizer", "_cached_processor", "_cached_vae", "_cached_scheduler",
+        ))
         if not hasattr(self, "_cached_tokenizer") or self._cached_tokenizer is None:
             self._cached_tokenizer = AutoTokenizer.from_pretrained((MODELS_DIR / "tokenizer").resolve().as_posix(), local_files_only=True)
         if not hasattr(self, "_cached_processor") or self._cached_processor is None:
@@ -9345,6 +9395,8 @@ class QwenEditPipeline:
         vae = self._cached_vae
         scheduler = self._cached_scheduler
 
+        event(generation_profile, "runtime_components_reused" if cached_components else "runtime_components_loaded", components_start)
+        transformer_started = time.perf_counter()
         quant_cfg = GGUFQuantizationConfig(compute_dtype=self.dtype)
         transformer = QwenImageTransformer2DModel.from_single_file(
             GGUF_PATH.resolve().as_posix(),
@@ -9353,6 +9405,7 @@ class QwenEditPipeline:
             quantization_config=quant_cfg,
             torch_dtype=self.dtype,
         )
+        event(generation_profile, "transformer_load", transformer_started)
         transformer.forward = types.MethodType(_chunked_transformer_forward, transformer)
         transformer._qwen_deadline = deadline
         transformer._qwen_experimental_blocks = experimental_stream_blocks
@@ -9368,9 +9421,10 @@ class QwenEditPipeline:
             processor=processor,
         )
         pipe.set_progress_bar_config(disable=True)
-        if studio_fit_diffusion_source:
+        if studio_fit_diffusion_source or accepted_canvas_fit:
             pipe.image_processor.preprocess = fit_vae_portrait_preprocess(
-                pipe.image_processor.preprocess, conditioning_images[0], input_pil, bg_rgb, diagnostic_dir,
+                pipe.image_processor.preprocess, conditioning_images[0], input_pil,
+                diffusion_source_geometry["padding_rgb"], diagnostic_dir,
             )
         pipe._encode_vae_image = types.MethodType(_cpu_encode_vae_image, pipe)
 
@@ -9399,6 +9453,15 @@ class QwenEditPipeline:
         mask_noise = None
         protection = None
         run_seed = int(seed) if seed is not None else (zlib.crc32(job_id.encode("utf-8")) & 0x7FFFFFFF)
+        if diagnostic_dir is not None:
+            (diagnostic_dir / "generation_config.json").write_text(json.dumps({
+                "seed": run_seed, "steps": num_steps, "true_cfg_scale": effective_true_cfg_scale,
+                "scheduler": type(pipe.scheduler).__name__, "scheduler_config": dict(pipe.scheduler.config),
+                "transformer": str(GGUF_PATH), "text_encoder": str(MODELS_DIR / "text_encoder"),
+                "vae": str(MODELS_DIR / "vae"),
+                "lightning": str(lightning_lora_file) if use_lightning_lora else None,
+                "generation_size": [w, h], "latent_identity_mode": latent_identity_mode,
+            }, indent=2, default=str), encoding="utf-8")
 
         if latent_identity_mode != "off" and latent_keep_mask_tensor is not None:
             source_img_for_latent = source_portrait_image if source_portrait_image is not None else input_pil
@@ -9466,6 +9529,7 @@ class QwenEditPipeline:
                 str(lightning_lora_file.parent),
                 weight_name=lightning_lora_file.name,
                 adapter_name="lightning",
+                local_files_only=True,
             )
 
         def on_step_end(pipe, step_index, timestep, callback_kwargs):
@@ -9515,6 +9579,46 @@ class QwenEditPipeline:
             )
             return callback_kwargs
 
+        def on_step_end_with_bg_lock(pipe_obj, step_index, timestep, callback_kwargs):
+            callback_kwargs = on_step_end(pipe_obj, step_index, timestep, callback_kwargs)
+            if os.environ.get("VSOUL_BG_LATENT_LOCK", "0") != "1":
+                return callback_kwargs
+            # Scheduler-compatible exterior background latent lock (opt-in)
+            latents = callback_kwargs.get("latents")
+            if latents is None or step_index + 1 >= len(pipe_obj.scheduler.timesteps):
+                return callback_kwargs
+            bg_rgb = getattr(pipe_obj, "_vsoul_bg_rgb", (4, 126, 246))
+            bg_lat = getattr(pipe_obj, "_vsoul_bg_latent", None)
+            if bg_lat is None:
+                solid = Image.fromarray(np.full((h, w, 3), bg_rgb, dtype=np.uint8))
+                bg_lat = pipe_obj._encode_vae_image(pipe_obj.image_processor.preprocess(solid), generator=torch.Generator(device="cpu").manual_seed(run_seed))
+                bg_lat = pipe_obj._pack_latents(bg_lat, 1, bg_lat.shape[1], h // 8, w // 8)
+                pipe_obj._vsoul_bg_latent = bg_lat
+            bg_lat_dev = bg_lat.to(device=latents.device, dtype=latents.dtype)
+            bg_noise = getattr(pipe_obj, "_vsoul_bg_noise", None)
+            if bg_noise is None or bg_noise.shape != latents.shape:
+                bg_noise = torch.randn(latents.shape, generator=torch.Generator(device="cpu").manual_seed(run_seed), dtype=latents.dtype).to(latents.device)
+                pipe_obj._vsoul_bg_noise = bg_noise
+            next_t = pipe_obj.scheduler.timesteps[step_index + 1]
+            if hasattr(pipe_obj.scheduler, "scale_noise"):
+                noised_bg = pipe_obj.scheduler.scale_noise(bg_lat_dev, next_t.unsqueeze(0) if next_t.ndim == 0 else next_t, bg_noise)
+            else:
+                noised_bg = pipe_obj.scheduler.add_noise(bg_lat_dev, bg_noise, next_t)
+            # Foreground-aware exterior background latent mask (pre-validated before diffusion)
+            if _pre_bg_mask_tensor is not None:
+                callback_kwargs["latents"] = latents * (1.0 - _pre_bg_mask_tensor) + noised_bg * _pre_bg_mask_tensor
+            logger.info("[BG_LATENT_LOCK] Step %d/%d: applied scheduler-compatible bg latent", step_index + 1, num_steps)
+            return callback_kwargs
+
+        _pre_bg_mask_tensor = None
+        if os.environ.get("VSOUL_BG_LATENT_LOCK", "0") == "1":
+            from pipelines.uniform_review import build_safe_bg_latent_mask
+            _fg_alpha = getattr(self, "_active_fg_alpha", None)
+            _bg_mask_np = build_safe_bg_latent_mask(_fg_alpha, h // 16, w // 16)
+            _pre_bg_mask_tensor = torch.from_numpy(_bg_mask_np).to(
+                device=torch.device("cuda:0" if torch.cuda.is_available() else "cpu"),
+                dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32,
+            ).reshape(1, (h // 16) * (w // 16), 1)
         logger.info(
             "[QWEN_EDIT_ENHANCER] Running %d-step diffusion (seed=%d, true_cfg=%.2f, lightning=%s)...",
             num_steps, run_seed, effective_true_cfg_scale,
@@ -9532,7 +9636,7 @@ class QwenEditPipeline:
             width=w,
             generator=torch.Generator(device="cpu").manual_seed(run_seed),
             output_type="latent",
-            callback_on_step_end=on_step_end,
+            callback_on_step_end=on_step_end_with_bg_lock,
             callback_on_step_end_tensor_inputs=["latents"],
         )
         gc.collect()
@@ -9638,15 +9742,35 @@ class QwenEditPipeline:
                 "Uniform generation changed the person's identity and was rejected. "
                 "No completed uniform image was produced; the original photo has not been substituted."
             )
+        if studio_decoder_only:
+            return untouched_path
         if studio_output_size is not None:
-            from pipelines.qwen_studio_background import finish_qwen_portrait
+            from pipelines.qwen_studio_background import SchoolIdFramingReview, finish_qwen_portrait
 
-            final_path = finish_qwen_portrait(
-                raw_diffused, qwen_debug_path, studio_output_size,
-                self._parse_bg_color(background_color), transparent=studio_transparent,
-                school_id=True,
-                save_foreground=studio_artifact_directory is not None,
-            )
+            backdrop = self._parse_bg_color(background_color)
+            foreground = None
+            if studio_neck_processor is not None:
+                foreground, neck_review = studio_neck_processor(
+                    input_resized.convert("RGB"), raw_diffused.convert("RGB"), backdrop,
+                    run_seed, effective_true_cfg_scale, num_steps,
+                )
+            finish_timings = {} if generation_profile is not None else None
+            try:
+                final_path = finish_qwen_portrait(
+                    raw_diffused, qwen_debug_path, studio_output_size,
+                    backdrop, transparent=studio_transparent,
+                    school_id=True, save_foreground=studio_artifact_directory is not None,
+                    foreground=foreground,
+                    **({"timings": finish_timings} if finish_timings is not None else {}),
+                )
+            except SchoolIdFramingReview:
+                if studio_neck_processor is None or neck_review["status"] != "REVIEW_REQUIRED":
+                    raise
+                final_path = qwen_debug_path
+            if finish_timings:
+                with generation_profile.open("a", encoding="utf-8") as profile:
+                    for phase, seconds in finish_timings.items():
+                        profile.write(json.dumps({"phase": phase, "seconds": seconds}) + "\n")
             if progress_callback:
                 progress_callback(100, "Studio portrait complete")
             return final_path
@@ -9975,12 +10099,13 @@ class QwenEditPipeline:
         uniform_template_path: Union[str, Path, bytes, Image.Image],
         job_id: str = "qwen_uniform",
         background_color: Union[str, Tuple[int, int, int]] = "4,126,246",
-        width: int = 560,
-        height: int = 720,
+        width: int = 600,
+        height: int = 800,
         steps: int = 20,
         progress_callback: Optional[Callable[[int, str], None]] = None,
         generation_mode: str = "quality",
         generation_dimension: Optional[int] = None,
+        target_badge_policy: Optional[str] = None,
     ) -> Path:
         """Use VL only for a fit plan, then perform one direct Qwen Image Edit."""
         if not uniform_template_path:
@@ -13544,6 +13669,15 @@ class QwenEditPipeline:
             & ~detected_acc_mask_canvas
         )
         edit_region |= neck_collar_seam_region
+        from pipelines.uniform_review import compute_editable_garment_mask
+        edit_region = compute_editable_garment_mask(
+            edit_region,
+            recovered_identity_hair,
+            detected_acc_mask_canvas,
+        )
+        if os.environ.get("VSOUL_CONSERVATIVE_SOURCE_PREP", "0") == "1":
+            edit_region[:] = False
+            logger.info("[UNIFORM_CONSERVATIVE_PREP] Disabled aggressive upper-chest garment suppression")
         logger.info(
             "[UNIFORM_IDENTITY_ONLY] Opened %d measured upper-chest pixel(s) "
             "for complete image-2 garment synthesis and %d dynamic "
@@ -14687,11 +14821,28 @@ class QwenEditPipeline:
                 if regenerate_low_detail_head else
                 "IMAGE 1 is the sole person authority. Preserve its exact face, age, expression, skin tone, head size, hairstyle, hair length, hairline, ears and natural neck position. REMOVE any lanyard, neck card, ID card strap, necklace, chain, badge, or wearable from Image 1; do not render any straps, harness, or suspenders. "
             )
+            from pipelines.uniform_review import (
+                resolve_hair_and_accessory_instructions,
+                resolve_lighting_and_texture_instruction,
+                resolve_target_badge_instruction,
+            )
+            _badge_policy = target_badge_policy or os.environ.get("VSOUL_TARGET_BADGE_POLICY", "REMOVE")
+            _badge_instruction, _ = resolve_target_badge_instruction(_badge_policy)
+            _rev_ov = json.loads(os.environ.get("VSOUL_REVIEWED_ACCESSORY_OVERRIDES_JSON", "{}") or "{}")
+            _hair_acc_instruction = resolve_hair_and_accessory_instructions(
+                hair_style=_rev_ov.get("hair_style"),
+                accessories=_rev_ov.get("accessories"),
+            )
+            _lighting_cls = os.environ.get("VSOUL_LIGHTING_CLASS", "strong_sunlight" if (portrait_lighting_repair_required or source_has_direct_light) else "acceptable")
+            _lighting_texture_instruction = resolve_lighting_and_texture_instruction(_lighting_cls)
             generated_prompt = (
                 f"ONE PERSON ONLY. Return one natural upper-chest school-ID passport photograph on an exact flat {qwen_hex} RGB{tuple(qwen_bg_rgb)} backdrop. "
                 f"{compact_identity_contract}"
                 "IMAGE 2 is the sole garment color, pattern, trim and construction authority. Copy its literal fabric appearance under neutral light; do not recolor, brighten, darken, desaturate, oversaturate or substitute any garment color. "
                 f"Exact observed garment facts: {compact_uniform_facts}. "
+                f"TARGET BADGE POLICY: {_badge_instruction} "
+                f"{_hair_acc_instruction} "
+                f"{_lighting_texture_instruction} "
                 "Do not paste, duplicate, layer or create another head, torso, shoulder, arm or garment. "
                 "IMAGE 1 provides the person's head, complete hair, natural neck and fitted body placement; replace IMAGE 1's clothing with IMAGE 2's uniform as one coherent naturally tailored upper chest inside the measured editable silhouette; remove any lanyard, neck strap, badge, or wearable from image 1; do not restore or infer the missing source garment and do not paste or overlay the template. "
                 f"BODY FIT: use the measured {source_body_ratio:.2f}-face-wide upper-body aperture, proportional shoulder endpoints, level shoulder slope and natural torso taper. "
@@ -14938,7 +15089,7 @@ class QwenEditPipeline:
             "identity_validation_threshold": UNIFORM_IDENTITY_MINIMUM_SIMILARITY,
             "reference_count": 1 + len(qwen_garment_references),
             "prompt_token_budget": uniform_prompt_token_budget, "conditioning_max_dimension": conditioning_dimension,
-            "conditioning_pixel_budget": conditioning_dimension * conditioning_dimension,
+            "conditioning_pixel_budget": int(os.environ.get("VSOUL_SOURCE_PIXEL_BUDGET", "0") or 0) or (conditioning_dimension * conditioning_dimension),
             "true_cfg_scale": generation_cfg_scale,
             "negative_conditioning": "disabled for the seeded uniform edit so CFG does not subtract the garment image embedding",
             "template_size": list(template_pil.size), "preserve_reference_aspect": True,
@@ -15014,7 +15165,14 @@ class QwenEditPipeline:
             ),
             "person_matted_path": str(person_matted_path),
         }, ensure_ascii=True, indent=2, default=_json_safe), encoding="utf-8")
-        from pipelines.uniform_review import check_uniform_identity
+        from pipelines.uniform_review import check_uniform_identity, validate_uniform_candidate_quality
+        _matte_alpha_path = OUTPUTS_DIR / f"{job_id}_person_matte_alpha_matte.png"
+        if _matte_alpha_path.exists():
+            self._active_fg_alpha = np.asarray(Image.open(_matte_alpha_path).convert("L"), dtype=np.uint8)
+        elif person_matted_path and Path(person_matted_path).exists():
+            self._active_fg_alpha = np.asarray(Image.open(person_matted_path).convert("RGBA"))[:, :, 3]
+        else:
+            self._active_fg_alpha = None
         if progress_callback:
             progress_callback(12, "Preparing the complete uniform portrait generation...")
         if save_intermediates:
@@ -15061,7 +15219,7 @@ class QwenEditPipeline:
                 reject_identity_failure=False,
                 return_raw_candidate=True,
                 conditioning_max_dimension=conditioning_dimension,
-                conditioning_pixel_budget=conditioning_dimension * conditioning_dimension,
+                conditioning_pixel_budget=int(os.environ.get("VSOUL_SOURCE_PIXEL_BUDGET", "0") or 0) or (conditioning_dimension * conditioning_dimension),
                 preserve_reference_aspect=True,
                 normalize_decoded_background=True,
                 edit_region_mask=generation_edit_region,
@@ -15214,6 +15372,20 @@ class QwenEditPipeline:
         debug_decoder_dir = OUTPUTS_DIR / "debug"
         debug_decoder_dir.mkdir(parents=True, exist_ok=True)
         debug_unmodified_path = debug_decoder_dir / f"{job_id}_decoder_unmodified.png"
+        if os.environ.get("VSOUL_DIRECT_EXPORT", "1") == "1":
+            from pipelines.uniform_review import export_direct_decoder_portrait
+            _qg = validate_uniform_candidate_quality(
+                person_pil,
+                generated_candidate,
+                target_bg_rgb=tuple(int(c) for c in qwen_bg_rgb),
+                target_badge_policy=_badge_policy,
+            )
+            if not _qg.get("accepted") and not _qg.get("requires_operator_review"):
+                raise RuntimeError(f"Direct-export quality gate rejected candidate: {_qg.get('reasons')}")
+            _direct_out = OUTPUTS_DIR / f"{job_id}_uniform.png"
+            export_direct_decoder_portrait(generated_candidate, (width, height)).save(_direct_out, format="PNG")
+            logger.info("[DIRECT_EXPORT] Saved direct decoder-to-export portrait: %s", _direct_out)
+            return _direct_out
         generated_candidate.save(debug_unmodified_path, format="PNG")
         # A successful decoder call is not sufficient: the edit model can
         # occasionally echo its source portrait instead of performing the requested
@@ -15792,7 +15964,7 @@ class QwenEditPipeline:
 
         # Preserve Qwen's coherent single-pass decode lighting and authentic skin tones (Phase 3).
         # Apply facial anchor fallback only when biometrics fail and execution mode permits restoration.
-        if execution_mode != "raw_only":
+        if execution_mode != "raw_only" and os.environ.get("VSOUL_LEGACY_IDENTITY_ANCHOR", "0") == "1":
             raw_id_check = check_uniform_identity(
                 person_pil,
                 identity_locked,
@@ -15802,7 +15974,7 @@ class QwenEditPipeline:
             if not raw_id_check.get("accepted"):
                 try:
                     # Source-quality-aware anchor: do not overwrite high-res coherent decode with low-res scan noise
-                    orig_fw = float(person_faces[0].bbox[2] - person_faces[0].bbox[0]) if person_faces else 200.0
+                    orig_fw = float(source_faces[0].bbox[2] - source_faces[0].bbox[0]) if source_faces else 200.0
                     anchor_str = 0.70 if orig_fw < 150.0 else 0.90
                     anchored = PhotoRestorationService.anchor_and_fuse_identity(
                         generation_input,

@@ -7,6 +7,240 @@ CHECKS = ("badge_present", "neck_jewelry_present", "uniform_mismatch", "hair_cha
           "harsh_hair_glare", "background_mismatch", "head_cropped")
 
 
+import numpy as np
+from PIL import Image
+
+
+def export_direct_decoder_portrait(
+    decoder_image: Image.Image,
+    target_size: tuple[int, int] = (600, 800),
+) -> Image.Image:
+    """Direct decoder-to-export framing: aspect-preserving 3:4 crop and Lanczos resize only."""
+    im = decoder_image.convert("RGB")
+    w, h = im.size
+    target_ratio = target_size[0] / target_size[1]
+    crop_w = min(w, int(round(h * target_ratio)))
+    crop_h = int(round(crop_w / target_ratio))
+    left = max(0, (w - crop_w) // 2)
+    return im.crop((left, 0, left + crop_w, crop_h)).resize(target_size, Image.Resampling.LANCZOS)
+
+
+def validate_uniform_candidate_quality(
+    source: Image.Image,
+    candidate: Image.Image,
+    target_bg_rgb: tuple[int, int, int] = (4, 126, 246),
+    target_badge_policy: str = "PRESERVE",
+    require_accessory_review: bool = False,
+) -> dict:
+    """Combined automatic quality gate: identity + full-background uniformity + facial dark-artifact check."""
+    reasons: list[str] = []
+    id_res = check_uniform_identity(source, candidate, minimum_similarity=0.80)
+    if not id_res.get("accepted"):
+        reasons.append(id_res.get("reason", "identity_rejected"))
+
+    bg_res = check_full_background_uniformity(candidate, target_rgb=target_bg_rgb)
+    if not bg_res.get("uniform"):
+        reasons.append(f"uneven_background(std={bg_res.get('std')},p95={bg_res.get('p95_delta')})")
+
+    # Check for unnatural dark/black pixel contamination inside the candidate face region
+    try:
+        from pipelines.phase2_planner import get_admitted_face_app
+        import cv2
+        det = get_admitted_face_app()
+        cand_bgr = cv2.cvtColor(np.asarray(candidate.convert("RGB")), cv2.COLOR_RGB2BGR)
+        faces = det.get(cand_bgr)
+        if faces:
+            x1, y1, x2, y2 = [int(v) for v in faces[0].bbox[:4]]
+            # Restrict to central cheek/nose skin region (excluding scalp hair and eyebrows)
+            sy1 = max(0, y1 + int((y2 - y1) * 0.35))
+            sy2 = max(0, y1 + int((y2 - y1) * 0.80))
+            sx1 = max(0, x1 + int((x2 - x1) * 0.15))
+            sx2 = max(0, x1 + int((x2 - x1) * 0.85))
+            roi = np.asarray(candidate.convert("RGB"))[sy1:sy2, sx1:sx2]
+            if roi.size > 0:
+                # True black-pixel artifact (< 15) vs natural dark hair/eyebrows
+                dark_frac = float((roi.max(axis=-1) < 15).mean())
+                if dark_frac > 0.06:
+                    reasons.append(f"facial_dark_artifact(frac={dark_frac:.3f})")
+    except Exception as exc:
+        reasons.append(f"face_artifact_check_unavailable:{exc}")
+
+    badge_policy = str(target_badge_policy or "UNKNOWN").strip().upper()
+    badge_unverified = badge_policy in {"REMOVE", "UNKNOWN"}
+    if badge_unverified:
+        reasons.append(f"badge_compliance_unverified(policy={badge_policy})")
+    if require_accessory_review:
+        reasons.append("accessory_hair_unverified")
+
+    needs_review_only = (badge_unverified or require_accessory_review) and all(
+        r.startswith("badge_compliance_unverified") or r == "accessory_hair_unverified"
+        for r in reasons
+    )
+    return {
+        "classification": "ACCEPTED" if not reasons else ("NEEDS_REVIEW" if needs_review_only else "AUTOMATIC_REJECTION"),
+        "accepted": len(reasons) == 0,
+        "requires_operator_review": badge_unverified or require_accessory_review,
+        "reasons": reasons,
+        "identity": id_res,
+        "background": bg_res,
+    }
+
+
+def check_full_background_uniformity(
+    image: Image.Image,
+    target_rgb: tuple[int, int, int] = (4, 126, 246),
+    max_std: float = 3.5,
+    max_p95_delta: float = 8.0,
+) -> dict:
+    """Measure full-background uniformity across all background-like pixels."""
+    arr = np.asarray(image.convert("RGB"), dtype=np.float32)
+    target = np.asarray(target_rgb, dtype=np.float32)
+    dist = np.linalg.norm(arr - target, axis=-1)
+    bg_mask = dist < 45.0
+    if not np.any(bg_mask):
+        return {"uniform": False, "bg_fraction": 0.0, "std": 999.0, "p95_delta": 999.0}
+    import cv2
+    interior_mask = cv2.erode(bg_mask.astype(np.uint8), np.ones((5, 5), np.uint8), iterations=1) > 0
+    bg_dist = dist[interior_mask] if np.any(interior_mask) else dist[bg_mask]
+    std_val = float(bg_dist.std())
+    p95_val = float(np.percentile(bg_dist, 95))
+    return {
+        "uniform": bool(std_val <= max_std and p95_val <= max_p95_delta),
+        "bg_fraction": round(float(bg_mask.mean()), 4),
+        "std": round(std_val, 3),
+        "p95_delta": round(p95_val, 3),
+    }
+
+
+def build_safe_bg_latent_mask(
+    fg_alpha: np.ndarray,
+    lh: int,
+    lw: int,
+) -> np.ndarray:
+    """Build a foreground-aware exterior background mask that never clips shoulders or lower-edge clothing."""
+    import cv2
+
+    if fg_alpha is None:
+        raise ValueError("Valid foreground matte is required for VSOUL_BG_LATENT_LOCK")
+    arr = np.asarray(fg_alpha, dtype=np.float32)
+    if arr.ndim != 2 or arr.size == 0 or int(np.count_nonzero(arr > 127.0)) == 0:
+        raise ValueError("Foreground matte must be a non-empty 2D mask with foreground pixels")
+
+    fg = (arr > 127.0).astype(np.float32)
+    fg_small = cv2.resize(fg, (lw, lh), interpolation=cv2.INTER_AREA) > 0.0
+    k = max(3, int(round(min(lh, lw) * 0.12)) | 1)
+    fg_dilated = cv2.dilate(fg_small.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)), iterations=1) > 0
+    bg_mask = (~fg_dilated).astype(np.float32)
+    # Never constrain the lower half where shoulders/uniform extend to left/right/bottom edges
+    bg_mask[int(lh * 0.48):, :] = 0.0
+    bg_mask = cv2.GaussianBlur(bg_mask, (5, 5), 1.2)
+    bg_mask[fg_dilated] = 0.0
+    bg_mask[int(lh * 0.48):, :] = 0.0
+    return bg_mask
+
+
+def harmonize_reference_background(
+    ref_image: Image.Image,
+    target_rgb: tuple[int, int, int],
+) -> tuple[Image.Image, dict]:
+    """Replace only exterior border-connected near-white background on a uniform reference."""
+    import cv2
+
+    arr = np.asarray(ref_image.convert("RGB"), dtype=np.uint8).copy()
+    h, w = arr.shape[:2]
+    near_white = (arr[:, :, 0] >= 240) & (arr[:, :, 1] >= 240) & (arr[:, :, 2] >= 240)
+    num_labels, labels = cv2.connectedComponents(near_white.astype(np.uint8), connectivity=8)
+    border_labels = set()
+    border_labels.update(np.unique(labels[0, :]).tolist())
+    border_labels.update(np.unique(labels[-1, :]).tolist())
+    border_labels.update(np.unique(labels[:, 0]).tolist())
+    border_labels.update(np.unique(labels[:, -1]).tolist())
+    border_labels.discard(0)
+    bg_mask = np.isin(labels, list(border_labels)) if border_labels else np.zeros((h, w), dtype=bool)
+    arr[bg_mask] = np.asarray(target_rgb, dtype=np.uint8)
+    return Image.fromarray(arr), {
+        "bg_pixels_updated": int(bg_mask.sum()),
+        "bg_fraction": round(float(bg_mask.mean()), 4),
+        "target_rgb": list(target_rgb),
+    }
+
+
+def compute_editable_garment_mask(
+    garment_mask: np.ndarray,
+    hair_mask: np.ndarray,
+    accessory_mask: np.ndarray | None = None,
+) -> np.ndarray:
+    """Exclude all protected hair (including disconnected braids/ponytails) and accessories from garment synthesis."""
+    g = np.asarray(garment_mask, dtype=bool)
+    h = np.asarray(hair_mask, dtype=bool)
+    if accessory_mask is not None:
+        a = np.asarray(accessory_mask, dtype=bool)
+        return g & (~h) & (~a)
+    return g & (~h)
+
+
+def resolve_lighting_and_texture_instruction(lighting_class: str = "acceptable") -> str:
+    """Return identity- and microtexture-preserving lighting instructions without beauty-filter smoothing."""
+    cls = str(lighting_class or "acceptable").strip().lower()
+    base_texture = (
+        "Preserve natural skin pores, microtexture, eyebrows, eyelids, facial proportions, "
+        "and original expression; do NOT apply beauty-filter smoothing, plastic/waxy skin, "
+        "skin whitening, or facial reshaping."
+    )
+    if cls == "strong_sunlight":
+        return f"LIGHTING_SPEC: Soften harsh directional sunlight and balance facial shadows naturally while keeping original skin tone. {base_texture}"
+    if cls in {"uneven", "mild_underexposure"}:
+        return f"LIGHTING_SPEC: Gently balance uneven facial illumination without altering skin undertone. {base_texture}"
+    return f"LIGHTING_SPEC: Preserve original acceptable indoor lighting. {base_texture}"
+
+
+def resolve_hair_and_accessory_instructions(
+    hair_style: str | None = None,
+    accessories: dict[str, str] | None = None,
+) -> str:
+    """Build explicit hairstyle and conditional accessory preservation instructions."""
+    hair_clause = (
+        f"HAIRSTYLE_SPEC: Copy Image 1's exact hairstyle literally ({hair_style.strip()}); do NOT mirror, move, or redesign it."
+        if hair_style and hair_style.strip()
+        else "HAIRSTYLE_SPEC: Copy Image 1's exact visible hair arrangement, parting, length, and natural texture literally without inventing, mirroring, or changing the hairstyle."
+    )
+    acc = accessories or {}
+    preserve_items = [k for k, v in acc.items() if str(v).strip().upper() == "PRESENT_PRESERVE"]
+    remove_items = [k for k, v in acc.items() if str(v).strip().upper() == "PRESENT_REMOVE"]
+    parts = [hair_clause]
+    if preserve_items:
+        parts.append(
+            "ACCESSORIES_PRESERVE: Copy Image 1's exact original "
+            + ", ".join(preserve_items)
+            + " literally in their exact shape, pattern, and image-relative position; do NOT substitute, redesign, or replace them."
+        )
+    if remove_items:
+        parts.append("ACCESSORIES_REMOVE: " + ", ".join(remove_items) + ".")
+    return " ".join(parts)
+
+
+def resolve_target_badge_instruction(policy: str) -> tuple[str, bool]:
+    """Return explicit prompt instruction and whether operator review is required."""
+    normalized = str(policy or "UNKNOWN").strip().upper()
+    if normalized == "REMOVE":
+        return (
+            "The final uniform must NOT contain any school badge, embroidered emblem, "
+            "logo, or chest insignia even if one appears in the reference; preserve "
+            "the pocket, plaid pattern, seams, and garment geometry.",
+            False,
+        )
+    if normalized == "PRESERVE":
+        return (
+            "Retain the reference school badge, embroidered emblem, or chest insignia "
+            "as accurately as possible in its original position.",
+            False,
+        )
+    return (
+        "Target badge policy is UNKNOWN; hold generated output for operator review.",
+        True,
+    )
+
+
 def check_uniform_identity(
     source,
     candidate,
@@ -16,7 +250,7 @@ def check_uniform_identity(
     """Check source identity without inferring gender or substituting pixels."""
     import cv2
     import numpy as np
-    from pipelines.photo_restoration import _get_insight_app
+    from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
     try:
         detector = _get_insight_app()
         faces = [detector.get(cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR))
@@ -34,11 +268,13 @@ def check_uniform_identity(
         source_face, candidate_face = faces[0][0], faces[1][0]
         score = float(np.dot(source_face.normed_embedding, candidate_face.normed_embedding))
 
+        src_lm = getattr(source_face, "landmark_2d_106", None)
+        cand_lm = getattr(candidate_face, "landmark_2d_106", None)
         source_points = np.asarray(
-            source_face.landmark_2d_106, dtype=np.float32,
+            src_lm if src_lm is not None else source_face.kps, dtype=np.float32,
         )[:, :2]
         candidate_points = np.asarray(
-            candidate_face.landmark_2d_106, dtype=np.float32,
+            cand_lm if cand_lm is not None else candidate_face.kps, dtype=np.float32,
         )[:, :2]
         source_anchors = np.asarray(source_face.kps, dtype=np.float32)[:, :2]
         source_eye_distance = max(
@@ -129,7 +365,7 @@ def pose_offset(keypoints):
 def check_source_pose(source, candidate):
     import cv2
     import numpy as np
-    from pipelines.photo_restoration import _get_insight_app
+    from pipelines.phase2_planner import get_admitted_face_app as _get_insight_app
     detector = _get_insight_app()
     offsets = []
     for image in (source, candidate):

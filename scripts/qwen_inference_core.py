@@ -1,6 +1,7 @@
 """Shared Qwen streaming and CPU VAE routines for the original and isolated loaders."""
 
 from math import prod
+import os
 import time
 
 import torch
@@ -10,6 +11,34 @@ from diffusers.image_processor import VaeImageProcessor
 from diffusers.models.modeling_outputs import Transformer2DModelOutput
 from diffusers.models.transformers.transformer_qwenimage import compute_text_seq_len_from_mask
 from diffusers.pipelines.qwenimage.pipeline_qwenimage_edit_plus import retrieve_latents
+
+
+def _snapshot_module_cpu_state(module: torch.nn.Module):
+    """Capture original CPU parameter and buffer references for a module tree."""
+    return [
+        (sub, dict(sub._parameters), dict(sub._buffers))
+        for sub in module.modules()
+    ]
+
+
+def _mount_module_on_device(snapshot, dev: torch.device) -> None:
+    """Create temporary device copies of CPU parameters/buffers without mutating CPU masters."""
+    for sub, params, buffers in snapshot:
+        for key, param in params.items():
+            if param is not None and param.device != dev:
+                sub._parameters[key] = param.to(dev)
+        for key, buf in buffers.items():
+            if buf is not None and buf.device != dev:
+                sub._buffers[key] = buf.to(dev)
+
+
+def _restore_module_cpu_state(snapshot) -> None:
+    """Restore original CPU parameter and buffer references without D2H weight transfers."""
+    for sub, params, buffers in snapshot:
+        for key, param in params.items():
+            sub._parameters[key] = param
+        for key, buf in buffers.items():
+            sub._buffers[key] = buf
 
 
 def _chunked_transformer_forward(
@@ -100,27 +129,45 @@ def _chunked_transformer_forward(
     if profile is not None:
         from pipelines.uniform_swap.generation_protection import event
 
+    _streaming_env = os.environ.get("VSOUL_QWEN_IMMUTABLE_CPU_STREAMING", "1").strip().lower()
+    immutable_cpu_streaming = bool(
+        getattr(self, "_qwen_immutable_cpu_streaming", _streaming_env not in {"0", "false", "no", "off"})
+    )
+
     for start in range(0, total_blocks, chunk_size):
         check_stream_deadline()
         stamp = time.perf_counter()
         blocks = self.transformer_blocks[start:min(total_blocks, start + chunk_size)]
-        for block in blocks:
-            block.to(dev)
+        cpu_snapshots = [_snapshot_module_cpu_state(block) for block in blocks] if immutable_cpu_streaming else None
+        if immutable_cpu_streaming:
+            for snap in cpu_snapshots:
+                _mount_module_on_device(snap, dev)
+        else:
+            for block in blocks:
+                block.to(dev)
 
         if profile is not None:
             event(profile, f"block_upload_{start}", stamp)
         stamp = time.perf_counter()
-        for block in blocks:
-            check_stream_deadline()
-            encoder_hidden_states, hidden_states = block(
-                hidden_states=hidden_states,
-                encoder_hidden_states=encoder_hidden_states,
-                encoder_hidden_states_mask=encoder_hidden_states_mask,
-                temb=temb,
-                image_rotary_emb=image_rotary_emb,
-                joint_attention_kwargs=attention_kwargs,
-                modulate_index=modulate_index,
-            )
+        try:
+            for block in blocks:
+                check_stream_deadline()
+                encoder_hidden_states, hidden_states = block(
+                    hidden_states=hidden_states,
+                    encoder_hidden_states=encoder_hidden_states,
+                    encoder_hidden_states_mask=encoder_hidden_states_mask,
+                    temb=temb,
+                    image_rotary_emb=image_rotary_emb,
+                    joint_attention_kwargs=attention_kwargs,
+                    modulate_index=modulate_index,
+                )
+        finally:
+            if immutable_cpu_streaming and cpu_snapshots is not None:
+                dl_stamp = time.perf_counter()
+                for snap in cpu_snapshots:
+                    _restore_module_cpu_state(snap)
+                if profile is not None:
+                    event(profile, f"block_release_{start}", dl_stamp)
 
         if profile is not None:
             event(profile, f"block_forward_submit_{start}", stamp)
@@ -128,11 +175,12 @@ def _chunked_transformer_forward(
             if torch.cuda.is_available():
                 torch.cuda.synchronize(dev)
             event(profile, f"block_forward_wait_{start}", sync_start)
-        stamp = time.perf_counter()
-        for block in blocks:
-            block.to("cpu")
-        if profile is not None:
-            event(profile, f"block_download_{start}", stamp)
+        if not immutable_cpu_streaming:
+            stamp = time.perf_counter()
+            for block in blocks:
+                block.to("cpu")
+            if profile is not None:
+                event(profile, f"block_download_{start}", stamp)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
