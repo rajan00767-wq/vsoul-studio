@@ -1198,48 +1198,6 @@
 
   </div>
 
-  <!-- ─── Private operator review ─── -->
-  <section id="private-review" style="display:none;">
-    <h2 style="font-family:var(--font-display);font-size:1.1rem;color:var(--gold);margin-bottom:.4rem">Private operator review</h2>
-    <p style="font-size:.78rem;color:var(--muted);margin-bottom:1rem">Local, expiring job grants required. Credentials stay in this tab's memory and are cleared on refresh. Private approvals never enable customer delivery.</p>
-    <details style="margin-bottom:1rem"><summary style="cursor:pointer;color:var(--text)">Submit an already authorized private qualification</summary>
-      <p style="font-size:.7rem;color:var(--muted);margin-top:.5rem">Create one short-lived grant per scope on the local machine: <code>python -m scripts.issue_private_operator_grant JOB_UUID --operator "Name" --scope view</code> (repeat with execute, approve, reject, and download as needed). Browser grants cannot be minted here.</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.6rem;margin-top:.8rem;align-items:end">
-        <label style="font-size:.72rem">Job UUID<input id="pr-submit-id" autocomplete="off" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
-        <label style="font-size:.72rem">One-shot execute grant<input id="pr-execute-token" type="password" autocomplete="off" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
-        <label style="font-size:.72rem">Separate view grant<input id="pr-view-token" type="password" autocomplete="off" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
-        <label style="font-size:.72rem">Private source photo<input id="pr-source-file" type="file" accept="image/*" style="display:block;width:100%;margin-top:.25rem"></label>
-        <label style="font-size:.72rem">Uniform reference<input id="pr-reference-file" type="file" accept="image/*" style="display:block;width:100%;margin-top:.25rem"></label>
-        <label style="font-size:.72rem">Background RGB<input id="pr-background" value="4,126,246" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
-        <label style="font-size:.72rem">Output dimensions<input id="pr-size" value="600 x 800" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
-        <button class="btn-action" onclick="privateSubmit()" style="color:var(--gold);border-color:var(--gold-dim)">Submit private job</button>
-      </div>
-    </details>
-    <div style="display:flex;gap:.6rem;align-items:end;flex-wrap:wrap;margin:.8rem 0">
-      <label style="font-size:.72rem;flex:1;min-width:380px">Job UUID, then separate view / approve / reject / download grants (tab separated)<textarea id="pr-job-list" rows="3" placeholder="UUID<TAB>view grant<TAB>approve grant<TAB>reject grant<TAB>download grant" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></textarea></label>
-      <button class="btn-action" onclick="privateLoadJobs()">Load authorized jobs</button>
-      <button class="btn-action" onclick="privatePrev()">← Pending</button><button class="btn-action" onclick="privateNext()">Next pending →</button>
-      <button id="pr-zip" class="btn-action" onclick="privateDownloadZip()" disabled>Download approved ZIP</button>
-    </div>
-    <div id="pr-counts" style="display:flex;gap:1rem;flex-wrap:wrap;font: .72rem var(--font-mono);color:var(--muted);margin:.6rem 0">Total 0 · Processing 0 · Pending review 0 · Approved 0 · Rejected 0 · Failed 0</div>
-    <div id="pr-zip-message" role="status" style="margin:.35rem 0;color:var(--muted);font-size:.75rem"></div>
-    <div id="pr-jobs" style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem"></div>
-    <div id="pr-current" style="color:var(--muted);font-size:.78rem">No authorized job selected.</div>
-    <div id="pr-rejection-state" style="display:none;margin:.55rem 0;padding:.6rem;border-left:3px solid var(--error);background:var(--surface-2);color:var(--error);font-size:.78rem"></div>
-    <div id="pr-pictures" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem;margin-top:.8rem"></div>
-    <div id="pr-findings" style="margin:.8rem 0;color:var(--warn);font-size:.78rem"></div>
-    <div id="pr-checklist" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.5rem"></div>
-    <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.8rem">
-      <label style="font-size:.72rem;flex:1;min-width:240px">Rejection reason<input id="pr-reject-reason" maxlength="2000" placeholder="Required to reject" style="display:block;width:100%;margin-top:.25rem;padding:.55rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
-      <label id="pr-approve-confirm-row" style="display:none;max-width:420px;font-size:.74rem;color:var(--text)"><input id="pr-approve-confirm" type="checkbox"> I reviewed this exact photograph and explicitly approve it.</label>
-      <button id="pr-approve" class="btn-action" onclick="privateApprove()" disabled style="color:var(--success)">Approve reviewed photo</button>
-      <button id="pr-reject" class="btn-action" onclick="privateReject()" disabled style="color:var(--error)">Reject photo</button>
-      <button id="pr-download" class="btn-action" onclick="privateDownload()" disabled>Download approved private result</button>
-    </div>
-    <div id="pr-message" role="status" style="margin-top:.65rem;color:var(--muted);font-size:.75rem"></div>
-  </section>
-  <dialog id="pr-zoom" style="max-width:95vw;max-height:95vh;padding:.5rem;background:#08090b;border:1px solid var(--border);border-radius:8px" onclick="this.close()"><img alt="Enlarged private photograph" style="max-width:92vw;max-height:90vh;object-fit:contain"></dialog>
-
   <!-- ─── Toast Container ─── -->
   <div class="toast-wrap" id="toasts"></div>
 
@@ -1247,242 +1205,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script>
     const API = '/api';
-
-    // Private operator review keeps bearer secrets in memory only. Refreshing
-    // the page is safe: polling never queues or retries an inference.
-    const privateReview = { jobs: [], current: 0, imageUrls: [], renderVersion: 0, feedback: {} };
-    const privateChecks = ['identity','uniform','collar_placket','original_clothing_leakage','hair_accessories','lighting','camera_facing','background','framing','source_resolution'];
-    const privateReviewStatuses = ['needs_review','qualification_review'];
-    function privateCurrentJob() { return privateReview.jobs[privateReview.current] || null; }
-    function privateAuth(job, scope='view') { return {'X-VSoul-Operator': job[scope] || ''}; }
-    function privateSetMessage(message, error=false, job=privateCurrentJob()) {
-      const entry = {message, error};
-      if (job) privateReview.feedback[job.id] = entry;
-      const el = document.getElementById('pr-message');
-      if (!job) { el.textContent = message; el.style.color = error ? 'var(--error)' : 'var(--muted)'; return; }
-      privateRenderFeedback();
-    }
-    function privateRenderFeedback(job=privateCurrentJob()) {
-      const el = document.getElementById('pr-message');
-      let entry = job ? privateReview.feedback[job.id] : null;
-      if (!entry && job && job.authoritative === false) entry = {message: job.statusError || 'Job status is temporarily unavailable. Reload authorized jobs before acting.', error: true};
-      if (!entry && job && job.authoritative !== false && job.status === 'rejected') entry = {message: `Candidate rejected${job.operator_rejection?.reason ? `: ${job.operator_rejection.reason}` : ''}`, error: true};
-      if (!entry && job && job.authoritative !== false && job.status === 'done' && job.review?.operator_approved === true) entry = {message: 'Approved for private qualification review only.', error: false};
-      el.textContent = entry?.message || '';
-      el.style.color = entry?.error ? 'var(--error)' : 'var(--muted)';
-    }
-    function privateSetZipMessage(message, error=false) {
-      const el = document.getElementById('pr-zip-message');
-      el.textContent = message;
-      el.style.color = error ? 'var(--error)' : 'var(--muted)';
-    }
-    async function privateFetch(job, path, options={}) {
-      const scope = path === '/approve' ? 'approve' : path === '/reject' ? 'reject' : path === '/download' ? 'download' : 'view';
-      const response = await fetch(`${API}/private/jobs/${encodeURIComponent(job.id)}${path}`, {...options, headers:{...privateAuth(job,scope), ...(options.headers||{})}});
-      if (!response.ok) { let data={}; try { data=await response.json(); } catch {} throw new Error(data.detail || `Private request failed (${response.status})`); }
-      return response;
-    }
-    async function privateReadStatus(job) {
-      const fresh = await (await privateFetch(job, '')).json();
-      const changed = job.status !== fresh.status || job.progress !== fresh.progress || job.message !== fresh.message || job.candidate_sha256 !== fresh.candidate_sha256 || JSON.stringify(job.review) !== JSON.stringify(fresh.review) || JSON.stringify(job.findings) !== JSON.stringify(fresh.findings) || JSON.stringify(job.operator_rejection) !== JSON.stringify(fresh.operator_rejection);
-      Object.assign(job, fresh, {authoritative:true, refreshing:false});
-      delete job.statusError;
-      if (changed) delete privateReview.feedback[job.id];
-      return changed;
-    }
-    async function privateSubmit() {
-      try {
-        const id=document.getElementById('pr-submit-id').value.trim(), token=document.getElementById('pr-execute-token').value, viewToken=document.getElementById('pr-view-token').value;
-        const person=document.getElementById('pr-source-file').files[0], uniform=document.getElementById('pr-reference-file').files[0];
-        const size=document.getElementById('pr-size').value.match(/^\s*(\d+)\s*x\s*(\d+)\s*$/i);
-        if(!id||!token||!viewToken||!person||!uniform||!size) throw new Error('Enter a job UUID, separate execute and view grants, two photographs and dimensions such as 600 x 800.');
-        const form=new FormData(); form.append('person_file',person); form.append('uniform_file',uniform); form.append('background_rgb',document.getElementById('pr-background').value.trim()); form.append('width',size[1]); form.append('height',size[2]);
-        const r=await fetch(`${API}/private/jobs/${encodeURIComponent(id)}/submit`,{method:'POST',headers:{'X-VSoul-Operator':token},body:form}); const d=await r.json(); if(!r.ok) throw new Error(d.detail||'Private submission failed');
-        const rows=document.getElementById('pr-job-list'); rows.value += `${rows.value?'\n':''}${id}\t${viewToken}\t\t\t`; document.getElementById('pr-execute-token').value=''; document.getElementById('pr-view-token').value=''; await privateLoadJobs();
-      } catch(e) { privateSetMessage(e.message,true); }
-    }
-    async function privateLoadJobs() {
-      const priorId = privateCurrentJob()?.id;
-      privateReview.jobs = []; privateReview.current = 0; privateReview.feedback = {}; privateRenderCurrent();
-      try {
-        const rows=document.getElementById('pr-job-list').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-        const jobs=rows.map(row=>{const [id='',view='',approve='',reject='',download='']=row.split('\t');return {id:id.trim(),view:view.trim(),approve:approve.trim(),reject:reject.trim(),download:download.trim(),authoritative:false}}).filter(j=>j.id);
-        for(const j of jobs){
-          if(!j.view){j.statusError='A separate job-specific view grant is required.';continue;}
-          try { const d=await(await privateFetch(j,'')).json();Object.assign(j,d,{authoritative:true}); }
-          catch(e) { j.authoritative=false;j.statusError=e.message||'Job status is temporarily unavailable.'; }
-        }
-        privateReview.jobs=jobs;
-        const priorIndex=jobs.findIndex(j=>j.id===priorId); privateReview.current=priorIndex>=0?priorIndex:0;
-        const selected=privateCurrentJob(); document.getElementById('pr-reject-reason').value=selected?.operator_rejection?.reason||'';
-        privateRenderList(); privateRenderCurrent();
-      } catch(e) { privateSetMessage(e.message,true,null); privateRenderList(); }
-    }
-    async function privateSelectJob(index) {
-      const previous=privateCurrentJob(); privateReview.current=index; const job=privateCurrentJob(); if(!job)return;
-      if(previous?.id!==job.id){document.getElementById('pr-approve-confirm').checked=false;document.getElementById('pr-reject-reason').value=job.operator_rejection?.reason||'';}
-      job.refreshing=true; privateRenderCurrent();
-      try { await privateReadStatus(job); }
-      catch(e) { job.authoritative=false; job.statusError='Job status is temporarily unavailable. Reload authorized jobs before acting.'; }
-      finally { job.refreshing=false; if(privateCurrentJob()?.id===job.id){document.getElementById('pr-reject-reason').value=job.operator_rejection?.reason||'';privateRenderCurrent();} }
-    }
-    async function privateRefreshStatuses() {
-      if(!privateReview.jobs.length)return;
-      let listChanged=false, currentChanged=false;
-      for(const job of privateReview.jobs){
-        if(job.refreshing)continue;
-        try { job.refreshing=true; const changed=await privateReadStatus(job); listChanged ||= changed; currentChanged ||= changed&&privateCurrentJob()?.id===job.id; }
-        catch(e) { if(job.authoritative!==false)listChanged=true;job.authoritative=false;job.statusError='Job status is temporarily unavailable. Reload authorized jobs before acting.';currentChanged ||= privateCurrentJob()?.id===job.id; }
-        finally { job.refreshing=false; }
-      }
-      if(listChanged)privateRenderList();
-      if(currentChanged)privateRenderCurrent();
-    }
-    function privateRenderList() {
-      const counts={total:privateReview.jobs.length,processing:0,pending:0,approved:0,rejected:0,failed:0,unavailable:0};
-      const list=document.getElementById('pr-jobs'); list.replaceChildren();
-      privateReview.jobs.forEach((j,i)=>{
-        if(j.authoritative===false)counts.unavailable++;
-        else if(['queued','processing'].includes(j.status))counts.processing++;
-        else if(privateReviewStatuses.includes(j.status))counts.pending++;
-        else if(j.status==='done'&&j.review?.operator_approved===true)counts.approved++;
-        else if(j.status==='rejected')counts.rejected++;
-        else if(['failed','error','timeout','cancelled'].includes(j.status))counts.failed++;
-        const b=document.createElement('button'); b.className='btn-action'; b.setAttribute('aria-pressed',String(i===privateReview.current));
-        const label=j.authoritative===false?'status unavailable':(j.status||'unknown');
-        b.textContent=`${j.original_filename||j.id.slice(0,8)} · ${label}${j.synthetic_fixture?' · SYNTHETIC FIXTURE':''}`;
-        b.onclick=()=>privateSelectJob(i); list.appendChild(b);
-      });
-      document.getElementById('pr-counts').textContent=`Total ${counts.total} · Processing ${counts.processing} · Pending review ${counts.pending} · Approved ${counts.approved} · Rejected ${counts.rejected} · Failed ${counts.failed} · Unavailable ${counts.unavailable}`;
-      const approved=privateReview.jobs.filter(j=>j.authoritative!==false&&j.status==='done'&&j.review?.operator_approved===true);
-      document.getElementById('pr-zip').disabled=!approved.length||approved.some(j=>!j.download);
-    }
-    function privateChecklistData() {
-      const selects=[...document.querySelectorAll('#pr-checklist select')];
-      if(selects.length!==privateChecks.length)return null;
-      const data={};
-      for(const name of privateChecks){
-        const select=selects.find(x=>x.dataset.check===name),note=document.querySelector(`#pr-checklist [data-note="${name}"]`);
-        if(!select||!note||!['pass','accepted_with_note'].includes(select.value)||!note.value.trim())return null;
-        data[name]={status:select.value,note:note.value.trim()};
-      }
-      return data;
-    }
-    function privateUpdateActions() {
-      const j=privateCurrentJob(),fresh=!!j&&j.authoritative!==false&&!j.refreshing;
-      const waiting=fresh&&privateReviewStatuses.includes(j.status),checklist=privateChecklistData();
-      const confirm=document.getElementById('pr-approve-confirm');
-      document.getElementById('pr-approve').disabled=!(waiting&&j.approve&&checklist&&confirm.checked&&!j.busy&&!j.compositing_blocked);
-      document.getElementById('pr-reject').disabled=!(waiting&&j.reject&&document.getElementById('pr-reject-reason').value.trim().length>=3&&!j.busy);
-      const validHash=typeof j?.candidate_sha256==='string'&&/^[0-9a-f]{64}$/.test(j.candidate_sha256);
-      document.getElementById('pr-download').disabled=!(fresh&&j.status==='done'&&j.review?.operator_approved===true&&j.download&&validHash&&!j.busy);
-      document.getElementById('pr-approve-confirm-row').style.display=waiting?'block':'none';
-    }
-    function privateChecklistMessage() {
-      const selects=[...document.querySelectorAll('#pr-checklist select')];
-      const unresolved=privateChecks.filter(name=>{const select=selects.find(x=>x.dataset.check===name);const note=document.querySelector(`#pr-checklist [data-note="${name}"]`);return !select||!['pass','accepted_with_note'].includes(select.value)||!note?.value.trim()});
-      return unresolved;
-    }
-    async function privateRenderCurrent() {
-      const renderVersion=++privateReview.renderVersion;
-      privateReview.imageUrls.forEach(URL.revokeObjectURL); privateReview.imageUrls=[];
-      const j=privateCurrentJob(),pics=document.getElementById('pr-pictures'),checklist=document.getElementById('pr-checklist');
-      pics.replaceChildren();checklist.replaceChildren();document.getElementById('pr-findings').textContent='';
-      const rejection=document.getElementById('pr-rejection-state');rejection.textContent='';rejection.style.display='none';
-      const confirm=document.getElementById('pr-approve-confirm');confirm.checked=false;
-      if(!j){document.getElementById('pr-current').textContent='No authorized job selected.';document.getElementById('pr-reject-reason').value='';privateRenderList();privateUpdateActions();privateRenderFeedback(null);return;}
-      const current=document.getElementById('pr-current');
-      const label=j.authoritative===false?'status temporarily unavailable':j.status||'unknown';
-      current.textContent=`${j.synthetic_fixture?'SYNTHETIC FIXTURE · NOT A REAL ACCEPTED PHOTOGRAPH · ':''}${j.original_filename||j.id} · ${label}${j.progress!=null?` · ${j.progress}%`:''}${j.message?` · ${j.message}`:''}${j.error?` · ${j.error}`:''}${j.candidate_sha256?` · reviewed SHA-256 ${j.candidate_sha256}`:''}`;
-      if(j.authoritative!==false&&j.status==='rejected'){
-        rejection.textContent=`Rejection reason: ${j.operator_rejection?.reason||'No reason recorded in the job status.'}`;rejection.style.display='block';
-      }
-      if(j.authoritative!==false&&Array.isArray(j.findings)&&j.findings.length){
-        document.getElementById('pr-findings').textContent=`Visible quality findings: ${j.findings.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' · ')}`;
-      }
-      const waiting=j.authoritative!==false&&privateReviewStatuses.includes(j.status);
-      if(waiting){
-        for(const check of privateChecks){
-          const row=document.createElement('label');row.style.cssText='display:block;padding:.55rem;background:var(--surface-2);border-radius:6px;font-size:.7rem';
-          const title=document.createElement('strong');title.textContent=check.replaceAll('_',' ');
-          const select=document.createElement('select');select.dataset.check=check;select.style.cssText='display:block;width:100%;margin:.3rem 0;padding:.35rem;background:var(--surface);color:var(--text)';
-          for(const [value,name] of [['review_required','Unresolved — inspect'],['pass','Pass'],['accepted_with_note','Accept with note'],['fail','Fail']]){const option=document.createElement('option');option.value=value;option.textContent=name;select.appendChild(option);}
-          const note=document.createElement('input');note.dataset.note=check;note.placeholder='Required reviewer note';note.style.cssText='width:100%;padding:.35rem;background:var(--surface);color:var(--text);border:1px solid var(--border)';
-          select.addEventListener('change',()=>{privateShowUnresolved();privateUpdateActions();});note.addEventListener('input',()=>{privateShowUnresolved();privateUpdateActions();});
-          row.append(title,select,note);checklist.appendChild(row);
-        }
-        privateShowUnresolved();
-      }
-      privateRenderList();privateUpdateActions();privateRenderFeedback(j);
-      if(j.authoritative!==false&&['needs_review','qualification_review','done'].includes(j.status)){
-        try{
-          for(const [label,path] of [['Original photograph','/source'],['Processed preview','/preview']]){
-            const response=await privateFetch(j,path),blob=await response.blob();
-            if(renderVersion!==privateReview.renderVersion||privateCurrentJob()?.id!==j.id)return;
-            const url=URL.createObjectURL(blob);privateReview.imageUrls.push(url);
-            const figure=document.createElement('figure');figure.style.cssText='padding:.5rem;background:var(--surface-2);border-radius:8px';
-            const image=document.createElement('img');image.src=url;image.alt=label;image.style.cssText='width:100%;max-height:650px;object-fit:contain;cursor:zoom-in';
-            image.onclick=()=>{const dialog=document.getElementById('pr-zoom');dialog.querySelector('img').src=url;dialog.showModal();};
-            const caption=document.createElement('figcaption');caption.textContent=`${label} · click to enlarge`;caption.style.cssText='font-size:.72rem;color:var(--muted);padding:.4rem';figure.append(image,caption);pics.appendChild(figure);
-          }
-        }catch(e){if(renderVersion===privateReview.renderVersion)privateSetMessage(e.message,true,j);}
-      }
-    }
-    function privateShowUnresolved(){
-      const findings=document.getElementById('pr-findings'),unresolved=privateChecklistMessage();
-      const quality=privateCurrentJob()?.findings;
-      const qualityText=Array.isArray(quality)&&quality.length?`Visible quality findings: ${quality.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' · ')}. `:'';
-      if(unresolved.length)findings.textContent=`${qualityText}Unresolved checklist items (${unresolved.length}/10): ${unresolved.map(x=>x.replaceAll('_',' ')).join(', ')}. Approval stays disabled until every item has an allowed result and a note.`;
-      else if(!qualityText)findings.textContent='No automated quality findings recorded; complete the visual checklist.';
-      else findings.textContent=qualityText.trim();
-    }
-    async function privateApprove() {
-      const j=privateCurrentJob();if(!j)return;
-      const checklist=privateChecklistData();
-      if(!checklist){privateSetMessage('Resolve all ten checklist items and enter a note for each.',true,j);privateUpdateActions();return;}
-      if(!document.getElementById('pr-approve-confirm').checked){privateSetMessage('Check the explicit approval confirmation before approving.',true,j);privateUpdateActions();return;}
-      j.busy='approve';privateUpdateActions();
-      try{
-        const r=await privateFetch(j,'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checklist,reviewed_sha256:j.candidate_sha256,operator_approval:true})});
-        const data=await r.json();privateReview.feedback[j.id]={message:data.message,error:false};
-        try{await privateReadStatus(j);}catch(e){j.authoritative=false;j.statusError='Approval was submitted, but current job status is temporarily unavailable. Reload authorized jobs before acting.';}
-      }catch(e){privateSetMessage(e.message,true,j);}
-      finally{j.busy=null;if(privateCurrentJob()?.id===j.id)privateRenderCurrent();else privateRenderList();}
-    }
-    async function privateReject() {
-      const j=privateCurrentJob();if(!j)return;const reason=document.getElementById('pr-reject-reason').value.trim();
-      if(reason.length<3){privateSetMessage('Enter a rejection reason of at least three characters.',true,j);privateUpdateActions();return;}
-      j.busy='reject';privateUpdateActions();
-      try{
-        const r=await privateFetch(j,'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason})});
-        const data=await r.json();privateReview.feedback[j.id]={message:data.message,error:false};
-        try{await privateReadStatus(j);}catch(e){j.authoritative=false;j.statusError='Rejection was submitted, but current job status is temporarily unavailable. Reload authorized jobs before acting.';}
-      }catch(e){privateSetMessage(e.message,true,j);}
-      finally{j.busy=null;if(privateCurrentJob()?.id===j.id)privateRenderCurrent();else privateRenderList();}
-    }
-    async function privateDownload() {
-      const j=privateCurrentJob();if(!j)return;
-      if(j.authoritative===false||j.status!=='done'||j.review?.operator_approved!==true||!j.download){privateSetMessage('Only an approved result with its job-specific download grant can be downloaded.',true,j);privateUpdateActions();return;}
-      j.busy='download';privateUpdateActions();
-      try{const response=await privateFetch(j,'/download'),url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`${(j.original_filename||'approved-private').replace(/\.[^.]+$/,'')}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);privateSetMessage('Approved private result downloaded.',false,j);}
-      catch(e){privateSetMessage(e.message,true,j);}
-      finally{j.busy=null;privateUpdateActions();}
-    }
-    async function privateDownloadZip() {
-      const approved=privateReview.jobs.filter(j=>j.authoritative!==false&&j.status==='done'&&j.review?.operator_approved===true);
-      if(!approved.length||approved.some(j=>!j.download)){privateSetZipMessage('Load approved jobs with a separate download grant for every approved result.',true);privateRenderList();return;}
-      try{
-        const items=approved.map(j=>({job_id:j.id,authority:j.download}));
-        const response=await fetch(`${API}/private/zip`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})});
-        if(!response.ok){const text=await response.text();let detail=text;try{detail=JSON.parse(text).detail||text;}catch{}throw new Error(detail||'Private ZIP failed');}
-        const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download='vsoul_private_approved.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);privateSetZipMessage(`Downloaded ${approved.length} approved private result(s).`);
-      }catch(e){privateSetZipMessage(e.message,true);}
-    }
-    function privateMovePending(direction){if(!privateReview.jobs.length)return;for(let step=1;step<=privateReview.jobs.length;step++){const i=(privateReview.current+direction*step+privateReview.jobs.length)%privateReview.jobs.length;if(privateReviewStatuses.includes(privateReview.jobs[i].status)||['queued','processing'].includes(privateReview.jobs[i].status)){privateSelectJob(i);return;}}}
-    function privatePrev(){privateMovePending(-1);} function privateNext(){privateMovePending(1);}
-    document.getElementById('pr-approve-confirm').addEventListener('change',privateUpdateActions);
-    document.getElementById('pr-reject-reason').addEventListener('input',privateUpdateActions);
-    setInterval(privateRefreshStatuses,4000);
 
     // ─── State ─────────────────────────────────────────────────────────────
     let enhanceState = {
@@ -2139,16 +1861,33 @@
         row.className = 'bulk-item';
         row.id = `row_${item.id}`;
 
-        row.innerHTML = `
-          <img class="bulk-thumb" id="thumb_${item.id}" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>" />
-          <div style="min-width:0;">
-            <div class="bulk-item-name">${item.name}</div>
-            <div class="bulk-item-status" id="msg_${item.id}">${item.message}</div>
-          </div>
-          <div id="act_${item.id}">
-            <span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);">${item.progress}%</span>
-          </div>
-        `;
+        const thumb = document.createElement('img');
+        thumb.className = 'bulk-thumb';
+        thumb.id = `thumb_${item.id}`;
+        thumb.src = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
+
+        const info = document.createElement('div');
+        info.style.minWidth = '0';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'bulk-item-name';
+        nameEl.textContent = item.name;
+        const statusEl = document.createElement('div');
+        statusEl.className = 'bulk-item-status';
+        statusEl.id = `msg_${item.id}`;
+        statusEl.textContent = item.message;
+        info.appendChild(nameEl);
+        info.appendChild(statusEl);
+
+        const actEl = document.createElement('div');
+        actEl.id = `act_${item.id}`;
+        const pctEl = document.createElement('span');
+        pctEl.style.cssText = 'font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);';
+        pctEl.textContent = `${item.progress}%`;
+        actEl.appendChild(pctEl);
+
+        row.appendChild(thumb);
+        row.appendChild(info);
+        row.appendChild(actEl);
         list.appendChild(row);
 
         // Immediate thumbnail preview of input photo
@@ -2347,13 +2086,28 @@
       const act = document.getElementById(`act_${item.id}`);
       if (msg) msg.textContent = item.message;
       if (act) {
+        act.textContent = '';
         if (item.status === 'done' && item.resultUrl) {
           const dlName = item.downloadName || item.name;
-          act.innerHTML = `<a class="btn-action" href="${item.resultUrl}" download="${dlName}" style="font-size:0.65rem;padding:0.25rem 0.6rem;color:var(--gold);">↓ ${dlName}</a>`;
+          const a = document.createElement('a');
+          a.className = 'btn-action';
+          a.href = item.resultUrl;
+          a.setAttribute('download', dlName);
+          a.style.cssText = 'font-size:0.65rem;padding:0.25rem 0.6rem;color:var(--gold);';
+          a.textContent = `↓ ${dlName}`;
+          act.appendChild(a);
         } else if (item.status === 'failed') {
-          act.innerHTML = `<button class="btn-action" onclick="retrySingleBulkItem('${item.id}')" style="font-size:0.62rem;padding:0.2rem 0.5rem;color:var(--warn);border-color:rgba(234,179,8,0.3);">↻ Retry</button>`;
+          const btn = document.createElement('button');
+          btn.className = 'btn-action';
+          btn.style.cssText = 'font-size:0.62rem;padding:0.2rem 0.5rem;color:var(--warn);border-color:rgba(234,179,8,0.3);';
+          btn.textContent = '↻ Retry';
+          btn.addEventListener('click', () => retrySingleBulkItem(item.id));
+          act.appendChild(btn);
         } else {
-          act.innerHTML = `<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);">${item.progress}%</span>`;
+          const span = document.createElement('span');
+          span.style.cssText = 'font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);';
+          span.textContent = `${item.progress}%`;
+          act.appendChild(span);
         }
       }
     }

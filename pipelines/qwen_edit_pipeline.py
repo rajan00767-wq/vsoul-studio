@@ -1108,8 +1108,9 @@ print("SUCCESS")
         # GPU/CPU split instead of burning another retry on identical code.
         access_violation_codes = {3221225477, -1073741819}
         if allow_encoder_retry and ret.returncode in access_violation_codes:
+            globals()["_NATIVE_4BIT_ENCODER_CONTAINMENT"] = True
             logger.warning(
-                "[QWEN_ENCODE_WORKER_FALLBACK] Native 4-bit encoder exited with access violation %s; retrying with BF16 GPU/CPU split",
+                "[QWEN_ENCODE_WORKER_FALLBACK] Native 4-bit encoder exited with access violation %s; retrying with BF16 GPU/CPU split and enabling worker containment",
                 ret.returncode,
             )
             gc.collect()
@@ -9101,6 +9102,7 @@ class QwenEditPipeline:
         progress_callback: Optional[Callable[[int, str], None]] = None,
         reference_images: Optional[List[Image.Image]] = None,
         preserve_source_clothing: bool = True,
+        fg_alpha: Optional[np.ndarray] = None,
         max_generation_dimension: int = 576,
         minimum_generation_dimension: int = 0,
         keep_generation_resolution: bool = False,
@@ -9613,7 +9615,7 @@ class QwenEditPipeline:
         _pre_bg_mask_tensor = None
         if os.environ.get("VSOUL_BG_LATENT_LOCK", "0") == "1":
             from pipelines.uniform_review import build_safe_bg_latent_mask
-            _fg_alpha = getattr(self, "_active_fg_alpha", None)
+            _fg_alpha = fg_alpha if fg_alpha is not None else getattr(self, "_active_fg_alpha", None)
             _bg_mask_np = build_safe_bg_latent_mask(_fg_alpha, h // 16, w // 16)
             _pre_bg_mask_tensor = torch.from_numpy(_bg_mask_np).to(
                 device=torch.device("cuda:0" if torch.cuda.is_available() else "cpu"),
@@ -15168,11 +15170,11 @@ class QwenEditPipeline:
         from pipelines.uniform_review import check_uniform_identity, validate_uniform_candidate_quality
         _matte_alpha_path = OUTPUTS_DIR / f"{job_id}_person_matte_alpha_matte.png"
         if _matte_alpha_path.exists():
-            self._active_fg_alpha = np.asarray(Image.open(_matte_alpha_path).convert("L"), dtype=np.uint8)
+            _job_fg_alpha = np.asarray(Image.open(_matte_alpha_path).convert("L"), dtype=np.uint8)
         elif person_matted_path and Path(person_matted_path).exists():
-            self._active_fg_alpha = np.asarray(Image.open(person_matted_path).convert("RGBA"))[:, :, 3]
+            _job_fg_alpha = np.asarray(Image.open(person_matted_path).convert("RGBA"))[:, :, 3]
         else:
-            self._active_fg_alpha = None
+            _job_fg_alpha = None
         if progress_callback:
             progress_callback(12, "Preparing the complete uniform portrait generation...")
         if save_intermediates:
@@ -15218,6 +15220,7 @@ class QwenEditPipeline:
                 face_lock_after_generation=False,
                 reject_identity_failure=False,
                 return_raw_candidate=True,
+                fg_alpha=_job_fg_alpha,
                 conditioning_max_dimension=conditioning_dimension,
                 conditioning_pixel_budget=int(os.environ.get("VSOUL_SOURCE_PIXEL_BUDGET", "0") or 0) or (conditioning_dimension * conditioning_dimension),
                 preserve_reference_aspect=True,
@@ -15384,6 +15387,15 @@ class QwenEditPipeline:
                 raise RuntimeError(f"Direct-export quality gate rejected candidate: {_qg.get('reasons')}")
             _direct_out = OUTPUTS_DIR / f"{job_id}_uniform.png"
             export_direct_decoder_portrait(generated_candidate, (width, height)).save(_direct_out, format="PNG")
+            (OUTPUTS_DIR / f"{job_id}_quality_gate.json").write_text(
+                json.dumps({
+                    "job_id": job_id,
+                    "output_path": str(_direct_out),
+                    "quality_gate": _qg,
+                    "direct_export": True,
+                }, ensure_ascii=True, indent=2, default=_json_safe),
+                encoding="utf-8",
+            )
             logger.info("[DIRECT_EXPORT] Saved direct decoder-to-export portrait: %s", _direct_out)
             return _direct_out
         generated_candidate.save(debug_unmodified_path, format="PNG")
