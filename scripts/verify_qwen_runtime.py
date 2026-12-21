@@ -94,15 +94,30 @@ def run_photo(config, evidence):
     from scripts.commercial_model_admission import offline_environment
 
     os.environ.update(offline_environment())
-    job_id = str(UUID(config["photo_job_id"]))
-    directory = Path(config["root"]) / "scratch" / "uniform_qualification" / job_id
-    authorization = directory / "authorization.json"
-    grant = json.loads(authorization.read_bytes())
-    conditional = grant.get("conditional_operator_authorization") or {}
-    if (grant["job_id"] != job_id or conditional.get("max_inferences") != 1
-            or conditional.get("private") is not True or not conditional.get("operator")
-            or (directory / "consumed").exists()):
-        raise RuntimeError("One unconsumed private photographic authorization is required")
+    job_ids = [str(UUID(config["photo_job_id"]))]
+    if config.get("warm_photo_job_id"):
+        job_ids.append(str(UUID(config["warm_photo_job_id"])))
+    if len(set(job_ids)) != len(job_ids):
+        raise RuntimeError("Cold and warm jobs must have distinct permits")
+    jobs = []
+    for job_id in job_ids:
+        directory = Path(config["root"]) / "scratch" / "uniform_qualification" / job_id
+        authorization = directory / "authorization.json"
+        grant = json.loads(authorization.read_bytes())
+        conditional = grant.get("conditional_operator_authorization") or {}
+        if (grant["job_id"] != job_id or conditional.get("max_inferences") != 1
+                or conditional.get("private") is not True or not conditional.get("operator")
+                or (directory / "consumed").exists() or (directory / "terminal_receipt.json").exists()):
+            raise RuntimeError("An unconsumed private authorization is required for each job")
+        jobs.append((job_id, directory, authorization, grant))
+    if len(jobs) == 2:
+        first, second = (entry[3] for entry in jobs)
+        pinned = ("runtime_sha256", "source_sha256", "original_portrait_sha256", "reference_sha256",
+                  "garment_detail_sha256", "seed", "steps", "direct_studio_background",
+                  "accessory_states", "uniform_specification", "generation_setup", "original_upload")
+        if any(first.get(key) != second.get(key) for key in pinned) or first.get("original_upload") is not True:
+            raise RuntimeError("Benchmark permits must bind identical reviewed inputs and settings")
+        os.environ["VSOUL_STUDIO_RESIDENT_QUALIFICATION"] = "1"
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -135,53 +150,78 @@ def run_photo(config, evidence):
 
             if not job_store.health_check():
                 raise RuntimeError("The application worker cannot connect to qualification Redis")
-            write(evidence, "photographic_execution.json", {
-                "job_id": job_id, "worker": sys.executable, "python_sha256": digest(sys.executable),
-                "redis_bind": "127.0.0.1", "redis_port": port, "redis_worker_connected": True,
-                "customer_delivery": False,
-            })
-            grant.update(operator_authorized=True, expires_at=time.time() + 300,
-                         review_status="Activated for one private execution")
-            tmp = authorization.with_suffix(".tmp")
-            tmp.write_text(json.dumps(grant, indent=2) + "\n", encoding="utf-8")
-            tmp.replace(authorization)
-            inspect_qualification(job_id)
-            sys.argv = ["queue_qwen_uniform_qualification", job_id]
-            submit()
+            async def submit_one(job_id, directory, authorization, grant):
+                execution = {
+                    "job_id": job_id, "worker": sys.executable, "worker_pid": os.getpid(),
+                    "python_sha256": digest(sys.executable), "redis_bind": "127.0.0.1",
+                    "redis_port": port, "redis_worker_connected": True, "customer_delivery": False,
+                    "process_rss_before_job": psutil.Process().memory_info().rss,
+                }
+                write(directory, "worker_execution.json", execution)
+                write(evidence, "photographic_execution.json", execution)
+                grant.update(operator_authorized=True, expires_at=time.time() + 300,
+                             review_status="Activated for one private execution")
+                tmp = authorization.with_suffix(".tmp")
+                tmp.write_text(json.dumps(grant, indent=2) + "\n", encoding="utf-8")
+                tmp.replace(authorization)
+                try:
+                    permit = inspect_qualification(job_id)
+                    if not grant.get("original_upload"):
+                        sys.argv = ["queue_qwen_uniform_qualification", job_id]
+                        submit()
+                    else:
+                        import io
+                        from fastapi import UploadFile
+                        from api.private_operator import issue_grant
+                        from api.private_review import submit_private_qualification
 
-            # The terminal receipt lived only in Redis, so a single unanswered
-            # read lost it for good: Q05 generated correctly, the monitor read
-            # None mid-diffusion and died, and redis_result.json was never
-            # written for a job that had in fact succeeded. The worker now
-            # records every terminal state to disk as it happens, so the
-            # receipt survives independently of whether the monitor can read
-            # Redis at that instant.
-            terminal_receipt = directory / "terminal_receipt.json"
-            terminal_states = {"qualification_review", "failed", "cancelled"}
+                        token = issue_grant(job_id, ["execute"],
+                                            operator=grant["conditional_operator_authorization"]["operator"])
+                        name = grant["image_use_confirmation"]["original_filename"]
+                        original = directory / "original_portrait.png"
+                        await submit_private_qualification(
+                            job_id, UploadFile(io.BytesIO(original.read_bytes()), filename=name),
+                            UploadFile(io.BytesIO(permit.reference.read_bytes()), filename="reference.png"),
+                            grant["direct_studio_background"], 600, 800, token,
+                        )
+                except Exception:
+                    grant.update(operator_authorized=False, expires_at=0)
+                    tmp.write_text(json.dumps(grant, indent=2) + "\n", encoding="utf-8")
+                    tmp.replace(authorization)
+                    raise
 
-            def record_terminal(record):
-                """Persist the first terminal state seen. Idempotent."""
-                if not record or record.get("status") not in terminal_states:
-                    return False
-                if not terminal_receipt.exists():
-                    tmp = terminal_receipt.with_suffix(".tmp")
-                    tmp.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
-                    tmp.replace(terminal_receipt)
-                return True
+            async def monitor_one(worker, job_id, directory):
+                # The terminal receipt lived only in Redis, so a single unanswered
+                # read lost it for good: Q05 generated correctly, the monitor read
+                # None mid-diffusion and died, and redis_result.json was never
+                # written for a job that had in fact succeeded. The worker now
+                # records every terminal state to disk as it happens, so the
+                # receipt survives independently of whether the monitor can read
+                # Redis at that instant.
+                terminal_receipt = directory / "terminal_receipt.json"
+                terminal_states = {"qualification_review", "failed", "cancelled"}
 
-            original_update = job_store.update_job
+                def record_terminal(record):
+                    """Persist the first terminal state seen. Idempotent."""
+                    if not record or record.get("status") not in terminal_states:
+                        return False
+                    if not terminal_receipt.exists():
+                        tmp = terminal_receipt.with_suffix(".tmp")
+                        tmp.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+                        tmp.replace(terminal_receipt)
+                    return True
 
-            def update_and_record(jid, **fields):
-                original_update(jid, **fields)
-                if jid == job_id and fields.get("status") in terminal_states:
-                    # Build the receipt from the fields written, not from a
-                    # follow-up read, so it cannot depend on Redis answering.
-                    record_terminal({"job_id": jid, **fields})
+                original_update = job_store.update_job
 
-            job_store.update_job = update_and_record
+                def update_and_record(jid, **fields):
+                    original_update(jid, **fields)
+                    if jid == job_id and fields.get("status") in terminal_states:
+                        # Build the receipt from the fields written, not from a
+                        # follow-up read, so it cannot depend on Redis answering.
+                        record_terminal({"job_id": jid, **fields})
 
-            async def monitor():
-                worker = asyncio.create_task(main._queue_worker_loop())
+                job_store.update_job = update_and_record
+
                 process = psutil.Process()
                 peak_rss = peak_gpu = None
                 unavailable = 0
@@ -239,10 +279,23 @@ def run_photo(config, evidence):
                         await asyncio.sleep(0.5)
                 finally:
                     job_store.update_job = original_update
+
+            async def run_jobs():
+                worker = asyncio.create_task(main._queue_worker_loop())
+                try:
+                    for job_id, directory, authorization, grant in jobs:
+                        await submit_one(job_id, directory, authorization, grant)
+                        await monitor_one(worker, job_id, directory)
+                finally:
                     worker.cancel()
                     await worker
+                    if len(jobs) == 2:
+                        from pipelines.qwen_studio_background import close_qualification_pipeline
 
-            asyncio.run(monitor())
+                        await asyncio.to_thread(close_qualification_pipeline)
+                    write(evidence, "worker_shutdown.json", {"worker_pid": os.getpid(), "queue_worker_stopped": worker.done()})
+
+            asyncio.run(run_jobs())
         finally:
             server.terminate()
             server.wait(timeout=10)
@@ -305,6 +358,13 @@ def run(config_path):
             env["PYTHONPATH"] = str(root)
             from api.commercial_release import _REQUIRED_OFFLINE_ARTIFACTS
 
+            control = subprocess.run(
+                [sys.executable, __file__, "--check-pilot-artifacts"], cwd=root, env=env,
+                capture_output=True, text=True, timeout=30, check=True,
+            )
+            control_result = json.loads(control.stdout)
+            if control_result["status"] != 200 or control_result["missing_artifacts"]:
+                raise RuntimeError(f"Provisioned pilot artifact control failed: {control_result}")
             absent = evidence / "isolated_missing_artifact"
             absent.mkdir()
             originals = {path: digest(root / path) for path in _REQUIRED_OFFLINE_ARTIFACTS}
@@ -313,15 +373,16 @@ def run(config_path):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(root / path, target)
             check = subprocess.run(
-                [sys.executable, __file__, "--missing"], cwd=absent, env=env,
+                [sys.executable, __file__, "--check-pilot-artifacts"], cwd=absent, env=env,
                 capture_output=True, text=True, timeout=30, check=True,
             )
             missing = json.loads(check.stdout)
-            if missing["missing_artifacts"] != [_REQUIRED_OFFLINE_ARTIFACTS[0].as_posix()]:
+            if (missing["status"] != 403 or
+                    missing["missing_artifacts"] != [_REQUIRED_OFFLINE_ARTIFACTS[0].as_posix()]):
                 raise RuntimeError(f"Expected exactly one unavailable artifact: {missing}")
             if any(digest(root / path) != sha256 for path, sha256 in originals.items()):
                 raise RuntimeError("A provisioned artifact changed during the isolated check")
-            write(evidence, "missing_artifact.json", missing)
+            write(evidence, "missing_artifact.json", {**missing, "provisioned_control": control_result})
 
             # Exercise the actual worker without inventing a local authorization.
             import job_store
@@ -370,20 +431,30 @@ if __name__ == "__main__":
         print(json.dumps(assert_external_denied()))
     elif sys.argv[1] == "--serve":
         serve(Path(sys.argv[2]))
-    elif sys.argv[1] == "--missing":
+    elif sys.argv[1] == "--check-pilot-artifacts":
         import asyncio
+        import secrets
+        from types import SimpleNamespace
         from fastapi import HTTPException
-        from api.commercial_release import _REQUIRED_OFFLINE_ARTIFACTS, require_model_workflow_release
+        from api.commercial_release import _REQUIRED_OFFLINE_ARTIFACTS, require_internal_pilot_release
 
+        # Exercise the same pilot dependency in this isolated subprocess, with
+        # no HTTP listener, queue submission or public release flag.
+        token = secrets.token_urlsafe()
+        os.environ["VSOUL_PUBLIC_RELEASE_ENABLED"] = "0"
+        os.environ["VSOUL_INTERNAL_PILOT_ENABLED"] = "1"
+        os.environ["VSOUL_INTERNAL_PILOT_TOKEN"] = token
+        request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"),
+                                  headers={"X-VSoul-Pilot-Auth": token}, state=SimpleNamespace())
+        absent = [p.as_posix() for p in _REQUIRED_OFFLINE_ARTIFACTS if not p.is_file()]
         try:
-            asyncio.run(require_model_workflow_release())
+            asyncio.run(require_internal_pilot_release(request))
         except HTTPException as error:
-            if error.status_code != 403:
-                raise
-            absent = [p.as_posix() for p in _REQUIRED_OFFLINE_ARTIFACTS if not p.is_file()]
             print(json.dumps({"status": error.status_code, "detail": error.detail,
                               "missing_artifacts": absent, "original_files_moved": False}))
         else:
-            raise RuntimeError("The missing-artifact release check did not fail closed")
+            if request.state.internal_pilot_authorized is not True:
+                raise RuntimeError("The artifact gate did not authorize the provisioned control")
+            print(json.dumps({"status": 200, "missing_artifacts": absent}))
     else:
         run(Path(sys.argv[1]))

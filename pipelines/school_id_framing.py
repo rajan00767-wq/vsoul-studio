@@ -13,10 +13,47 @@ from scripts.school_id_profile import SchoolIDProfile
 HAIR_CLEARANCE = .02
 
 
+def _preserve_enhance_frame(width, height, size, eye_x, eye_y, crown, head_min, head_max,
+                            subject_x, subject_y, content_box):
+    """Keep the largest undistorted in-frame crop around an already framed portrait."""
+    from math import gcd
+    target = .36
+    if abs(eye_y / height - target) > .03:
+        return None
+    divisor = gcd(*size)
+    dx, dy = size[0] // divisor, size[1] // divisor
+    x0, y0, x1, y1 = 0, 0, width, height
+    if content_box is not None:
+        x0, y0 = max(0, int(np.ceil(content_box[0]))), max(0, int(np.ceil(content_box[1])))
+        x1, y1 = min(width, int(content_box[2])), min(height, int(content_box[3]))
+    # Bottom is constrained by the last real row. Never invent a strip of shirt.
+    count = int(min((x1-x0)/dx, (eye_y-y0)/(target*dy), (y1-eye_y)/((1-target)*dy)) + 1e-6)
+    cw, ch = count*dx, count*dy
+    if ch < .95*height or cw < .94*width or count < 1:
+        return None
+    top = int(round(eye_y - target*ch))
+    if top < y0 or top+ch > y1 or crown-top < .025*ch:
+        return None
+    clearance = max(1,round(HAIR_CLEARANCE*(head_max-head_min+1)))
+    # Include detached-looking curls below the nose and both shoulder contours.
+    band = subject_x[(subject_y >= top) & (subject_y < top+ch)]
+    if not band.size:
+        return None
+    lo = max(x0,head_max+1+clearance-cw,int(band.max())+1-cw)
+    hi = min(x1-cw,head_min-clearance,int(band.min()))
+    if lo > hi:
+        return None
+    left = int(np.clip(round(eye_x-cw/2),lo,hi))
+    return [left,top,left+cw,top+ch]
+
+
+
 def plan_school_id_crop(
     foreground: Image.Image,
     size: tuple[int, int],
     headroom: float = SchoolIDProfile().headroom,
+    content_box: tuple[float, float, float, float] | None = None,
+    *, preserve_frame: bool = False,
 ) -> dict:
     from pipelines.phase2_planner import get_admitted_face_app
 
@@ -55,7 +92,20 @@ def plan_school_id_crop(
     protected_width = head_width + 2 * max(1, round(HAIR_CLEARANCE * head_width))
     # +1 because the right edge is exclusive and must clear the last pixel.
     required_height = (protected_width + 1) / aspect
-    ceiling = min(int(width / aspect), int((height - crown) / (1 - headroom)))
+    # Session 50's aspect fix pads a non-matching source with a solid colour
+    # band (Session 51's clamp then voids the ambiguous alpha in that band).
+    # There is no real photograph past content_box, so the crop ceiling must
+    # not reach into it. Measured on a square source with a wide hairstyle:
+    # "widened_for_hairstyle" grew crop_height toward the full canvas height,
+    # placing the crop's bottom edge one pixel short of the canvas edge and
+    # deep inside the vertical padding band, which showed up as an abrupt
+    # rectangular transparent notch cut into the garment's lower corners in
+    # the final export. Bounding the ceiling by content_box's own edges keeps
+    # every existing crop unaffected when there is no padding (content_box is
+    # None, or already reaches the canvas edge).
+    ceiling_width = width if content_box is None else min(width, content_box[2])
+    ceiling_height = height if content_box is None else min(height, content_box[3])
+    ceiling = min(int(ceiling_width / aspect), int((ceiling_height - crown) / (1 - headroom)))
     crop_height = min(max(round(desired_height), int(np.ceil(required_height))), ceiling)
     if crop_height < 2:
         return {"status": "crop_geometry_unavailable", "crop_box": None}
@@ -72,6 +122,14 @@ def plan_school_id_crop(
         left = min(max(0, width - crop_width), head_max - crop_width + 1)
     top = round(crown - crop_height * headroom)
     box = enforce_aspect_ratio([left, top, left + crop_width, top + crop_height], size)
+    preserved = None
+    if preserve_frame:
+        preserved = _preserve_enhance_frame(width, height, size, float(eye_x), float(eye_y),
+                                             crown, head_min, head_max, subject_x, subject_y, content_box)
+        if preserved is not None:
+            box = preserved
+            left, top = box[:2]
+            crop_width, crop_height = box[2]-left, box[3]-top
     # The gate is unchanged. Adaptive sizing gives it a crop that can pass;
     # when no aspect-preserving crop fits the hairstyle, it still rejects.
     if box[0] > head_min or box[2] <= head_max:
@@ -102,6 +160,7 @@ def plan_school_id_crop(
 
     return {
         "status": "framed",
+        **({"preserved_frame": preserved is not None} if preserve_frame else {}),
         "crop_box": box,
         "crown_y": crown,
         "headroom": (crown - top) / crop_height,

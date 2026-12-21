@@ -5,6 +5,7 @@ issues credentials and no public request can promote itself to operator.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -18,7 +19,7 @@ from pydantic import BaseModel, Field
 
 import job_store
 from api import private_operator as authority
-from api.school_id_review import CHECKS, approve_reviewed_job, validate_checklist
+from api.school_id_review import CHECKS, approve_reviewed_job, neck_compositing_blocked, validate_checklist
 
 router = APIRouter(prefix="/private", tags=["private-review"])
 
@@ -68,7 +69,9 @@ def _source(job_id: str, job: dict) -> Path:
              (authority._ROOT / "scratch" / "uniform_qualification").resolve()]
     is_job_upload = path.parent == roots[0] and path.name.startswith(f"{job_id}_")
     is_job_qualification = path.parent == (roots[1] / job_id).resolve()
-    if not path.is_file() or not (is_job_upload or is_job_qualification):
+    is_pilot_upload = (path.parent == (roots[1] / job_id / "pilot_uploads").resolve()
+                       and path.name.startswith(f"{job_id}_"))
+    if not path.is_file() or not (is_job_upload or is_job_qualification or is_pilot_upload):
         raise HTTPException(404, "Private source photograph is unavailable")
     return path
 
@@ -96,6 +99,7 @@ def _summary(job_id: str, job: dict) -> dict:
         "job_id": job_id, "status": job.get("status"), "stage": job.get("stage"),
         "progress": int(job.get("progress") or 0), "message": job.get("message") or "",
         "error": job.get("error_message") or "", "findings": findings,
+        "compositing_blocked": neck_compositing_blocked(job),
         "original_filename": job.get("original_filename") or metadata.get("original_filename") or Path(job.get("input_path") or "photo.png").name,
         "review": job.get("school_id_review") or {},
         "operator_rejection": rejection,
@@ -120,6 +124,50 @@ class ZipItem(BaseModel):
 
 class PrivateZip(BaseModel):
     items: list[ZipItem] = Field(min_length=1, max_length=100)
+
+
+def _prepare_original_upload(source_bytes, permit, auth):
+    """Reproduce the reviewed direct input locally before allowing queue submission."""
+    import numpy as np
+    from PIL import Image
+    from pipelines.adaptive_lighting import enhance
+    from pipelines.phase2_planner import assess_eye_gaze_mediapipe, assess_pose_mediapipe, assess_source_phase2
+    from pipelines.qwen_studio_background import normalize_qwen_background, separate_qwen_background
+    from pipelines.uniform_encoder_inputs import fit_diffusion_portrait
+
+    with Image.open(io.BytesIO(source_bytes)) as uploaded:
+        if uploaded.format not in {"PNG", "JPEG"} or uploaded.width * uploaded.height > 24_000_000:
+            raise ValueError("Unsupported original image")
+        portrait = uploaded.convert("RGB")
+    rgb = np.asarray(portrait)
+    quality = assess_source_phase2(rgb)["gate"]
+    pose = assess_pose_mediapipe(rgb)
+    gaze = assess_eye_gaze_mediapipe(rgb)
+    if (quality.get("disposition") != "ACCEPT"
+            or gaze.get("gaze_class") != "CAMERA_GAZE_CANDIDATE"
+            or any(not isinstance(pose.get(f"{axis}_deg"), (int, float))
+                   or not abs(pose[f"{axis}_deg"]) <= limit
+                   for axis, limit in (("yaw", 5), ("pitch", 5), ("roll", 2)))):
+        raise ValueError("Original needs intake or pose review")
+    lighting = enhance(rgb, workflow="uniform")
+    if lighting.review_required or lighting.decision not in {"PRESERVE", "BOUNDED_EXPOSURE", "LOCALIZED_LIGHTING"}:
+        raise ValueError("Original needs lighting review")
+    accepted = Image.fromarray(lighting.rgb)
+    background = tuple(map(int, permit.direct_studio_background.split(",")))
+    guide = normalize_qwen_background(separate_qwen_background(accepted), background)
+    encoded = io.BytesIO()
+    guide.save(encoded, format="PNG")
+    if hashlib.sha256(encoded.getvalue()).hexdigest() != auth["source_sha256"]:
+        raise ValueError("Internally prepared input differs from the reviewed conditioning")
+    canvas, _ = fit_diffusion_portrait(guide, (432, 576), background)
+    return {
+        "original_upload_sha256": hashlib.sha256(source_bytes).hexdigest(),
+        "accepted_portrait_rgb_sha256": hashlib.sha256(accepted.tobytes()).hexdigest(),
+        "prepared_generation_input_sha256": auth["source_sha256"],
+        "generation_canvas_rgb_sha256": hashlib.sha256(canvas.tobytes()).hexdigest(),
+        "uniform_reference_sha256": auth["reference_sha256"],
+        "garment_detail_sha256": auth["garment_detail_sha256"],
+    }
 
 
 @router.post("/jobs/{job_id}/submit")
@@ -152,11 +200,13 @@ async def submit_private_qualification(
     source_bytes, reference_bytes = await person_file.read(), await uniform_file.read()
     if len(source_bytes) > 20 * 1024 * 1024 or len(reference_bytes) > 20 * 1024 * 1024:
         raise HTTPException(413, "Photographs must be 20 MB or smaller")
-    if hashlib.sha256(source_bytes).hexdigest() != hashlib.sha256(permit.source.read_bytes()).hexdigest():
+    auth = json.loads((permit.directory / "authorization.json").read_bytes())
+    original_upload = auth.get("original_upload") is True
+    expected_source = auth.get("original_portrait_sha256") if original_upload else hashlib.sha256(permit.source.read_bytes()).hexdigest()
+    if hashlib.sha256(source_bytes).hexdigest() != expected_source:
         raise HTTPException(409, "Uploaded source does not match this job's photographic permit")
     if hashlib.sha256(reference_bytes).hexdigest() != hashlib.sha256(permit.reference.read_bytes()).hexdigest():
         raise HTTPException(409, "Selected uniform reference does not match this job's photographic permit")
-    auth = json.loads((permit.directory / "authorization.json").read_bytes())
     setup = auth.get("generation_setup") or {}
     required_bg = ",".join(str(v) for v in setup.get("background_rgb", []))
     final_size = setup.get("final_size") or []
@@ -169,14 +219,24 @@ async def submit_private_qualification(
         raise HTTPException(503, "Private job status is temporarily unavailable; no job was submitted") from exc
     if existing:
         raise HTTPException(409, "A job record already exists; submission is not repeatable")
+    preparation = None
+    if original_upload:
+        if not permit.accessory_states or "UNKNOWN" in permit.accessory_states.values() or permit.garment_detail is None:
+            raise HTTPException(409, "Original uploads require reviewed accessory states and garment detail")
+        try:
+            preparation = await asyncio.to_thread(_prepare_original_upload, source_bytes, permit, auth)
+        except (KeyError, OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(409, "Original upload preparation requires review") from exc
     original_name = Path(person_file.filename or "photograph.png").name
     try:
         _authorize(job_id, "execute", x_vsoul_operator, once=True)
         job_store.create_job(job_id, {
         "job_id": job_id, "status": "queued", "stage": "queued", "progress": 0,
-        "message": "Private qualification queued", "input_path": str(permit.source),
+        "message": "Private qualification queued",
+        "input_path": str(permit.directory / "original_portrait.png" if original_upload else permit.source),
         "output_path": "", "result_url": "", "original_filename": original_name,
         "private_qualification": True,
+        **({"preparation_hashes": preparation} if preparation is not None else {}),
         "metadata": {"type": "qwen_uniform_internal_qualification", "original_filename": original_name,
                      "uniform_path": str(permit.reference), "background_rgb": required_bg,
                      "width": width, "height": height, "steps": 4, "cfg": 1.0},
@@ -220,6 +280,36 @@ async def private_preview(job_id: str, x_vsoul_operator: str | None = Header(def
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
+class SemanticResume(BaseModel):
+    reviewed_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.post("/jobs/{job_id}/semantic-resume")
+async def semantic_resume(job_id: str, body: SemanticResume, x_vsoul_operator: str | None = Header(default=None)):
+    from pipelines.qwen_studio_admission import require_studio_uniform_admission
+    from pipelines.qwen_studio_background import resume_studio_semantic_review
+    from pipelines.studio_semantic_evidence import load_reviewed_semantics
+
+    _authorize(job_id, "semantic_resume", x_vsoul_operator)
+    job = _job(job_id)
+    if job.get("status") != "needs_review" or job.get("stage") != "awaiting_semantic_review":
+        raise HTTPException(409, "The private job is not awaiting semantic review")
+    root = (authority._ROOT / "scratch/uniform_qualification").resolve()
+    directory = root / job_id / "pilot_artifacts"
+    if directory.resolve() != directory:
+        raise HTTPException(409, "The semantic review directory must be job-local")
+    try:
+        await asyncio.to_thread(require_studio_uniform_admission)
+        evidence = await asyncio.to_thread(load_reviewed_semantics, directory, body.reviewed_sha256)
+        _authorize(job_id, "semantic_resume", x_vsoul_operator, once=True)
+        finding = await asyncio.to_thread(resume_studio_semantic_review, job_store, job_id, directory, evidence)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if finding["status"] == "REVIEW_REQUIRED":
+        raise HTTPException(409, finding["reason"])
+    return {"job_id": job_id, "status": "needs_review", "message": "Photographic preview requires explicit approval"}
+
+
 @router.post("/jobs/{job_id}/approve")
 async def approve_private(job_id: str, body: Approval, x_vsoul_operator: str | None = Header(default=None)):
     # Validate correctable form errors before consuming a one-shot decision
@@ -229,6 +319,8 @@ async def approve_private(job_id: str, body: Approval, x_vsoul_operator: str | N
     job = _job(job_id)
     if job.get("status") not in {"needs_review", "qualification_review"}:
         raise HTTPException(409, "Candidate is no longer awaiting review")
+    if neck_compositing_blocked(job):
+        raise HTTPException(409, "Resolve the neck compositing finding before approval")
     if body.checklist.keys() != dict.fromkeys(CHECKS).keys():
         raise HTTPException(422, "Complete every photographic checklist item")
     try:

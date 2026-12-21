@@ -115,10 +115,23 @@ def transfer(source, target, source_matte, face, neck, hair, accessory, fabric,
             source_rgb[boundary] * (1 - weight[boundary, None])
             + target_rgb[boundary] * weight[boundary, None]
         ).astype(np.uint8)
+    # Extend the face-interior opacity guarantee to every protected label.
+    # BiRefNet's matte saturates at 254, not 255, so without this the compositor
+    # mixes ~0.4% of the garment plate into the scalp, braid, bow and earrings
+    # and nothing protected is ever bit-identical. Erosion keeps fine hair
+    # boundaries and uncertain accessory edges on their measured alpha, and the
+    # fabric neighbourhood and the neck crossfade band are excluded so the
+    # authorised collar transitions are preserved exactly as before.
+    protected_interior = cv2.erode(owned.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    near_fabric = cv2.dilate((fabric_alpha > 0).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    protected_interior &= ~near_fabric & (transition == 0)
+    source_alpha[(face_interior | protected_interior) & (source_matte >= 225)] = 255
+
     plate_rgb = np.where((target_skin_alpha > 0)[..., None], target_rgb, target)
     plate_alpha = np.maximum(target_skin_alpha, fabric_alpha)
     flat, rgb, alpha = compose_foreground(((plate_rgb, plate_alpha), (source_rgb, source_alpha)), background)
     return dict(flat=flat, rgb=rgb, alpha=alpha, protected=owned, visible_neck=visible_neck,
+                protected_interior=protected_interior,
                 exposed=exposed, overlap=overlap, target_skin_alpha=target_skin_alpha,
                 fabric=fabric_alpha, registered=target, geometry=geometry, transition=transition,
                 garment_fragments=fragments,

@@ -1,0 +1,19 @@
+{
+  "release": {
+    "name": "Valkey-9.2.2-Windows-x64-msys2.zip",
+    "digest": "sha256:d03a1078e79b821eac65b4232a2f97c213779f0a6a5437b96bd8fd2b3b946af9",
+    "browser_download_url": "https://github.com/valkey-windows/valkey-windows/releases/download/9.2.2/Valkey-9.2.2-Windows-x64-msys2.zip"
+  },
+  "files": {
+    "COPYING-valkey.txt": "9a67d40ae9076cd60b9d228135a9c0ce5d60f84f0c54c472965d4e03fdeb8f8f",
+    "LICENSE": "1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6",
+    "msys-2.0.dll": "d5983eccf5ac3340bc35774f68e576ea1735eb01e7a7578d9bfb30e8b065a5e2",
+    "msys-crypto-3.dll": "dd53880eb4155a81e7c44ef42246799a638a6bb26f0dce5dfdef4d7159e95c52",
+    "msys-gcc_s-seh-1.dll": "38118e2bb6231318025efdfd8fc836baa6697e0e9ec9f9ac25deddcdda4bd136",
+    "msys-ssl-3.dll": "d813da23e89d65d160fa059a5a457e1a103b4bc1c4c79859520faa00f5d2b4cd",
+    "msys-stdc++-6.dll": "632f62c0cf262089595ccfda2b2f6ab7654d5022cc1f1548b695283dd52afbe8",
+    "NOTICE": "0cd766ec4ef5bc7402ce40ab407bec1189c0c3b0580f3a9f4922e7ad4fbe0f24",
+    "valkey-server.exe": "96046fca8fee8fe92e40b0e7a00217de66d5f14d70da4e65a4bf9b2998c0c879"
+  },
+  "production": false
+}

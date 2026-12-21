@@ -21,7 +21,7 @@ import zlib
 import subprocess
 import threading
 from pathlib import Path
-from typing import Optional, Union, Dict, Any, List, Callable, Tuple
+from typing import Optional, Union, Dict, Any, List, Callable, NamedTuple, Tuple
 
 from PIL import Image, ImageEnhance
 import torch
@@ -850,6 +850,39 @@ def _measure_garment_accent_color(
     }
 
 
+class QwenIdentityUnassessable(RuntimeError):
+    """The identity gate could not run, so no identity verdict exists.
+
+    Distinct from the plain RuntimeError raised for a measured identity
+    change: that one means the candidate is known bad, this one means nobody
+    knows. The generated candidate is preserved at ``candidate_path`` for
+    restricted manual review. Being a RuntimeError, any caller that does not
+    know about it still fails the job closed.
+    """
+
+    def __init__(self, message: str, *, candidate_path: str, reason: str):
+        super().__init__(message)
+        self.candidate_path = candidate_path
+        self.reason = reason
+
+
+class _PortraitQA(NamedTuple):
+    """Outcome of the generated-portrait identity gate.
+
+    Falsy when the portrait is not acceptable, so ``if not accepted`` call
+    sites keep working unchanged. ``assessable`` separates "we measured a
+    change" from "we could not measure", which decides whether a candidate is
+    worth preserving for a human reviewer.
+    """
+
+    accepted: bool
+    reason: str
+    assessable: bool = True
+
+    def __bool__(self) -> bool:
+        return self.accepted
+
+
 def _encode_prompt_isolated(
     image: Union[Image.Image, List[Image.Image]],
     prompt: Union[str, List[str]],
@@ -860,7 +893,10 @@ def _encode_prompt_isolated(
     text_only_prompts: Optional[List[bool]] = None,
     diagnostic_dir: Optional[Path] = None,
     allow_encoder_retry: bool = True,
+    allow_native_crash_fallback: bool = True,
+    cache_root: Optional[Path] = None,
     capture_processor: bool = False,
+    portrait_vl: bool = False,
 ) -> Union[
     Tuple[torch.Tensor, Optional[torch.Tensor]],
     List[Tuple[torch.Tensor, Optional[torch.Tensor]]],
@@ -888,9 +924,10 @@ def _encode_prompt_isolated(
     images = image if isinstance(image, list) else [image]
     if not images:
         raise ValueError("At least one reference image is required for Qwen prompt encoding")
+    cache_root = cache_root or CACHE_DIR
     stamp = time.time_ns()
-    temp_img_paths = [CACHE_DIR / f"enc_in_{stamp}_{idx}.png" for idx in range(len(images))]
-    embeds_cache_file = CACHE_DIR / f"enc_out_{stamp}.pt"
+    temp_img_paths = [cache_root / f"enc_in_{stamp}_{idx}.png" for idx in range(len(images))]
+    embeds_cache_file = cache_root / f"enc_out_{stamp}.pt"
     for index, (source, temp_path) in enumerate(zip(images, temp_img_paths)):
         # Bound visual tokens for low VRAM. Uniform fitting uses a larger
         # preview for collar/check/accessory detail; enhancement keeps its
@@ -923,6 +960,7 @@ def _encode_prompt_isolated(
     # settings, so a different person, garment, wording or token budget can
     # never reuse stale conditioning.
     cache_hasher = hashlib.sha256()
+    if portrait_vl: cache_hasher.update(b"portrait-vl-v1")
     cache_hasher.update(str(max_sequence_length).encode("ascii"))
     cache_hasher.update(str(conditioning_max_dimension).encode("ascii"))
     cache_hasher.update(str(conditioning_pixel_budget).encode("ascii"))
@@ -935,7 +973,7 @@ def _encode_prompt_isolated(
         cache_hasher.update(b"\0")
     for temp_path in temp_img_paths:
         cache_hasher.update(temp_path.read_bytes())
-    prompt_cache_dir = CACHE_DIR / "prompt_embeddings"
+    prompt_cache_dir = cache_root / "prompt_embeddings"
     prompt_cache_dir.mkdir(parents=True, exist_ok=True)
     persistent_embeds_cache = prompt_cache_dir / f"{cache_hasher.hexdigest()}.pt"
     if not capture_processor and persistent_embeds_cache.exists():
@@ -954,6 +992,7 @@ def _encode_prompt_isolated(
     temp_img_paths_posix = [p.resolve().as_posix() for p in temp_img_paths]
     embeds_cache_posix = embeds_cache_file.resolve().as_posix()
     processor_trace = (diagnostic_dir / "processor_trace.jsonl").resolve().as_posix() if capture_processor else None
+    portrait_analysis = 'def portrait_plan(text_encoder, processor, image, device):\n    """Select a constrained lighting instruction from the source image only."""\n    choices = [\n        ("balanced", "Keep the existing exposure and natural gentle shadows."),\n        ("direct sunlight", "Diffuse hard sun patches on the hair, forehead, nose and cheeks without flattening highlights."),\n        ("dark eyes or backlit face", "Use soft frontal fill under the brow and on the face and neck. Retain pupil and lash detail."),\n        ("uneven side lighting", "Lift the darker cheek gently and diffuse the bright side. Preserve facial depth."),\n        ("harsh highlights and deep shadows together", "Compress sunlit highlights and fill deep shadows on the eyes, cheeks, neck and clothing together."),\n    ]\n    options = " ".join(str(i)+" "+label+"." for i,(label,_) in enumerate(choices))\n    question = ("<|im_start|>system\\nYou inspect photographic lighting only.<|im_end|>\\n"\n                "<|im_start|>user\\n<|vision_start|><|image_pad|><|vision_end|>\\n"\n                "Which lighting condition best describes this portrait? " + options +\n                " Answer with one digit only.<|im_end|>\\n<|im_start|>assistant\\n")\n    inputs = processor(text=[question],images=[image],return_tensors="pt").to(device)\n    tokens = [processor.tokenizer.encode(str(i),add_special_tokens=False) for i in range(len(choices))]\n    if any(len(t)!=1 for t in tokens):\n        raise RuntimeError("Unexpected Qwen VL label encoding")\n    logits = text_encoder(**inputs, use_cache=False, logits_to_keep=1).logits[0,-1]\n    scores = logits[[t[0] for t in tokens]]\n    if not torch.isfinite(scores).all():\n        raise RuntimeError("Invalid Qwen VL lighting scores")\n    return choices[int(scores.argmax().item())][1]\n' if portrait_vl else ''
     def build_helper_code(*, quantized: bool) -> str:
         if quantized:
             encoder_import = ", BitsAndBytesConfig"
@@ -1056,8 +1095,11 @@ images = [Image.open(path).convert("RGB") for path in {temp_img_paths_posix!r}]
 prompts = {prompts!r}
 text_only_flags = {text_only_flags!r}
 
+{portrait_analysis}
 encoded = []
 with torch.inference_mode():
+    if {portrait_vl!r}:
+        prompts[0] += " " + portrait_plan(text_encoder, processor, images[0], device)
     for prompt, text_only in zip(prompts, text_only_flags):
         prompt_embeds, prompt_embeds_mask = pipe.encode_prompt(
             # Passing image=None drops the vision tokens entirely, so this
@@ -1082,9 +1124,15 @@ print("SUCCESS")
     # violations (0xC0000005). Use the fast, stable BF16 GPU/CPU split directly.
     use_quant = sys.platform != "win32"
     helper_code = build_helper_code(quantized=use_quant)
-    helper_script = CACHE_DIR / f"enc_worker_{int(time.time()*1000)}.py"
+    helper_script = cache_root / f"enc_worker_{int(time.time()*1000)}.py"
     helper_script.write_text(helper_code, encoding="utf-8")
 
+    command = [sys.executable, str(helper_script)]
+    if sys.flags.isolated and sys.flags.no_site:
+        # Propagate the isolated wheel directory to the child, never the ambient venv.
+        wheel_site = str(Path(torch.__file__).resolve().parents[1])
+        bootstrap = "import sys,runpy;sys.path.insert(0,sys.argv[1]);runpy.run_path(sys.argv[2],run_name='__main__')"
+        command = [sys.executable, "-I", "-S", "-B", "-c", bootstrap, wheel_site, str(helper_script)]
     try:
         # The encoder is deliberately isolated to release VRAM, but it must not
         # hold the application's single queue worker forever when a driver or
@@ -1098,7 +1146,7 @@ print("SUCCESS")
             }
             if timeout_seconds is not None and timeout_seconds > 0:
                 run_args["timeout"] = max(1, timeout_seconds)
-            ret = subprocess.run([sys.executable, str(helper_script)], **run_args)
+            ret = subprocess.run(command, **run_args)
         except subprocess.TimeoutExpired as e:
             logger.error("[QWEN_ENCODE_WORKER_TIMEOUT] Prompt encoder exceeded %.0f seconds", timeout_seconds)
             raise RuntimeError(f"Qwen prompt encoder timed out after {timeout_seconds:.0f} seconds") from e
@@ -1106,8 +1154,19 @@ print("SUCCESS")
         # recover inside that process. Repeating the same native load usually
         # crashes at the same weight. Switch once to the supported BF16
         # GPU/CPU split instead of burning another retry on identical code.
+        # Session 48 lost three of five authorized generations to exit code
+        # 3221225477 here. The branch below already handled that code, but the
+        # studio path passes allow_encoder_retry=False (it is tied to the
+        # encoder-limit measurement, which a different quantization would
+        # invalidate), so on the only path that matters it never ran and a
+        # valid portrait failed outright. A hard native crash is precisely what
+        # the BF16 split exists for and is independent of that measurement, so
+        # it gets its own gate. Bounded to one attempt by native_fallback_used:
+        # if the BF16 worker also fails there is no third run.
         access_violation_codes = {3221225477, -1073741819}
-        if allow_encoder_retry and ret.returncode in access_violation_codes:
+        native_fallback_used = False
+        if allow_native_crash_fallback and ret.returncode in access_violation_codes:
+            native_fallback_used = True
             globals()["_NATIVE_4BIT_ENCODER_CONTAINMENT"] = True
             logger.warning(
                 "[QWEN_ENCODE_WORKER_FALLBACK] Native 4-bit encoder exited with access violation %s; retrying with BF16 GPU/CPU split and enabling worker containment",
@@ -1122,8 +1181,8 @@ print("SUCCESS")
                     pass
             time.sleep(1.0)
             helper_script.write_text(build_helper_code(quantized=False), encoding="utf-8")
-            ret = subprocess.run([sys.executable, str(helper_script)], **run_args)
-        if allow_encoder_retry and ret.returncode != 0 and (
+            ret = subprocess.run(command, **run_args)
+        if allow_encoder_retry and not native_fallback_used and ret.returncode != 0 and (
             "bitsandbytes" in ret.stderr.lower()
             or "application control policy" in ret.stderr.lower()
             or "cquantize_blockwise" in ret.stderr.lower()
@@ -1137,7 +1196,7 @@ print("SUCCESS")
             # the compatibility worker the caller's remaining deadline rather
             # than failing a valid portrait because of the optional fast path.
             try:
-                ret = subprocess.run([sys.executable, str(helper_script)], **run_args)
+                ret = subprocess.run(command, **run_args)
             except subprocess.TimeoutExpired as e:
                 logger.error(
                     "[QWEN_ENCODE_WORKER_TIMEOUT] Compatibility encoder exceeded %.0f seconds",
@@ -2568,29 +2627,21 @@ class QwenEditPipeline:
             return generated.convert("RGB")
 
     @staticmethod
-    def _source_identity_reference(
+    def _compute_source_identity_transform(
         image: Image.Image,
         face_bbox: Any,
         width: int,
         height: int,
         background_color: Optional[Tuple[int, int, int]] = None,
         target_face_fraction: float = .32,
-    ) -> Image.Image:
-        """Crop the untouched upload around its complete head and upper body.
-
-        This is an identity/hair reference, not the final passport crop. It is
-        intentionally driven only by the detected face box so scenery or dark
-        source clothing cannot distort the crop as foreground segmentation can.
-        """
+    ) -> Dict[str, Any]:
+        """Compute exact crop/pad/resize transform shared by source portrait and protection masks."""
         source = image.convert("RGB")
         source_w, source_h = source.size
         x1, y1, x2, y2 = (float(value) for value in face_bbox)
         face_h = max(1.0, y2 - y1)
         target_ratio = width / max(height, 1)
 
-        # Roughly 30% face height leaves the crown, tied hair, neck, shoulders
-        # and upper chest visible without turning a landscape upload into a
-        # tiny full-body reference.
         target_face_fraction = float(np.clip(target_face_fraction, .28, .38))
         requested_crop_h = max(
             int(round(face_h / target_face_fraction)),
@@ -2623,64 +2674,94 @@ class QwenEditPipeline:
             or desired_top < 0
         )
         if needs_extension and background_color is None:
-            # Identity conditioning must contain real uploaded pixels only.
-            # Padding a tight portrait with its sampled wall colour created a
-            # large empty lower canvas; Qwen then outpainted a new torso and a
-            # new head instead of locally changing the uniform.  Use the
-            # largest real crop at the requested aspect ratio.  The final Qwen
-            # decode can still create the selected backdrop, but no fabricated
-            # source canvas is allowed to redefine body/head proportions.
             crop_h = min(source_h, int(np.floor(source_w / max(target_ratio, 1e-6))))
             crop_w = min(source_w, int(round(crop_h * target_ratio)))
             if crop_h < 1 or crop_w < 1:
                 crop_h, crop_w = source_h, source_w
             face_center_x = (x1 + x2) * .5
-            top = int(round(y1 - face_h * .42))
-            top = max(0, min(source_h - crop_h, top))
-            left = int(round(face_center_x - crop_w * .5))
-            left = max(0, min(source_w - crop_w, left))
-            logger.info(
-                "[UNIFORM_IDENTITY_REFERENCE] Tight upload kept on real pixels only crop=%dx%d; no backdrop padding",
-                crop_w, crop_h,
-            )
-            return source.crop(
-                (left, top, left + crop_w, top + crop_h)
-            ).resize((width, height), Image.LANCZOS)
-
+            top = max(0, min(source_h - crop_h, int(round(y1 - face_h * .42))))
+            left = max(0, min(source_w - crop_w, int(round(face_center_x - crop_w * .5))))
+            return {
+                "mode": "tight_crop",
+                "crop_w": crop_w,
+                "crop_h": crop_h,
+                "source_box": (left, top, left + crop_w, top + crop_h),
+                "paste_xy": (0, 0),
+                "pad_bg_color": tuple(pad_bg_color),
+                "width": width,
+                "height": height,
+            }
         if needs_extension:
-            # A tightly shot upload cannot satisfy a passport face/body ratio
-            # through cropping alone. Clamping to the source was the root cause
-            # of 40%+ faces and failed upper-chest framing. Extend the backdrop
-            # around the untouched upload; the rough garment guide fills the lower
-            # edit region before Qwen generates the coherent final portrait.
-            crop_h = requested_crop_h
-            crop_w = requested_crop_w
-            canvas = Image.new("RGB", (crop_w, crop_h), tuple(pad_bg_color))
             source_left = max(0, desired_left)
             source_top = max(0, desired_top)
-            source_right = min(source_w, desired_left + crop_w)
-            source_bottom = min(source_h, desired_top + crop_h)
-            if source_right > source_left and source_bottom > source_top:
-                canvas.paste(
-                    source.crop((source_left, source_top, source_right, source_bottom)),
-                    (source_left - desired_left, source_top - desired_top),
-                )
-            return canvas.resize((width, height), Image.LANCZOS)
-
+            source_right = min(source_w, desired_left + requested_crop_w)
+            source_bottom = min(source_h, desired_top + requested_crop_h)
+            return {
+                "mode": "extension",
+                "crop_w": requested_crop_w,
+                "crop_h": requested_crop_h,
+                "source_box": (source_left, source_top, source_right, source_bottom),
+                "paste_xy": (source_left - desired_left, source_top - desired_top),
+                "pad_bg_color": tuple(pad_bg_color),
+                "width": width,
+                "height": height,
+            }
         crop_h = min(source_h, requested_crop_h)
         crop_w = int(round(crop_h * target_ratio))
         if crop_w > source_w:
             crop_w = source_w
             crop_h = min(source_h, int(round(crop_w / target_ratio)))
-
         face_center_x = (x1 + x2) * .5
-        top = int(round(y1 - face_h * .42))
-        top = max(0, min(source_h - crop_h, top))
-        left = int(round(face_center_x - crop_w * .5))
-        left = max(0, min(source_w - crop_w, left))
-        return source.crop((left, top, left + crop_w, top + crop_h)).resize(
-            (width, height), Image.LANCZOS,
+        top = max(0, min(source_h - crop_h, int(round(y1 - face_h * .42))))
+        left = max(0, min(source_w - crop_w, int(round(face_center_x - crop_w * .5))))
+        return {
+            "mode": "crop",
+            "crop_w": crop_w,
+            "crop_h": crop_h,
+            "source_box": (left, top, left + crop_w, top + crop_h),
+            "paste_xy": (0, 0),
+            "pad_bg_color": tuple(pad_bg_color),
+            "width": width,
+            "height": height,
+        }
+
+    @staticmethod
+    def apply_source_identity_transform_to_mask(
+        mask_pil: Image.Image,
+        transform: Dict[str, Any],
+        out_size: Optional[Tuple[int, int]] = None,
+    ) -> Image.Image:
+        """Apply the exact _source_identity_reference geometry to a binary/grayscale mask."""
+        canvas = Image.new("L", (transform["crop_w"], transform["crop_h"]), 0)
+        sl, st, sr, sb = transform["source_box"]
+        if sr > sl and sb > st:
+            canvas.paste(mask_pil.convert("L").crop((sl, st, sr, sb)), transform["paste_xy"])
+        res = canvas.resize((transform["width"], transform["height"]), Image.Resampling.NEAREST)
+        if out_size is not None and res.size != tuple(out_size):
+            res = res.resize(tuple(out_size), Image.Resampling.NEAREST)
+        return res
+
+    @staticmethod
+    def _source_identity_reference(
+        image: Image.Image,
+        face_bbox: Any,
+        width: int,
+        height: int,
+        background_color: Optional[Tuple[int, int, int]] = None,
+        target_face_fraction: float = .32,
+    ) -> Image.Image:
+        """Crop the untouched upload around its complete head and upper body."""
+        source = image.convert("RGB")
+        t = QwenEditPipeline._compute_source_identity_transform(
+            source, face_bbox, width, height, background_color, target_face_fraction,
         )
+        if t["mode"] == "extension":
+            canvas = Image.new("RGB", (t["crop_w"], t["crop_h"]), t["pad_bg_color"])
+            sl, st, sr, sb = t["source_box"]
+            if sr > sl and sb > st:
+                canvas.paste(source.crop((sl, st, sr, sb)), t["paste_xy"])
+            return canvas.resize((width, height), Image.LANCZOS)
+        return source.crop(t["source_box"]).resize((width, height), Image.LANCZOS)
 
     @classmethod
     def _detect_hair_accessory_info(
@@ -8941,8 +9022,14 @@ class QwenEditPipeline:
         return image.resize((w * scale, h * scale), Image.LANCZOS)
 
     @staticmethod
-    def _has_acceptable_portrait_identity(source: Image.Image, generated: Image.Image) -> bool:
-        """Reject a diffusion result when it no longer depicts the uploaded person (YuNet + SFace + MediaPipe)."""
+    def _has_acceptable_portrait_identity(source: Image.Image, generated: Image.Image):
+        """Reject a diffusion result when it no longer depicts the uploaded person (YuNet + SFace + MediaPipe).
+
+        Returns a ``_PortraitQA``, which is falsy exactly when the result is
+        not acceptable, so existing boolean call sites are unaffected. It also
+        carries ``assessable``: False means the gate could not form an opinion
+        (detector failure), as opposed to a measured identity change.
+        """
         try:
             from pipelines import phase2_planner as _p2
 
@@ -8951,14 +9038,22 @@ class QwenEditPipeline:
             src_mp = _p2.assess_pose_mediapipe(src_rgb)
             gen_mp = _p2.assess_pose_mediapipe(gen_rgb)
             if src_mp.get("landmark_count", 0) == 0 or gen_mp.get("landmark_count", 0) == 0:
-                logger.warning("[PORTRAIT_QA] Rejecting Qwen result: MediaPipe landmarks missing")
-                return False
+                # Not an identity judgement: the detector found no face to
+                # compare. Sessions 40-41 measured MediaPipe failing on
+                # backlit and low-contrast portraits, and Session 49 lost two
+                # of five authorized generations here -- both the backlit
+                # rim-light and the backlit foliage case -- with no evidence
+                # of any actual identity drift. Report it as unassessable so
+                # the caller can preserve the candidate for a human instead of
+                # destroying it on a detector failure.
+                logger.warning("[PORTRAIT_QA] Cannot assess Qwen result: MediaPipe landmarks missing")
+                return _PortraitQA(False, "mediapipe_landmarks_missing", assessable=False)
 
             yunet_path = Path("outputs/production_acceptance/v13_3_23/provisioned/face_detection_yunet_2023mar.onnx")
             sface_path = Path("outputs/production_acceptance/v13_3_23/provisioned/face_recognition_sface_2021dec.onnx")
             if not (yunet_path.exists() and sface_path.exists()):
-                logger.warning("[PORTRAIT_QA] Rejecting Qwen result: YuNet/SFace weights missing")
-                return False
+                logger.warning("[PORTRAIT_QA] Cannot assess Qwen result: YuNet/SFace weights missing")
+                return _PortraitQA(False, "identity_weights_missing", assessable=False)
 
             src_bgr = cv2.cvtColor(src_rgb, cv2.COLOR_RGB2BGR)
             gen_bgr = cv2.cvtColor(gen_rgb, cv2.COLOR_RGB2BGR)
@@ -8967,8 +9062,8 @@ class QwenEditPipeline:
             _, f_s = det_s.detect(src_bgr)
             _, f_g = det_g.detect(gen_bgr)
             if f_s is None or len(f_s) != 1 or f_g is None or len(f_g) != 1:
-                logger.warning("[PORTRAIT_QA] Rejecting Qwen result: YuNet face count mismatch")
-                return False
+                logger.warning("[PORTRAIT_QA] Cannot assess Qwen result: YuNet face count mismatch")
+                return _PortraitQA(False, "yunet_face_count_mismatch", assessable=False)
 
             rec = cv2.FaceRecognizerSF.create(str(sface_path), "")
             feat_s = rec.feature(rec.alignCrop(src_bgr, f_s[0]))
@@ -8979,13 +9074,13 @@ class QwenEditPipeline:
             white_patch_pct = float(np.mean(np.all(face_roi >= 252, axis=2)) * 100.0) if face_roi.size else 0.0
             if white_patch_pct > 1.5:
                 logger.warning("[PORTRAIT_QA] CRITICAL_FAILURE: facial_white_patch_defect (%.2f%%)", white_patch_pct)
-                return False
+                return _PortraitQA(False, "facial_white_patch_defect")
             accepted = sim >= 0.75
             logger.info("[PORTRAIT_QA] SFace cosine=%.3f (threshold=0.750) white_patch=%.2f%% accepted=%s", sim, white_patch_pct, accepted)
-            return accepted
+            return _PortraitQA(accepted, "sface_cosine_%.3f" % sim)
         except Exception as exc:
-            logger.warning("[PORTRAIT_QA] Validation unavailable; rejecting Qwen result: %s", exc)
-            return False
+            logger.warning("[PORTRAIT_QA] Validation unavailable; cannot assess Qwen result: %s", exc)
+            return _PortraitQA(False, f"validation_unavailable:{exc}", assessable=False)
 
             def hair_shadow_anchor(image_bgr: np.ndarray, face_obj: Any) -> Optional[float]:
                 """Measure the dark hair mass immediately above the detected face.
@@ -9132,6 +9227,10 @@ class QwenEditPipeline:
         studio_neck_processor=None,
         studio_source_preflight=None,
         studio_decoder_only: bool = False,
+        studio_skip_review: bool = False,
+        studio_delight_50: bool = False,
+        raw_enhance_75: bool = False,
+        portrait_vl: bool = False,
         studio_garment_detail: Optional[Image.Image] = None,
         studio_identity_detail: Optional[Image.Image] = None,
     ) -> Path:
@@ -9144,6 +9243,19 @@ class QwenEditPipeline:
         5. Enhances optical eye catchlights, smile contours, and specular jewelry luster.
         6. Calibrates studio contrast & exports at 300 DPI.
         """
+        if raw_enhance_75 and (
+            not studio_skip_review or steps != 4 or studio_delight_50 or not portrait_vl
+            or normalize_decoded_background or reference_images or not preserve_source_clothing
+            or not job_id.startswith("qwen_enhance_") or studio_transparent
+        ):
+            raise ValueError("Invalid local raw Enhance configuration")
+        if studio_delight_50 and (not studio_skip_review or steps != 4):
+            raise ValueError("Expected a four-step direct Studio export")
+        if studio_skip_review and (
+            studio_output_size is None or studio_artifact_directory is None
+            or studio_decoder_only or return_raw_candidate or studio_neck_processor is not None
+        ):
+            raise ValueError("Review can only be skipped for finished Studio exports")
         if studio_decoder_only and (
             studio_artifact_directory is None or studio_output_size is None
             or not reject_identity_failure or normalize_decoded_background or return_raw_candidate
@@ -9173,7 +9285,8 @@ class QwenEditPipeline:
 
         logger.info(
             "[QWEN_EDIT_ENHANCER] Starting genuine Qwen-Image-Edit enhancement job %s (bg=%s, prompt='%s', orig=%s)",
-            job_id, background_color, prompt or "default", original_filename
+            job_id, background_color, "[direct]" if studio_skip_review else prompt or "default",
+            None if studio_skip_review else original_filename
         )
 
         if progress_callback:
@@ -9206,7 +9319,31 @@ class QwenEditPipeline:
             )
             studio_source_preflight(input_resized, diffusion_source_geometry)
         else:
-            input_resized = input_pil.resize((w, h), Image.LANCZOS)
+            # This used to be an unconditional resize onto the generation
+            # canvas, which silently stretches any source whose aspect differs
+            # from it. Measured on the Session 48 pilot (p4): a 5472x3648 (3:2)
+            # photograph became 432x576 (3:4) conditioning -- a horizontal
+            # compression of exactly 0.5, reproducible to MAE 0.0 against a
+            # plain squash-resize -- and Qwen faithfully rendered the resulting
+            # 2x-elongated face. The aspect-preserving fit already used by the
+            # accepted-portrait route above is reused here rather than writing
+            # a second one; when the aspects already agree (the common 3:4
+            # upload) the old resize still runs, so those jobs are unchanged.
+            canvas_aspect = w / max(1, h)
+            source_aspect = input_pil.width / max(1, input_pil.height)
+            if abs(source_aspect - canvas_aspect) <= 0.01 * canvas_aspect:
+                input_resized = input_pil.resize((w, h), Image.LANCZOS)
+            else:
+                from pipelines.uniform_encoder_inputs import fit_diffusion_portrait
+
+                input_resized, diffusion_source_geometry = fit_diffusion_portrait(
+                    input_pil, (w, h), self._parse_bg_color(background_color),
+                )
+                logger.info(
+                    "[QWEN_EDIT_ENHANCER] Source aspect %.4f differs from canvas %.4f; "
+                    "padded instead of stretched (scale=%.5f)",
+                    source_aspect, canvas_aspect, diffusion_source_geometry["uniform_scale"],
+                )
         references = []
         for reference in reference_images or []:
             if reference is not None:
@@ -9239,7 +9376,7 @@ class QwenEditPipeline:
 
         # ── Step 1: Isolated Multimodal Conditioning Worker ──
         if progress_callback:
-            progress_callback(20, "Preparing portrait guidance...")
+            progress_callback(20, "Qwen VL is analyzing portrait lighting..." if portrait_vl else "Preparing portrait guidance...")
 
         logger.info("[QWEN_EDIT_ENHANCER] Encoding conditioning via isolated worker...")
         check_deadline("prompt preparation")
@@ -9285,7 +9422,8 @@ class QwenEditPipeline:
 
             conditioning_images[0], diffusion_source_geometry = fit_diffusion_portrait(input_pil, (w, h), bg_rgb)
         diagnostic_dir = None
-        if studio_output_size is not None and studio_artifact_directory is not None:
+        # Direct exports should not retain duplicate source, garment or prompt diagnostics.
+        if studio_output_size is not None and studio_artifact_directory is not None and not studio_skip_review:
             diagnostic_dir = artifact_directory / "debug_phases" / job_id
             diagnostic_dir.mkdir(parents=True, exist_ok=True)
             input_pil.save(diagnostic_dir / "source_rgb.png")
@@ -9305,20 +9443,25 @@ class QwenEditPipeline:
         if studio_encoder_limits is not None and torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         encoder_start = time.perf_counter()
-        encoded_prompts = _encode_prompt_isolated(
-            encoder_images,
-            prompts_to_encode,
-            max_sequence_length=max(64, min(max_sequence_length, 512)),
-            timeout_seconds=encode_timeout,
-            conditioning_max_dimension=conditioning_max_dimension,
-            conditioning_pixel_budget=conditioning_pixel_budget,
-            # The positive prompt keeps its image references; the negative is
-            # encoded from text alone so CFG cannot subtract them.
-            text_only_prompts=[False] + ([True] if effective_negative else []),
-            diagnostic_dir=diagnostic_dir,
-            allow_encoder_retry=studio_output_size is None,
-            capture_processor=studio_encoder_limits is not None,
-        )
+        from contextlib import nullcontext
+        # Delete prompt embeddings and working inputs even when the encoder fails.
+        with (tempfile.TemporaryDirectory(prefix="vsoul_enc_") if studio_skip_review else nullcontext()) as scratch:
+            encoded_prompts = _encode_prompt_isolated(
+                encoder_images,
+                prompts_to_encode,
+                max_sequence_length=max(64, min(max_sequence_length, 512)),
+                timeout_seconds=encode_timeout,
+                cache_root=Path(scratch) if scratch else None,
+                portrait_vl=portrait_vl,
+                conditioning_max_dimension=conditioning_max_dimension,
+                conditioning_pixel_budget=conditioning_pixel_budget,
+                # The positive prompt keeps its image references; the negative is
+                # encoded from text alone so CFG cannot subtract them.
+                text_only_prompts=[False] + ([True] if effective_negative else []),
+                diagnostic_dir=diagnostic_dir,
+                allow_encoder_retry=studio_output_size is None,
+                capture_processor=studio_encoder_limits is not None and diagnostic_dir is not None,
+            )
         event(generation_profile, "isolated_encoder_total", encoder_start)
         check_deadline("prompt encoding")
         prompt_embeds, prompt_embeds_mask = encoded_prompts[0]
@@ -9363,10 +9506,18 @@ class QwenEditPipeline:
             LORA_FILE_8 if num_steps == 8 else
             None
         )
+        if raw_enhance_75:
+            from pipelines.qwen_studio_admission import verified_enhance_adapter
+            lightning_lora_file = verified_enhance_adapter(num_steps)
+        elif studio_delight_50:
+            from pipelines.qwen_studio_admission import verified_delight_adapter
+            lightning_lora_file = verified_delight_adapter(num_steps)
         use_lightning_lora = bool(
             lightning_lora_file is not None
             and lightning_lora_file.exists()
         )
+        if (studio_delight_50 or raw_enhance_75) and not use_lightning_lora:
+            raise RuntimeError("Combined Studio adapter unavailable")
         if num_steps == 8 and not use_lightning_lora:
             raise RuntimeError(
                 "The requested extreme-portrait route requires the installed "
@@ -9469,7 +9620,46 @@ class QwenEditPipeline:
             source_img_for_latent = source_portrait_image if source_portrait_image is not None else input_pil
             src_pil = self._to_pil(source_img_for_latent).convert("RGB")
             src_resized = src_pil.resize((w, h), Image.Resampling.LANCZOS)
-            
+
+            # Runtime provenance. AST and replica tests cannot establish that
+            # the real encoder actually consumed the portrait rather than the
+            # conditioning composite, so record it here, where the tensor is
+            # about to be built. Off unless explicitly requested.
+            if os.environ.get("VSOUL_SOURCE_PROVENANCE_LOG", "0") == "1":
+                import hashlib
+
+                _cond_pil = self._to_pil(input_pil).convert("RGB")
+                _prov = {
+                    "job_id": job_id,
+                    "source_portrait_image_supplied": source_portrait_image is not None,
+                    "source_is_conditioning_image": source_img_for_latent is input_pil,
+                    "source_size": list(src_pil.size),
+                    "source_sha256": hashlib.sha256(src_pil.tobytes()).hexdigest(),
+                    "source_resized_size": [w, h],
+                    "source_resized_sha256": hashlib.sha256(src_resized.tobytes()).hexdigest(),
+                    "conditioning_size": list(_cond_pil.size),
+                    "conditioning_sha256": hashlib.sha256(_cond_pil.tobytes()).hexdigest(),
+                    "pixels_identical_to_conditioning": bool(
+                        _cond_pil.size == src_pil.size and _cond_pil.tobytes() == src_pil.tobytes()
+                    ),
+                    "latent_identity_mode": latent_identity_mode,
+                    "keep_tensor_shape": list(latent_keep_mask_tensor.shape),
+                    "protected_tokens": int((latent_keep_mask_tensor > 0.5).sum()),
+                    "seed": run_seed,
+                }
+                src_resized.save(OUTPUTS_DIR / f"{job_id}_runtime_source_portrait.png", format="PNG")
+                _cond_pil.save(OUTPUTS_DIR / f"{job_id}_runtime_conditioning.png", format="PNG")
+                (OUTPUTS_DIR / f"{job_id}_source_provenance.json").write_text(
+                    json.dumps(_prov, indent=2), encoding="utf-8",
+                )
+                logger.info("[SOURCE_PROVENANCE] %s", json.dumps(_prov))
+                if _prov["pixels_identical_to_conditioning"]:
+                    raise RuntimeError(
+                        "[SOURCE_PROVENANCE] Aborting before diffusion: the protected "
+                        "latents would be encoded from the conditioning composite, not "
+                        "the original portrait."
+                    )
+
             src_tensor = pipe.image_processor.preprocess(src_resized, h, w)
             if src_tensor.ndim == 4:
                 src_tensor = src_tensor.unsqueeze(2)
@@ -9557,6 +9747,17 @@ class QwenEditPipeline:
                 callback_kwargs["latents"] = protection.apply(pipe.scheduler, step_index, latents)
                 # No per-step CUDA synchronization. A later transfer/decode accounts for execution.
                 event(generation_profile, f"protection_submit_{step_index}", stamp)
+                # Evidence that the ACTIVE callback is the schedule-aware one:
+                # record the sigma the source was re-noised to at this step. A
+                # hard lock would show no sigma at all.
+                _sigma = float(pipe.scheduler.sigmas[step_index + 1])
+                logger.info(
+                    "[FLOW_PROTECTION] Step %d/%d: schedule-aware re-noise sigma=%.4f, "
+                    "protected=%d/%d tokens (%.1f%%)",
+                    step_index + 1, num_steps, _sigma,
+                    int((keep > 0.5).sum()), int(keep.shape[1]),
+                    100.0 * float((keep > 0.5).float().mean()),
+                )
                 return callback_kwargs
 
             timesteps = pipe.scheduler.timesteps
@@ -9587,29 +9788,35 @@ class QwenEditPipeline:
                 return callback_kwargs
             # Scheduler-compatible exterior background latent lock (opt-in)
             latents = callback_kwargs.get("latents")
-            if latents is None or step_index + 1 >= len(pipe_obj.scheduler.timesteps):
+            if latents is None or _pre_bg_mask_tensor is None:
                 return callback_kwargs
-            bg_rgb = getattr(pipe_obj, "_vsoul_bg_rgb", (4, 126, 246))
-            bg_lat = getattr(pipe_obj, "_vsoul_bg_latent", None)
+            from pipelines.uniform_review import apply_bg_latent_lock_step, resolve_bg_rgb_tuple
+            bg_rgb = resolve_bg_rgb_tuple(background_color)
+            bg_cache = getattr(pipe_obj, "_vsoul_bg_latent_cache", None)
+            if bg_cache is None:
+                bg_cache = {}
+                pipe_obj._vsoul_bg_latent_cache = bg_cache
+            cache_key = (bg_rgb, h, w)
+            bg_lat = bg_cache.get(cache_key)
             if bg_lat is None:
                 solid = Image.fromarray(np.full((h, w, 3), bg_rgb, dtype=np.uint8))
                 bg_lat = pipe_obj._encode_vae_image(pipe_obj.image_processor.preprocess(solid), generator=torch.Generator(device="cpu").manual_seed(run_seed))
                 bg_lat = pipe_obj._pack_latents(bg_lat, 1, bg_lat.shape[1], h // 8, w // 8)
-                pipe_obj._vsoul_bg_latent = bg_lat
+                bg_cache[cache_key] = bg_lat
             bg_lat_dev = bg_lat.to(device=latents.device, dtype=latents.dtype)
-            bg_noise = getattr(pipe_obj, "_vsoul_bg_noise", None)
-            if bg_noise is None or bg_noise.shape != latents.shape:
-                bg_noise = torch.randn(latents.shape, generator=torch.Generator(device="cpu").manual_seed(run_seed), dtype=latents.dtype).to(latents.device)
-                pipe_obj._vsoul_bg_noise = bg_noise
-            next_t = pipe_obj.scheduler.timesteps[step_index + 1]
-            if hasattr(pipe_obj.scheduler, "scale_noise"):
-                noised_bg = pipe_obj.scheduler.scale_noise(bg_lat_dev, next_t.unsqueeze(0) if next_t.ndim == 0 else next_t, bg_noise)
-            else:
-                noised_bg = pipe_obj.scheduler.add_noise(bg_lat_dev, bg_noise, next_t)
-            # Foreground-aware exterior background latent mask (pre-validated before diffusion)
-            if _pre_bg_mask_tensor is not None:
-                callback_kwargs["latents"] = latents * (1.0 - _pre_bg_mask_tensor) + noised_bg * _pre_bg_mask_tensor
-            logger.info("[BG_LATENT_LOCK] Step %d/%d: applied scheduler-compatible bg latent", step_index + 1, num_steps)
+            noise_key = (tuple(latents.shape), run_seed)
+            if getattr(pipe_obj, "_vsoul_bg_noise_key", None) != noise_key:
+                pipe_obj._vsoul_bg_noise = torch.randn(latents.shape, generator=torch.Generator(device="cpu").manual_seed(run_seed), dtype=latents.dtype).to(latents.device)
+                pipe_obj._vsoul_bg_noise_key = noise_key
+            callback_kwargs["latents"] = apply_bg_latent_lock_step(
+                latents=latents,
+                bg_lat_dev=bg_lat_dev,
+                bg_mask_tensor=_pre_bg_mask_tensor,
+                scheduler=pipe_obj.scheduler,
+                step_index=step_index,
+                bg_noise=pipe_obj._vsoul_bg_noise,
+            )
+            logger.info("[BG_LATENT_LOCK] Step %d/%d: applied scheduler-compatible bg latent (rgb=%s)", step_index + 1, num_steps, bg_rgb)
             return callback_kwargs
 
         _pre_bg_mask_tensor = None
@@ -9665,7 +9872,8 @@ class QwenEditPipeline:
         raw_diffused = _decode_cpu_latents(
             vae, output_latents, height=h, width=w,
         )
-        event(generation_profile, "cpu_vae_decode", stamp)
+        decode_phase = "vae_decode" if os.getenv("VSOUL_QWEN_GPU_VAE") == "1" else "cpu_vae_decode"
+        event(generation_profile, decode_phase, stamp)
         # Capture the decoder's native RGB before resizing or backdrop processing.
         untouched_path = artifact_directory / f"{job_id}_vae_decoded_rgb.png"
         raw_diffused.convert("RGB").save(untouched_path, format="PNG")
@@ -9683,19 +9891,17 @@ class QwenEditPipeline:
             )
 
         # Keep the raw Qwen output with selected background for stage-by-stage inspection.
-        try:
-            qwen_debug_path = artifact_directory / f"{job_id}_qwen_raw.png"
-            raw_diffused.save(qwen_debug_path, format="PNG")
-        except Exception:
-            if studio_artifact_directory is not None:
-                raise
-            fallback_dir = Path("C:/Users/rajan/.gemini/antigravity-cli/brain/1caaa53f-a55d-422e-a69c-a23239010d04")
-            qwen_debug_path = fallback_dir / f"{job_id}_qwen_raw.png"
-            raw_diffused.save(qwen_debug_path, format="PNG")
+        # Fail closed if the job directory is unavailable. Never redirect portrait data.
+        self.last_qwen_candidate_path = None
+        qwen_debug_path = artifact_directory / f"{job_id}_qwen_raw.png"
+        raw_diffused.save(qwen_debug_path, format="PNG")
         self.last_qwen_candidate_path = qwen_debug_path
         logger.info("[QWEN_EDIT_ENHANCER] Saved pre-validation candidate -> %s", qwen_debug_path)
-        if return_raw_candidate:
-            # Explicit uniform-preview policy: never replace the generated
+        if raw_enhance_75:
+            self.last_qwen_identity_reason = "review_disabled"
+            self.last_qwen_identity_assessable = None
+        if return_raw_candidate or raw_enhance_75:
+            # Raw Enhance and uniform preview: never replace the generated
             # candidate with source pixels or reject it on a quality score.
             self.last_qwen_identity_accepted = None
             # Uniform generation intentionally returns here, before the shared
@@ -9725,29 +9931,57 @@ class QwenEditPipeline:
             return qwen_debug_path
 
         # ── Step 5: High-Fidelity Identity Lock & Optical Detail Restoration ──
-        if progress_callback:
-            progress_callback(92, "Verifying identity and fine portrait detail...")
+        if studio_skip_review:
+            self.last_qwen_identity_accepted = None
+            self.last_qwen_identity_reason = "review_disabled"
+            self.last_qwen_identity_assessable = None
+        else:
+            if progress_callback:
+                progress_callback(92, "Verifying identity and fine portrait detail...")
 
-        # Clothing preservation is not evidence of facial identity. The old
-        # boolean shortcut approved every preserve-source-clothing enhancement
-        # without inspecting its face, allowing enlarged eyes and a reshaped
-        # jaw to pass simply because the shirt was retained.
-        qwen_portrait_accepted = self._has_acceptable_portrait_identity(
-            input_resized, raw_diffused
-        )
-        self.last_qwen_identity_accepted = qwen_portrait_accepted
-        if reject_identity_failure and not qwen_portrait_accepted:
-            # A source-photo fallback cannot satisfy a clothing replacement.
-            # Preserve the raw candidate for diagnostics, but fail the job
-            # before exporting the unchanged upload as a successful uniform.
-            raise RuntimeError(
-                "Uniform generation changed the person's identity and was rejected. "
-                "No completed uniform image was produced; the original photo has not been substituted."
+            # Clothing preservation is not evidence of facial identity. The old
+            # boolean shortcut approved every preserve-source-clothing enhancement
+            # without inspecting its face, allowing enlarged eyes and a reshaped
+            # jaw to pass simply because the shirt was retained.
+            qwen_portrait_accepted = self._has_acceptable_portrait_identity(
+                input_resized, raw_diffused
             )
+            self.last_qwen_identity_accepted = bool(qwen_portrait_accepted)
+            self.last_qwen_identity_reason = getattr(qwen_portrait_accepted, "reason", "")
+            # True only when the gate actually measured identity. A detector that
+            # found no face has not judged anything, and Session 49 lost two of
+            # five authorized generations that way.
+            identity_assessable = getattr(qwen_portrait_accepted, "assessable", True)
+            self.last_qwen_identity_assessable = identity_assessable
+            if reject_identity_failure and not qwen_portrait_accepted:
+                # A source-photo fallback cannot satisfy a clothing replacement.
+                # Preserve the raw candidate for diagnostics, but fail the job
+                # before exporting the unchanged upload as a successful uniform.
+                if not identity_assessable:
+                    # The candidate may well be fine; nobody has been able to look
+                    # at it. Destroying it forces a full regeneration to recover
+                    # something that already exists on disk, so hand it to the
+                    # restricted review queue instead. This never approves or
+                    # delivers it -- every uniform_swap job already converges on
+                    # needs_review, and approve_reviewed_job still requires the
+                    # full operator checklist before anything is released.
+                    raise QwenIdentityUnassessable(
+                        "Uniform generation could not be identity-checked "
+                        f"({self.last_qwen_identity_reason}); the candidate is preserved for manual review "
+                        "and has not been approved or delivered.",
+                        candidate_path=str(qwen_debug_path),
+                        reason=self.last_qwen_identity_reason,
+                    )
+                raise RuntimeError(
+                    "Uniform generation changed the person's identity and was rejected. "
+                    "No completed uniform image was produced; the original photo has not been substituted."
+                )
         if studio_decoder_only:
             return untouched_path
         if studio_output_size is not None:
-            from pipelines.qwen_studio_background import SchoolIdFramingReview, finish_qwen_portrait
+            from pipelines.qwen_studio_background import (
+                SchoolIdFramingReview, finish_qwen_portrait, is_post_generation_halo_decontamination_enabled,
+            )
 
             backdrop = self._parse_bg_color(background_color)
             foreground = None
@@ -9756,13 +9990,30 @@ class QwenEditPipeline:
                     input_resized.convert("RGB"), raw_diffused.convert("RGB"), backdrop,
                     run_seed, effective_true_cfg_scale, num_steps,
                 )
+            source_background_rgb = None
+            if is_post_generation_halo_decontamination_enabled():
+                from pipelines.uniform_swap.edge_decontamination import estimate_source_background_color
+
+                # input_pil, not input_resized: the latter may itself be padded
+                # to the output backdrop colour (Session 51's aspect fit), which
+                # would make the estimate indistinguishable from the delivered
+                # background and -- correctly, by the detector's own design --
+                # a no-op rather than a wrong one.
+                estimated_rgb, confidence = estimate_source_background_color(np.asarray(input_pil.convert("RGB")))
+                if confidence >= 0.5:
+                    source_background_rgb = estimated_rgb
             finish_timings = {} if generation_profile is not None else None
             try:
                 final_path = finish_qwen_portrait(
                     raw_diffused, qwen_debug_path, studio_output_size,
                     backdrop, transparent=studio_transparent,
-                    school_id=True, save_foreground=studio_artifact_directory is not None,
+                    school_id=True, preserve_frame=portrait_vl, save_foreground=studio_artifact_directory is not None,
                     foreground=foreground,
+                    # Session 51: only set when fit_diffusion_portrait padded this
+                    # source (aspect mismatch); None on the common matching-aspect
+                    # path, where finish_qwen_portrait does nothing different.
+                    padding_geometry=diffusion_source_geometry,
+                    source_background_rgb=source_background_rgb,
                     **({"timings": finish_timings} if finish_timings is not None else {}),
                 )
             except SchoolIdFramingReview:
@@ -10130,6 +10381,11 @@ class QwenEditPipeline:
             _person_upload.getchannel("A").getextrema()[0] < 255
         )
         person_pil = self._flatten_upload_alpha(_person_upload)
+        # Checksum-bound hair annotations are drawn on the upload as an operator
+        # opens it, i.e. before defect healing rewrites any pixel. Keep that
+        # exact frame so a bundle validates against what was annotated rather
+        # than against a healed derivative nobody ever saw.
+        annotation_reference_pil = person_pil.copy()
         # Heal any dead/hot sensor pixels or scanner defects in the uploaded photo
         person_pil = self._restore_dead_and_hot_pixels(person_pil)
         # Keep the clean upload as both the generation input and the final
@@ -10431,6 +10687,33 @@ class QwenEditPipeline:
             }
             vl_plan["cv_hair_accessory_mask"] = None
 
+        # Both the VL analysis and the CV accessory cross-check above can be
+        # confidently wrong about a hairstyle: on the verified no_bows fixture
+        # they reported no tied-back geometry and a "red accessory, top crown"
+        # for a portrait with a single chest-overlapping braid and a pink
+        # floral bow at chest level. The prompt builder then emitted "Image 1
+        # has no tied-back hairstyle: do not add a ... braid", i.e. ordered the
+        # real hairstyle deleted. An operator-approved mask bundle, bound by
+        # checksum to this exact upload, takes precedence over both. Absent a
+        # bundle nothing below changes.
+        from pipelines.uniform_verified_hair_evidence import (
+            apply_verified_hair_precedence,
+            build_compact_verified_hair_lock,
+            build_verified_hair_instruction,
+            resolve_verified_hair_evidence,
+        )
+        verified_hair_evidence = resolve_verified_hair_evidence(
+            annotation_reference_pil, source_face.bbox,
+        )
+        if verified_hair_evidence:
+            overridden_hair_keys = apply_verified_hair_precedence(
+                vl_plan, verified_hair_evidence,
+            )
+            logger.info(
+                "[VERIFIED_HAIR_EVIDENCE] %s overrode VL/CV hair fields: %s",
+                verified_hair_evidence["provenance"], ", ".join(overridden_hair_keys),
+            )
+
         # Uniform Swap deliberately has no generative restoration prepass.
         # Harsh-light normalization is a deterministic masked-Retinex
         # conditioning operation later in this same route, followed by one
@@ -10544,6 +10827,14 @@ class QwenEditPipeline:
         conditioning_width = max(
             256,
             int(round((conditioning_height * width / max(height, 1)) / 16.0) * 16),
+        )
+        _source_ref_transform = self._compute_source_identity_transform(
+            person_pil,
+            source_face.bbox,
+            conditioning_width,
+            conditioning_height,
+            background_color=conditioning_bg_rgb,
+            target_face_fraction=.32,
         )
         person_conditioning = self._source_identity_reference(
             person_pil,
@@ -10878,6 +11169,11 @@ class QwenEditPipeline:
         visible_tied_hair_geometry = _has_visible_tied_hair_geometry(
             rough_source_labels, rough_source_faces[0].bbox,
         )
+        # SCHP stops at the ears on this fixture, so the parser gate alone
+        # cannot confirm a braid it never labelled. Approved masks measured on
+        # the untouched upload are stronger evidence than the parser's silence.
+        if verified_hair_evidence and verified_hair_evidence["tied_hair_confirmed"]:
+            visible_tied_hair_geometry = True
         if vl_claims_tied_hair and not tied_accessory_corroborated and not visible_tied_hair_geometry:
             logger.warning(
                 "[UNIFORM_HAIR] Tied-hair label lacks accessory corroboration or visible geometry; "
@@ -11020,6 +11316,11 @@ class QwenEditPipeline:
             # sections" prompt and a redesigned hairstyle.
             measured_tied_count = 0
             measured_tied_sides = "unknown"
+        if verified_hair_evidence and verified_hair_evidence["tied_hair_confirmed"]:
+            # Counted from approved braid components, so it survives the rough
+            # compositor failing to separate a dark braid from a dark collar.
+            measured_tied_count = int(verified_hair_evidence["tied_section_count"])
+            measured_tied_sides = verified_hair_evidence["tied_section_sides"]
         if measured_tied_count > 0:
             vl_plan["tied_section_count"] = measured_tied_count
             vl_plan["tied_section_sides"] = measured_tied_sides
@@ -11216,6 +11517,17 @@ class QwenEditPipeline:
         measured_ponytail_side = str(
             rough_placement.get("detected_ponytail_side") or "unknown"
         ).strip().lower()
+        # Approved masks give the side directly. Without this the verified
+        # braid reached the prompt only as prose, and the explicit
+        # viewer-relative placement sentences below stayed empty.
+        verified_single_sided = bool(
+            verified_hair_evidence
+            and verified_hair_evidence["tied_hair_confirmed"]
+            and verified_hair_evidence["tied_section_count"] == 1
+            and verified_hair_evidence["tied_section_sides"] in {"viewer-left", "viewer-right"}
+        )
+        if verified_single_sided and measured_ponytail_side not in {"viewer-left", "viewer-right"}:
+            measured_ponytail_side = verified_hair_evidence["tied_section_sides"]
         # A semantic "Ponytail" label is not sufficient on its own. This
         # portrait was analysed as short hair and "ponytail: not visible", yet
         # the old prompt still commanded Qwen to invent long tied hair. Require
@@ -11273,7 +11585,10 @@ class QwenEditPipeline:
             _candidate_opp = "viewer-right" if measured_ponytail_side == "viewer-left" else "viewer-left"
             _opp_key = "measured_right_hair_end_ratio" if _candidate_opp == "viewer-right" else "measured_left_hair_end_ratio"
             _opp_ratio = float(rough_placement.get(_opp_key) or 0.0)
-            if _opp_ratio < 0.05 and not visible_tied_hair_geometry:
+            # Verified single-section evidence already proves there is no second
+            # trailing bundle, so it substitutes for the parser-silence proxy
+            # (which the verified geometry gate above now deliberately defeats).
+            if verified_single_sided or (_opp_ratio < 0.05 and not visible_tied_hair_geometry):
                 opposite_ponytail_side = _candidate_opp
                 one_sided_ponytail_instruction = (
                     f"The tied tail is visible on {measured_ponytail_side}, exactly as in image 1. "
@@ -11470,8 +11785,12 @@ class QwenEditPipeline:
             if hair_generation_details else
             "Preserve the conditioning portrait's exact hairline, crown height, part, side contour, hairstyle, visible ends and real accessories."
         )
+        _verified_tied_hair = bool(
+            verified_hair_evidence and verified_hair_evidence["tied_hair_confirmed"]
+        )
         _has_any_tied_evidence = bool(
-            preserve_tied_back_hair
+            _verified_tied_hair
+            or preserve_tied_back_hair
             or vl_claims_tied_hair
             or (analyzed_hair_style in {"pigtails", "braids", "ponytail", "braid", "plait"})
             or (int(vl_plan.get("tied_section_count") or 0) > 0)
@@ -11486,6 +11805,10 @@ class QwenEditPipeline:
             }:
                 hair_shape_instruction += (
                     " No hair accessory is visible: keep the fastener hidden and do not invent a colored elastic, ribbon, bow, clip or band."
+                )
+            if _verified_tied_hair:
+                hair_shape_instruction += (
+                    " " + build_verified_hair_instruction(verified_hair_evidence)
                 )
         else:
             hair_shape_instruction += (
@@ -14640,6 +14963,14 @@ class QwenEditPipeline:
                 )
                 + "; do not untie, shorten, merge or move them. "
             )
+        # hair_shape_instruction carries the full verified facts but the compact
+        # dynamic contract never interpolates it, and the positive prompt is
+        # already trimmed to the encoder budget. Ride inside the geometry lock,
+        # which the trimmer keeps, or the corrected evidence never reaches Qwen.
+        if verified_hair_evidence and verified_hair_evidence["tied_hair_confirmed"]:
+            _compact_verified_hair = build_compact_verified_hair_lock(verified_hair_evidence)
+            tied_geometry_lock += _compact_verified_hair
+            retained_tied_geometry_lock += _compact_verified_hair
         # one_sided_ponytail_instruction and ponytail_position_instruction
         # (built earlier from measured_ponytail_side / ponytail_anchor/extent)
         # were never interpolated into any prompt - the same "built and
@@ -15091,7 +15422,7 @@ class QwenEditPipeline:
             "identity_validation_threshold": UNIFORM_IDENTITY_MINIMUM_SIMILARITY,
             "reference_count": 1 + len(qwen_garment_references),
             "prompt_token_budget": uniform_prompt_token_budget, "conditioning_max_dimension": conditioning_dimension,
-            "conditioning_pixel_budget": int(os.environ.get("VSOUL_SOURCE_PIXEL_BUDGET", "0") or 0) or (conditioning_dimension * conditioning_dimension),
+            "conditioning_pixel_budget": conditioning_dimension * conditioning_dimension,
             "true_cfg_scale": generation_cfg_scale,
             "negative_conditioning": "disabled for the seeded uniform edit so CFG does not subtract the garment image embedding",
             "template_size": list(template_pil.size), "preserve_reference_aspect": True,
@@ -15171,6 +15502,8 @@ class QwenEditPipeline:
         _matte_alpha_path = OUTPUTS_DIR / f"{job_id}_person_matte_alpha_matte.png"
         if _matte_alpha_path.exists():
             _job_fg_alpha = np.asarray(Image.open(_matte_alpha_path).convert("L"), dtype=np.uint8)
+        elif "matte_alpha" in locals() and locals().get("matte_alpha") is not None:
+            _job_fg_alpha = np.rint(np.squeeze(locals()["matte_alpha"]) * 255.0).clip(0, 255).astype(np.uint8)
         elif person_matted_path and Path(person_matted_path).exists():
             _job_fg_alpha = np.asarray(Image.open(person_matted_path).convert("RGBA"))[:, :, 3]
         else:
@@ -15196,6 +15529,75 @@ class QwenEditPipeline:
             output_path = cached_raw_path
             logger.info("[QWEN_ONLY_UNIFORM] Reusing cached raw Qwen diffusion candidate from %s", cached_raw_path)
         else:
+            _hair_free_mask_path = os.environ.get("VSOUL_HAIR_FREE_EXCLUDE_MASK_PATH", "").strip()
+            if _hair_free_mask_path and Path(_hair_free_mask_path).exists():
+                _hf_pil = Image.open(_hair_free_mask_path).convert("L")
+                _hf_aligned = self.apply_source_identity_transform_to_mask(
+                    _hf_pil, _source_ref_transform, out_size=generation_input.size,
+                )
+                _hf_canvas = np.asarray(_hf_aligned, dtype=np.uint8) > 127
+                _gen_arr = np.asarray(generation_input.convert("RGB"), dtype=np.uint8).copy()
+                _gen_arr[_hf_canvas] = np.asarray(tuple(int(c) for c in qwen_bg_rgb), dtype=np.uint8)
+                generation_input = Image.fromarray(_gen_arr, "RGB")
+                generation_edit_region = generation_edit_region | _hf_canvas
+                generation_input.save(OUTPUTS_DIR / f"{job_id}_hair_free_conditioning.png")
+                logger.info(
+                    "[HAIR_FREE_CONDITIONING] Excluded %d px from Image 1 conditioning using %s",
+                    int(_hf_canvas.sum()), _hair_free_mask_path,
+                )
+            _approved_keep_tensor = None
+            _approved_latent_mode = "off"
+            _preservation_source = None
+            _approved_mask_path = os.environ.get("VSOUL_APPROVED_PROTECT_MASK_PATH", "").strip()
+            if _approved_mask_path and Path(_approved_mask_path).exists():
+                _amask_pil = Image.open(_approved_mask_path).convert("L")
+                _amask_aligned = self.apply_source_identity_transform_to_mask(
+                    _amask_pil, _source_ref_transform, out_size=generation_input.size,
+                )
+                _amask_canvas = np.asarray(_amask_aligned, dtype=np.uint8) > 127
+                generation_edit_region = generation_edit_region & (~_amask_canvas)
+                generation_hard_identity_protection = generation_hard_identity_protection | _amask_canvas
+                _lh, _lw = generation_input.height // 16, generation_input.width // 16
+                _keep_grid = cv2.resize(_amask_canvas.astype(np.float32), (_lw, _lh), interpolation=cv2.INTER_AREA)
+                _keep_bin = (_keep_grid >= 0.5).astype(np.float32)
+                _approved_keep_tensor = torch.from_numpy(_keep_bin.reshape(1, _lh * _lw, 1))
+                _approved_latent_mode = "semantic"
+                logger.info(
+                    "[APPROVED_MASK_PREFLIGHT] Loaded %s -> grid=(%d,%d) protected_tokens=%d/%d (%.1f%%)",
+                    _approved_mask_path, _lw, _lh, int(_keep_bin.sum()), _lh * _lw, 100.0 * float(_keep_bin.mean()),
+                )
+                # Without this, the protected latents are encoded from
+                # `generation_input` -- the rough uniform composite, which has
+                # already painted plaid fabric and white holes over the chest
+                # braid and the bow. Protecting those pixels locks the damage
+                # in. The preservation source must be the untouched upload put
+                # through the SAME crop/pad/resize the approved mask goes
+                # through, so build it with the identical arguments used for
+                # `_source_ref_transform` and `person_conditioning`.
+                _preservation_source = self._source_identity_reference(
+                    original_person_pil,
+                    source_face.bbox,
+                    conditioning_width,
+                    conditioning_height,
+                    background_color=conditioning_bg_rgb,
+                    target_face_fraction=.32,
+                )
+                if _preservation_source.size != generation_input.size:
+                    # The approved mask is aligned with the same transform and
+                    # then resized to ``generation_input.size``; mirror that
+                    # exactly so source and mask never disagree by a pixel.
+                    _preservation_source = _preservation_source.resize(
+                        generation_input.size, Image.Resampling.LANCZOS,
+                    )
+                if save_intermediates:
+                    _preservation_source.save(
+                        OUTPUTS_DIR / f"{job_id}_preservation_source.png", format="PNG",
+                    )
+                logger.info(
+                    "[APPROVED_MASK_PREFLIGHT] Preservation source is the geometry-matched "
+                    "original upload %s, kept separate from the %s conditioning composite",
+                    _preservation_source.size, generation_input.size,
+                )
             output_path = self.qwen_edit_enhancer(
                 image_input=generation_input,
                 reference_images=qwen_garment_references,
@@ -15222,11 +15624,14 @@ class QwenEditPipeline:
                 return_raw_candidate=True,
                 fg_alpha=_job_fg_alpha,
                 conditioning_max_dimension=conditioning_dimension,
-                conditioning_pixel_budget=int(os.environ.get("VSOUL_SOURCE_PIXEL_BUDGET", "0") or 0) or (conditioning_dimension * conditioning_dimension),
+                conditioning_pixel_budget=conditioning_dimension * conditioning_dimension,
                 preserve_reference_aspect=True,
                 normalize_decoded_background=True,
                 edit_region_mask=generation_edit_region,
                 hard_protect_region_mask=generation_hard_identity_protection,
+                latent_keep_mask_tensor=_approved_keep_tensor,
+                latent_identity_mode=_approved_latent_mode,
+                source_portrait_image=_preservation_source,
             )
         # ``qwen_edit_enhancer`` returns its own pre-validation artifact
         # (``{job_id}_qwen_raw.png``) when return_raw_candidate is set, so
@@ -15376,23 +15781,50 @@ class QwenEditPipeline:
         debug_decoder_dir.mkdir(parents=True, exist_ok=True)
         debug_unmodified_path = debug_decoder_dir / f"{job_id}_decoder_unmodified.png"
         if os.environ.get("VSOUL_DIRECT_EXPORT", "1") == "1":
-            from pipelines.uniform_review import export_direct_decoder_portrait
+            from pipelines.uniform_review import composite_final_birefnet_background, export_direct_decoder_portrait
+            _bg_comp_meta = {"applied": False, "enabled": False}
+            if os.environ.get("VSOUL_FINAL_BG_COMPOSITE", "0") == "1":
+                generated_candidate, _bg_comp_meta = composite_final_birefnet_background(
+                    generated_candidate,
+                    target_bg_rgb=tuple(int(c) for c in qwen_bg_rgb),
+                )
+                _bg_comp_meta["enabled"] = True
+            _exported_portrait = export_direct_decoder_portrait(generated_candidate, (width, height))
             _qg = validate_uniform_candidate_quality(
                 person_pil,
-                generated_candidate,
+                _exported_portrait,
                 target_bg_rgb=tuple(int(c) for c in qwen_bg_rgb),
                 target_badge_policy=_badge_policy,
             )
+            if not _qg.get("identity", {}).get("accepted"):
+                _fallback_portrait = export_direct_decoder_portrait(
+                    generated_candidate, (width, height), face_aware=False,
+                )
+                _fallback_qg = validate_uniform_candidate_quality(
+                    person_pil,
+                    _fallback_portrait,
+                    target_bg_rgb=tuple(int(c) for c in qwen_bg_rgb),
+                    target_badge_policy=_badge_policy,
+                )
+                if _fallback_qg.get("identity", {}).get("accepted"):
+                    logger.info("[DIRECT_EXPORT] Face-aware crop failed identity; fell back to original aspect-preserving crop")
+                    _exported_portrait = _fallback_portrait
+                    _qg = _fallback_qg
+            if _bg_comp_meta.get("enabled") and not _bg_comp_meta.get("applied"):
+                _qg["requires_operator_review"] = True
+                _qg["accepted"] = False
+                _qg.setdefault("reasons", []).append(f"bg_composite_failed({_bg_comp_meta.get('error', 'unknown')})")
             if not _qg.get("accepted") and not _qg.get("requires_operator_review"):
                 raise RuntimeError(f"Direct-export quality gate rejected candidate: {_qg.get('reasons')}")
             _direct_out = OUTPUTS_DIR / f"{job_id}_uniform.png"
-            export_direct_decoder_portrait(generated_candidate, (width, height)).save(_direct_out, format="PNG")
+            _exported_portrait.save(_direct_out, format="PNG")
             (OUTPUTS_DIR / f"{job_id}_quality_gate.json").write_text(
                 json.dumps({
                     "job_id": job_id,
                     "output_path": str(_direct_out),
                     "quality_gate": _qg,
                     "direct_export": True,
+                    "bg_composite": _bg_comp_meta,
                 }, ensure_ascii=True, indent=2, default=_json_safe),
                 encoding="utf-8",
             )

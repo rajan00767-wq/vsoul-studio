@@ -22,7 +22,6 @@ from PIL import Image, ImageEnhance, ImageOps
 import cv2
 import numpy as np
 import torch
-import gradio as gr
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=UserWarning, module="torchvision")
@@ -1226,7 +1225,7 @@ def process_studio_master(
 # ─── Option 1: Bulk Restoration Handler ───────────────────────────────────────
 
 def process_bulk_restoration(
-    files: Optional[List[gr.FileData]],
+    files: Optional[List[Any]],
     engine_mode: str,
     passport_format: str,
     restore_old_photo: bool,
@@ -2055,238 +2054,213 @@ ul.options li.active,
 }
 """
 
-_vsoul_theme = gr.themes.Default(
-    primary_hue="amber",
-    secondary_hue="slate",
-    neutral_hue="slate",
-    font=[gr.themes.GoogleFont("Plus Jakarta Sans"), "sans-serif"],
-).set(
-    body_background_fill="#090b0e",
-    body_background_fill_dark="#090b0e",
-    background_fill_primary="#111419",
-    background_fill_primary_dark="#111419",
-    background_fill_secondary="#181d24",
-    background_fill_secondary_dark="#181d24",
-    border_color_primary="#5b6573",
-    input_background_fill="#1f252e",
-    input_background_fill_dark="#1f252e",
-    input_background_fill_focus="#252c36",
-    input_background_fill_focus_dark="#252c36",
-    input_border_color="#5b6573",
-    input_border_color_dark="#5b6573",
-    button_primary_background_fill="linear-gradient(135deg, #d4af37 0%, #9a7b20 100%)",
-    button_primary_background_fill_hover="linear-gradient(135deg, #e0c056 0%, #d4af37 100%)",
-    button_primary_text_color="#111111",
-    button_primary_text_color_hover="#000000",
-    block_title_text_color="#f0f3f6",
-    block_label_text_color="#e5e7eb",
-    body_text_color="#f0f3f6",
-    body_text_color_dark="#f0f3f6",
-    checkbox_label_text_color="#f0f3f6",
-    checkbox_label_text_color_dark="#f0f3f6",
-    checkbox_label_background_fill="#1f252e",
-    checkbox_label_background_fill_dark="#1f252e",
-)
+def build_demo():
+    # Only the standalone lab UI needs Gradio. The API imports the worker here.
+    import gradio as gr
 
-with gr.Blocks(title="Vsoul AI Studio") as demo:
-    gr.Markdown("<div class='main-title'>VSOUL</div>")
-    gr.Markdown(
-        "<div class='sub-title'>Photo studio — make a clear ID photo, or put a school uniform on a portrait</div>"
-    )
+    with gr.Blocks(title="Vsoul AI Studio") as demo:
+        gr.Markdown("<div class='main-title'>VSOUL</div>")
+        gr.Markdown(
+            "<div class='sub-title'>Photo studio — make a clear ID photo, or put a school uniform on a portrait</div>"
+        )
 
-    with gr.Tabs():
+        with gr.Tabs():
 
-        # 1. ENHANCE (matches index.html tab order)
-        with gr.TabItem("✦  Enhance"):
-            gr.Markdown(
-                "<div class='how-to'>"
-                "<span class='step-num'>1.</span> Upload a photo &nbsp;&nbsp;"
-                "<span class='step-num'>2.</span> Pick background and photo size &nbsp;&nbsp;"
-                "<span class='step-num'>3.</span> Click <b>Enhance portrait</b>"
-                "<br/>Best quality is slower. Use Fast if you only need a quick clean-up."
-                "</div>"
-            )
-            with gr.Row():
-                with gr.Column(scale=1):
-                    single_in = gr.Image(
+            # 1. ENHANCE (matches index.html tab order)
+            with gr.TabItem("✦  Enhance"):
+                gr.Markdown(
+                    "<div class='how-to'>"
+                    "<span class='step-num'>1.</span> Upload a photo &nbsp;&nbsp;"
+                    "<span class='step-num'>2.</span> Pick background and photo size &nbsp;&nbsp;"
+                    "<span class='step-num'>3.</span> Click <b>Enhance portrait</b>"
+                    "<br/>Best quality is slower. Use Fast if you only need a quick clean-up."
+                    "</div>"
+                )
+                with gr.Row():
+                    with gr.Column(scale=1):
+                        single_in = gr.Image(
+                            type="filepath",
+                            label="Your photo",
+                            sources=["upload", "clipboard"],
+                        )
+                        with gr.Row():
+                            single_bg_color = gr.Dropdown(
+                                choices=COLOR_CHOICES,
+                                value="Light Blue (School / Visa ID)",
+                                label="Background",
+                            )
+                            single_upscale = gr.Dropdown(
+                                choices=[1, 2, 4],
+                                value=2,
+                                label="Print size",
+                            )
+                        with gr.Row():
+                            single_passport_format = gr.Dropdown(
+                                choices=PASSPORT_FORMATS,
+                                value="Standard ICAO Passport (35 x 45 mm / 3.5 x 4.5 cm)",
+                                label="ID / passport size",
+                            )
+                            single_engine = gr.Radio(
+                                choices=[ENGINE_PORTRAIT_RECOMMENDED, ENGINE_PORTRAIT_FAST],
+                                value=ENGINE_PORTRAIT_RECOMMENDED,
+                                label="Quality",
+                            )
+                        single_btn = gr.Button("✦  Enhance portrait", variant="primary", size="lg")
+                        with gr.Accordion("More options (optional)", open=False):
+                            single_restore_old = gr.Checkbox(value=True, label="Fix old photo damage (scratches, fading)")
+                            single_studio_relight = gr.Checkbox(value=True, label="Soft studio lighting")
+                            single_gamma = gr.Slider(
+                                minimum=0.90, maximum=1.35, value=1.12, step=0.02, label="Brightness"
+                            )
+                            single_dress = gr.Checkbox(value=True, label="Smooth clothing fabric")
+                            single_jewels = gr.Checkbox(value=True, label="Sharpen jewellery")
+                            single_custom_hex = gr.Textbox(
+                                label="Custom background colour (only if you picked Custom)",
+                                placeholder="#FFFFFF",
+                                value="#FFFFFF",
+                            )
+                            single_qwen_prompt = gr.Textbox(
+                                label="Extra request (leave blank for a normal studio photo)",
+                                placeholder="Example: soft lighting, natural skin",
+                                lines=2,
+                            )
+                    with gr.Column(scale=1):
+                        single_out = gr.Image(type="filepath", label="Result — ready to download", interactive=False)
+                        single_status = gr.Textbox(label="Status", interactive=False)
+
+                single_btn.click(
+                    fn=process_single_enhance,
+                    inputs=[
+                        single_in, single_engine, single_passport_format, single_restore_old, single_studio_relight,
+                        single_bg_color, single_custom_hex, single_gamma, single_dress, single_jewels,
+                        single_upscale, single_qwen_prompt,
+                    ],
+                    outputs=[single_out, single_status],
+                )
+
+            # 2. UNIFORM
+            with gr.TabItem("👔  Uniform"):
+                gr.Markdown(
+                    "<div class='how-to'>"
+                    "<span class='step-num'>1.</span> Upload the student photo &nbsp;&nbsp;"
+                    "<span class='step-num'>2.</span> Upload the uniform photo &nbsp;&nbsp;"
+                    "<span class='step-num'>3.</span> Click <b>Put on uniform</b>"
+                    "<br/>Face and hair stay the same. Poor or off-pose photos are rebuilt as a studio camera portrait, then the uniform is worn on the body."
+                    "</div>"
+                )
+                with gr.Row():
+                    uni_person = gr.Image(
                         type="filepath",
-                        label="Your photo",
+                        label="1. Student / person photo",
                         sources=["upload", "clipboard"],
                     )
-                    with gr.Row():
-                        single_bg_color = gr.Dropdown(
-                            choices=COLOR_CHOICES,
-                            value="Light Blue (School / Visa ID)",
-                            label="Background",
-                        )
-                        single_upscale = gr.Dropdown(
-                            choices=[1, 2, 4],
-                            value=2,
-                            label="Print size",
-                        )
-                    with gr.Row():
-                        single_passport_format = gr.Dropdown(
-                            choices=PASSPORT_FORMATS,
-                            value="Standard ICAO Passport (35 x 45 mm / 3.5 x 4.5 cm)",
-                            label="ID / passport size",
-                        )
-                        single_engine = gr.Radio(
-                            choices=[ENGINE_PORTRAIT_RECOMMENDED, ENGINE_PORTRAIT_FAST],
-                            value=ENGINE_PORTRAIT_RECOMMENDED,
-                            label="Quality",
-                        )
-                    single_btn = gr.Button("✦  Enhance portrait", variant="primary", size="lg")
-                    with gr.Accordion("More options (optional)", open=False):
-                        single_restore_old = gr.Checkbox(value=True, label="Fix old photo damage (scratches, fading)")
-                        single_studio_relight = gr.Checkbox(value=True, label="Soft studio lighting")
-                        single_gamma = gr.Slider(
-                            minimum=0.90, maximum=1.35, value=1.12, step=0.02, label="Brightness"
-                        )
-                        single_dress = gr.Checkbox(value=True, label="Smooth clothing fabric")
-                        single_jewels = gr.Checkbox(value=True, label="Sharpen jewellery")
-                        single_custom_hex = gr.Textbox(
-                            label="Custom background colour (only if you picked Custom)",
-                            placeholder="#FFFFFF",
-                            value="#FFFFFF",
-                        )
-                        single_qwen_prompt = gr.Textbox(
-                            label="Extra request (leave blank for a normal studio photo)",
-                            placeholder="Example: soft lighting, natural skin",
-                            lines=2,
-                        )
-                with gr.Column(scale=1):
-                    single_out = gr.Image(type="filepath", label="Result — ready to download", interactive=False)
-                    single_status = gr.Textbox(label="Status", interactive=False)
-
-            single_btn.click(
-                fn=process_single_enhance,
-                inputs=[
-                    single_in, single_engine, single_passport_format, single_restore_old, single_studio_relight,
-                    single_bg_color, single_custom_hex, single_gamma, single_dress, single_jewels,
-                    single_upscale, single_qwen_prompt,
-                ],
-                outputs=[single_out, single_status],
-            )
-
-        # 2. UNIFORM
-        with gr.TabItem("👔  Uniform"):
-            gr.Markdown(
-                "<div class='how-to'>"
-                "<span class='step-num'>1.</span> Upload the student photo &nbsp;&nbsp;"
-                "<span class='step-num'>2.</span> Upload the uniform photo &nbsp;&nbsp;"
-                "<span class='step-num'>3.</span> Click <b>Put on uniform</b>"
-                "<br/>Face and hair stay the same. Poor or off-pose photos are rebuilt as a studio camera portrait, then the uniform is worn on the body."
-                "</div>"
-            )
-            with gr.Row():
-                uni_person = gr.Image(
-                    type="filepath",
-                    label="1. Student / person photo",
-                    sources=["upload", "clipboard"],
-                )
-                uni_template = gr.Image(
-                    type="filepath",
-                    label="2. Uniform photo",
-                    sources=["upload", "clipboard"],
-                    image_mode=None,
-                )
-            with gr.Row():
-                uni_passport = gr.Dropdown(
-                    choices=PASSPORT_FORMATS,
-                    value="Standard ICAO Passport (35 x 45 mm / 3.5 x 4.5 cm)",
-                    label="ID / passport size",
-                )
-            uni_btn = gr.Button("👔  Put on uniform", variant="primary", size="lg")
-            uni_out = gr.Image(type="filepath", label="Result — ready to download", interactive=False)
-            uni_status = gr.Textbox(label="Status", interactive=False)
-
-            uni_btn.click(
-                fn=lambda person, uniform, passport: process_uniform_swap(
-                    person,
-                    uniform,
-                    "exact supplied uniform template",
-                    passport,
-                    "Qwen VL + Qwen Image Edit (20-Step)",
-                ),
-                inputs=[uni_person, uni_template, uni_passport],
-                outputs=[uni_out, uni_status],
-            )
-
-        # 3. BULK
-        with gr.TabItem("⊞  Bulk"):
-            gr.Markdown(
-                "<div class='how-to'>"
-                "<span class='step-num'>1.</span> Select many photos at once &nbsp;&nbsp;"
-                "<span class='step-num'>2.</span> Pick the same background and size for all &nbsp;&nbsp;"
-                "<span class='step-num'>3.</span> Click <b>Enhance all</b> — then download the ZIP"
-                "</div>"
-            )
-            with gr.Row():
-                with gr.Column(scale=1):
-                    bulk_files = gr.File(
-                        file_count="multiple",
-                        file_types=["image"],
-                        label="Drop or select photos",
+                    uni_template = gr.Image(
+                        type="filepath",
+                        label="2. Uniform photo",
+                        sources=["upload", "clipboard"],
+                        image_mode=None,
                     )
-                    with gr.Row():
-                        bulk_bg_color = gr.Dropdown(
-                            choices=COLOR_CHOICES,
-                            value="Light Blue (School / Visa ID)",
-                            label="Background",
-                        )
-                        bulk_upscale = gr.Dropdown(
-                            choices=[1, 2, 4],
-                            value=2,
-                            label="Print size",
-                        )
-                    with gr.Row():
-                        bulk_passport_format = gr.Dropdown(
-                            choices=PASSPORT_FORMATS,
-                            value="Standard ICAO Passport (35 x 45 mm / 3.5 x 4.5 cm)",
-                            label="ID / passport size",
-                        )
-                        bulk_engine = gr.Radio(
-                            choices=[ENGINE_PORTRAIT_RECOMMENDED, ENGINE_PORTRAIT_FAST],
-                            value=ENGINE_PORTRAIT_RECOMMENDED,
-                            label="Quality",
-                        )
-                    bulk_btn = gr.Button("✦  Enhance all", variant="primary", size="lg")
-                    with gr.Accordion("More options (optional)", open=False):
-                        bulk_restore_old = gr.Checkbox(value=True, label="Fix old photo damage")
-                        bulk_studio_relight = gr.Checkbox(value=True, label="Soft studio lighting")
-                        bulk_gamma = gr.Slider(
-                            minimum=0.90, maximum=1.35, value=1.12, step=0.02, label="Brightness"
-                        )
-                        bulk_dress = gr.Checkbox(value=True, label="Smooth clothing fabric")
-                        bulk_jewels = gr.Checkbox(value=True, label="Sharpen jewellery")
-                        bulk_custom_hex = gr.Textbox(
-                            label="Custom background colour",
-                            placeholder="#FFFFFF",
-                            value="#FFFFFF",
-                        )
-                with gr.Column(scale=1):
-                    bulk_gallery = gr.Gallery(
-                        label="Results",
-                        columns=3,
-                        height=420,
-                        object_fit="contain",
+                with gr.Row():
+                    uni_passport = gr.Dropdown(
+                        choices=PASSPORT_FORMATS,
+                        value="Standard ICAO Passport (35 x 45 mm / 3.5 x 4.5 cm)",
+                        label="ID / passport size",
                     )
-                    bulk_zip = gr.File(label="Download all (ZIP)", interactive=False)
-                    bulk_status = gr.Textbox(label="Status", interactive=False)
+                uni_btn = gr.Button("👔  Put on uniform", variant="primary", size="lg")
+                uni_out = gr.Image(type="filepath", label="Result — ready to download", interactive=False)
+                uni_status = gr.Textbox(label="Status", interactive=False)
 
-            bulk_btn.click(
-                fn=process_bulk_restoration,
-                inputs=[
-                    bulk_files, bulk_engine, bulk_passport_format, bulk_restore_old, bulk_studio_relight,
-                    bulk_bg_color, bulk_custom_hex, bulk_gamma, bulk_dress, bulk_jewels, bulk_upscale,
-                ],
-                outputs=[bulk_gallery, bulk_zip, bulk_status],
-            )
+                uni_btn.click(
+                    fn=lambda person, uniform, passport: process_uniform_swap(
+                        person,
+                        uniform,
+                        "exact supplied uniform template",
+                        passport,
+                        "Qwen VL + Qwen Image Edit (20-Step)",
+                    ),
+                    inputs=[uni_person, uni_template, uni_passport],
+                    outputs=[uni_out, uni_status],
+                )
+
+            # 3. BULK
+            with gr.TabItem("⊞  Bulk"):
+                gr.Markdown(
+                    "<div class='how-to'>"
+                    "<span class='step-num'>1.</span> Select many photos at once &nbsp;&nbsp;"
+                    "<span class='step-num'>2.</span> Pick the same background and size for all &nbsp;&nbsp;"
+                    "<span class='step-num'>3.</span> Click <b>Enhance all</b> — then download the ZIP"
+                    "</div>"
+                )
+                with gr.Row():
+                    with gr.Column(scale=1):
+                        bulk_files = gr.File(
+                            file_count="multiple",
+                            file_types=["image"],
+                            label="Drop or select photos",
+                        )
+                        with gr.Row():
+                            bulk_bg_color = gr.Dropdown(
+                                choices=COLOR_CHOICES,
+                                value="Light Blue (School / Visa ID)",
+                                label="Background",
+                            )
+                            bulk_upscale = gr.Dropdown(
+                                choices=[1, 2, 4],
+                                value=2,
+                                label="Print size",
+                            )
+                        with gr.Row():
+                            bulk_passport_format = gr.Dropdown(
+                                choices=PASSPORT_FORMATS,
+                                value="Standard ICAO Passport (35 x 45 mm / 3.5 x 4.5 cm)",
+                                label="ID / passport size",
+                            )
+                            bulk_engine = gr.Radio(
+                                choices=[ENGINE_PORTRAIT_RECOMMENDED, ENGINE_PORTRAIT_FAST],
+                                value=ENGINE_PORTRAIT_RECOMMENDED,
+                                label="Quality",
+                            )
+                        bulk_btn = gr.Button("✦  Enhance all", variant="primary", size="lg")
+                        with gr.Accordion("More options (optional)", open=False):
+                            bulk_restore_old = gr.Checkbox(value=True, label="Fix old photo damage")
+                            bulk_studio_relight = gr.Checkbox(value=True, label="Soft studio lighting")
+                            bulk_gamma = gr.Slider(
+                                minimum=0.90, maximum=1.35, value=1.12, step=0.02, label="Brightness"
+                            )
+                            bulk_dress = gr.Checkbox(value=True, label="Smooth clothing fabric")
+                            bulk_jewels = gr.Checkbox(value=True, label="Sharpen jewellery")
+                            bulk_custom_hex = gr.Textbox(
+                                label="Custom background colour",
+                                placeholder="#FFFFFF",
+                                value="#FFFFFF",
+                            )
+                    with gr.Column(scale=1):
+                        bulk_gallery = gr.Gallery(
+                            label="Results",
+                            columns=3,
+                            height=420,
+                            object_fit="contain",
+                        )
+                        bulk_zip = gr.File(label="Download all (ZIP)", interactive=False)
+                        bulk_status = gr.Textbox(label="Status", interactive=False)
+
+                bulk_btn.click(
+                    fn=process_bulk_restoration,
+                    inputs=[
+                        bulk_files, bulk_engine, bulk_passport_format, bulk_restore_old, bulk_studio_relight,
+                        bulk_bg_color, bulk_custom_hex, bulk_gamma, bulk_dress, bulk_jewels, bulk_upscale,
+                    ],
+                    outputs=[bulk_gallery, bulk_zip, bulk_status],
+                )
+
+    return demo
 
 if __name__ == "__main__":
+    import gradio as gr
     import uvicorn
     from main import app as fastapi_app
 
+    demo = build_demo()
     demo.queue(default_concurrency_limit=1)
     fastapi_app = gr.mount_gradio_app(fastapi_app, demo, path="/lab")
     uvicorn.run(fastapi_app, host="127.0.0.1", port=7860, log_level="info")

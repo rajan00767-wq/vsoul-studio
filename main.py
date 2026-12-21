@@ -15,13 +15,17 @@ from pathlib import Path
 import uvicorn
 from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from api import session_ownership
 from utils.job_eta import estimate_job_time
 from fastapi.responses import FileResponse
 from api.commercial_release import (
     RELEASE_BLOCK_REASON,
+    workflow_health,
+    run_health_check,
     require_internal_pilot_release,
     require_model_workflow_release,
+    require_offline_enhance_release,
+    require_qwen_enhance_release,
     require_queued_model_workflow_release,
 )
 
@@ -153,7 +157,14 @@ async def _cleanup_loop():
             logger.warning("[CLEANUP] Stuck-job sweep error: %s", e)
 
         # Purge old ZIP files
+        from api.delivery_routes import expire_archives
+        from api.client_uniform import expire_client_files
         zip_cutoff = time.time() - 86400
+        try:
+            expire_archives(zip_cutoff)
+            await asyncio.to_thread(expire_client_files, cutoff)
+        except OSError:
+            logger.warning("[CLEANUP] Unable to inspect managed portrait files")
         for f in OUTPUTS_DIR.iterdir():
             try:
                 if f.is_file() and f.name.startswith("zip_") and f.stat().st_mtime < zip_cutoff:
@@ -176,10 +187,45 @@ async def _execute_queued_job(job_id: str, job: dict):
 
     job_type = metadata.get("type", "orchestrator")
     lighting_preview = False
+    enhance_admitted = False
+    uniform_admitted = False
+    client_direct = False
 
     try:
         if LIVE_ONLY and (job_type != "uniform_swap" or metadata.get("engine") != "fashn_live_review"):
             raise ValueError("This server only executes live FASHN review jobs")
+        if job_type == "local_enhance":
+            from api import client_uniform
+            from local_enhance import render
+            if not client_uniform.eligible(job):
+                raise RuntimeError("Invalid local enhancement request")
+            enhance_admitted = True
+            def progress(percent, message):
+                current = _js.get_job(job_id, strict=True)
+                if not current or current.get("status") == "cancelled":
+                    raise JobCancelledError("Cancelled")
+                _js.update_job(job_id, strict=True, status="processing", stage="portrait_processing",
+                               progress=min(99, max(int(percent), current.get("progress",0))),
+                               message=message, _last_update=str(time.time()))
+                _js.worker_heartbeat(job_id, status="processing")
+            progress(3, "Preparing portrait…")
+            path = await asyncio.to_thread(render, job_id, job, progress)
+            await asyncio.to_thread(client_uniform.complete, _js, job_id, path,
+                                    job["original_filename"], job["owner_session_hash"])
+            return
+        if job_type == "uniform_swap":
+            await require_queued_model_workflow_release(job_type, metadata)
+            uniform_admitted = True
+            from api import client_uniform
+            if metadata.get("client_direct") is True:
+                if not client_uniform.eligible({**job, "metadata": metadata}):
+                    raise RuntimeError("This submission is no longer eligible for direct export.")
+                client_direct = True
+        if job_type == "offline_enhance":
+            await asyncio.to_thread(require_offline_enhance_release)
+        if job_type == "qwen_enhance":
+            require_qwen_enhance_release()
+            enhance_admitted = True
         if not LIVE_ONLY and job_type == "qwen_uniform_internal_qualification":
             from pipelines.qwen_uniform_qualification import run_qualification
 
@@ -245,6 +291,8 @@ async def _execute_queued_job(job_id: str, job: dict):
                 # generation. A cleared decision is recorded and falls through,
                 # so one eligible job still runs exactly one primary inference.
                 if decision in adaptive_lighting.TERMINAL_DECISIONS:
+                    if client_direct:
+                        raise RuntimeError("Please upload a clear portrait with even lighting.")
                     lighting_preview = True
                     _js.update_job(job_id, status="qualification_review", stage="qualification_review",
                                    progress=100, message=f"{decision}: {reason}",
@@ -256,9 +304,7 @@ async def _execute_queued_job(job_id: str, job: dict):
                 if corrected:
                     job = {**job, "input_path": corrected}
         if job_type == "offline_enhance":
-            # Offline Enhance is CPU-only over already-cleared artifacts and
-            # never touches Qwen. The direct BackgroundTasks route runs the
-            # identical function, so both paths produce the same deliverable.
+            # The shared background task also checks admission before rendering.
             from api.routes import _run_offline_enhance
             from pipelines.offline_enhance import backdrop_rgb
 
@@ -270,7 +316,8 @@ async def _execute_queued_job(job_id: str, job: dict):
             return
         if not LIVE_ONLY and job_type not in ("qwen_enhance", "uniform_swap"):
             raise RuntimeError(RELEASE_BLOCK_REASON)
-        await require_queued_model_workflow_release(job_type, metadata)
+        if not uniform_admitted:
+            await require_queued_model_workflow_release(job_type, metadata)
         loop = asyncio.get_running_loop()
         _cached_fix = (
             _v13_3_44_finishing.resolve_authorized_cached_fixture(
@@ -461,6 +508,8 @@ async def _execute_queued_job(job_id: str, job: dict):
                         _src_rgb, job.get("analysis") if isinstance(job.get("analysis"), dict) else None
                     )
                     if not _qgate["allow_qwen"]:
+                        if client_direct:
+                            raise ValueError("Please upload a clear, front-facing portrait.")
                         _msg = "; ".join(_qgate["reasons"])
                         _js.update_job(job_id, status="needs_review", stage="needs_review", message=_msg)
                         logger.info("[V13_3_44_GATE] job=%s blocked=%s reasons=%s", job_id, _qgate["disposition"], _msg)
@@ -477,6 +526,8 @@ async def _execute_queued_job(job_id: str, job: dict):
                     )
                     logger.info("[V13_3_44_PROMPT] job=%s plan=%s prompt=%s", job_id, _cplan, config.positive_prompt)
                 except Exception as _pe:
+                    if client_direct:
+                        raise
                     logger.warning("[V13_3_44_PROMPT] fallback: %s", _pe)
             logger.info(
                 "[QUEUE_WORKER] Uniform swap job=%s config: strategy=%s, latent_lock=%s, rgb_rest=%s, steps=%d, res=%s, bg=%s",
@@ -504,6 +555,7 @@ async def _execute_queued_job(job_id: str, job: dict):
 
             studio_uniform = _p2.is_phase2_planner_enabled() or metadata.get("engine") == "qwen-image-edit"
             neck_review = {"status": "REVIEW_REQUIRED", "reason": "neck_compositing_not_evaluated"}
+
 
             def _run_uniform_job():
                 if studio_uniform:
@@ -533,7 +585,8 @@ async def _execute_queued_job(job_id: str, job: dict):
                             collar_type=config.collar_type,
                             size=(int(metadata.get("width") or 600), int(metadata.get("height") or 800)),
                             progress_callback=_cb,
-                            review_details=neck_review,
+                            review_details=None if client_direct else neck_review,
+                            **({"client_direct": True, "direct_seed": metadata.get("seed")} if client_direct else {}),
                             pilot_directory=pilot_directory,
                             reference_sha256=reference_sha256,
                             **provider_options,
@@ -551,6 +604,8 @@ async def _execute_queued_job(job_id: str, job: dict):
             try:
                 delivery_res = await loop.run_in_executor(None, _run_uniform_job)
             except AwaitingStudioSemanticReview as exc:
+                if client_direct:
+                    raise RuntimeError("Unable to fit the uniform. Try a different portrait or uniform reference.") from exc
                 if (_js.get_job(job_id) or {}).get("status") != "cancelled":
                     manifest = Path("scratch/uniform_qualification") / job_id / "pilot_artifacts" / "manifest.json"
                     _js.update_job(job_id, status="needs_review", stage="awaiting_semantic_review", progress=100,
@@ -561,6 +616,8 @@ async def _execute_queued_job(job_id: str, job: dict):
                                    defects=[str(exc)])
                 return
             except StudioNeckPreflightReview as exc:
+                if client_direct:
+                    raise RuntimeError("Unable to fit the uniform. Try a different portrait or uniform reference.") from exc
                 from api.school_id_review import record_uniform_review_candidate
 
                 record_uniform_review_candidate(_js, job_id, None, orig_name,
@@ -570,8 +627,13 @@ async def _execute_queued_job(job_id: str, job: dict):
                 raise RuntimeError("Qwen Image Edit uniform swap failed")
 
             if studio_uniform:
+                if client_direct:
+                    from skin_finish import finish_local
+                    await asyncio.to_thread(finish_local, person_path, delivery_res)
+                    await asyncio.to_thread(client_uniform.complete, _js, job_id, delivery_res,
+                                            orig_name, job["owner_session_hash"])
+                    return
                 from api.school_id_review import record_uniform_review_candidate
-
                 record_uniform_review_candidate(_js, job_id, delivery_res, orig_name, neck_review=neck_review)
                 return
 
@@ -828,6 +890,12 @@ async def _execute_queued_job(job_id: str, job: dict):
         _js.remove_from_queue(job_id)
         if (_js.get_job(job_id) or {}).get("status") == "cancelled":
             return
+        if metadata.get("client_direct") is True:
+            _js.update_job(job_id, strict=True, status="failed", stage="failed", progress=0,
+                           output_path="", result_url="", completed_at=str(time.time()),
+                           message=("Enhancement failed. Use a clear, front-facing portrait." if job_type == "local_enhance" else "Portrait could not be completed. Check the portrait and uniform and retry."),
+                           error_message="No finished portrait was produced.")
+            return
         _js.update_job(
             job_id,
             status="failed",
@@ -844,7 +912,7 @@ async def _execute_queued_job(job_id: str, job: dict):
         # diffusion and was the original cause of the cross-job OOM this
         # cleanup exists for (see _release_cuda_between_jobs docstring) --
         # it was never actually covered by this guard.
-        if not LIVE_ONLY and job_type in ("qwen_enhance", "uniform_swap") and not lighting_preview:
+        if not LIVE_ONLY and (enhance_admitted or uniform_admitted) and not lighting_preview:
             _release_cuda_between_jobs(job_id)
 
 
@@ -970,9 +1038,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
-app.mount("/outputs", StaticFiles(directory="outputs"), name="outputs")
-
+# User files are served through session-checked download routes only.
 
 @app.get("/")
 async def serve_frontend():
@@ -980,7 +1046,7 @@ async def serve_frontend():
     # development. Chrome can otherwise keep a stale/empty renderer document
     # across a server restart while health polling continues successfully.
     # Always serve the current file and force revalidation of the page itself;
-    # generated images remain independently cacheable under /outputs.
+    # portrait downloads are private.
     return FileResponse(
         "index.html",
         headers={
@@ -992,8 +1058,6 @@ async def serve_frontend():
 
 
 app.include_router(api_router, prefix="/api")
-from api.private_review import router as private_review_router
-# app.include_router(private_review_router, prefix="/api")  # Removed Private Operator Review
 
 
 # ─── WebSocket: stream job progress from Redis ────────────────────────────────
@@ -1013,7 +1077,7 @@ async def websocket_endpoint(websocket: WebSocket, job_id: str):
         for _ in range(500):   # max ~12.5 minutes
             job = await loop.run_in_executor(None, _js.get_job, job_id)
 
-            if not job:
+            if not job or not session_ownership.visible_to(websocket, job):
                 await websocket.send_json({"type": "error", "message": "Job not found"})
                 break
 
@@ -1031,8 +1095,7 @@ async def websocket_endpoint(websocket: WebSocket, job_id: str):
 
                 if status == "done":
                     payload["type"]        = "complete"
-                    payload["output_path"] = job.get("output_path", "")
-                    payload["output_url"]  = job.get("result_url") or ("/" + job.get("output_path", "") if job.get("output_path") else "")
+                    payload["output_url"] = f"/api/download/{job_id}"
                 elif status in ("failed", "timeout"):
                     payload["type"]    = "error"
                     payload["message"] = job.get("error_message") or job.get("message", "Enhancement failed. Retry?")
@@ -1064,16 +1127,21 @@ async def websocket_endpoint(websocket: WebSocket, job_id: str):
 
 @app.get("/health")
 async def health_check():
+    return await run_health_check(_read_health)
+
+
+def _read_health():
+    redis_ok = _js.health_check()
+    gpu = _check_gpu()
     return {
         "status":       "ok",
-        "server_status": "healthy" if _js.health_check() else "degraded",
+        "server_status": "healthy" if redis_ok else "degraded",
         "timestamp":    time.time(),
         "version":      "2.0.0",
-        "qwen_enhance_enabled": not LIVE_ONLY,
-        "offline_enhance_enabled": not LIVE_ONLY,
-        "gpu_available": _check_gpu(),
+        **workflow_health(redis_ok, gpu, live_only=LIVE_ONLY),
+        "gpu_available": gpu,
         "models_loaded": _check_models(),
-        "redis":        _js.health_check(),
+        "redis":        redis_ok,
         "queue_length": _js.queue_length(),
         "active_workers": _js.active_workers(),
         "max_workers": int(__import__("os").getenv("AI_MAX_WORKERS", "1")),

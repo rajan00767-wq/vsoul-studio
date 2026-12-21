@@ -85,7 +85,7 @@ def pattern_continuity(
 
 
 def lattice_membership(
-    gray: np.ndarray, region: np.ndarray, garment: np.ndarray, tol: float = 0.22
+    gray: np.ndarray, region: np.ndarray, garment: np.ndarray, tol: float = 0.30
 ) -> Dict[str, float]:
     """Is `region` positioned on the repeating lattice of the garment's pattern?
 
@@ -121,11 +121,22 @@ def lattice_membership(
         if ac[0] <= 0:
             return None
         ac = ac / ac[0]
-        # First clear secondary peak beyond a few samples is the period.
-        for lag in range(6, min(len(ac) - 1, 160)):
-            if ac[lag] > 0.35 and ac[lag] >= ac[lag - 1] and ac[lag] >= ac[lag + 1]:
-                return lag
-        return None
+        # Select the strongest clear secondary peak, not the first one. A
+        # broad check stripe can produce a smaller local peak at its width
+        # (8px in the checked-garment fixture) before the actual repeat peak
+        # (20px). Taking the first peak mistakes stripe width for pattern
+        # period and makes a thin candidate disagree with its garment even
+        # when both show the same repeated pattern.
+        peaks = [
+            (float(ac[lag]), lag)
+            for lag in range(6, min(len(ac) - 1, 160))
+            if ac[lag] > 0.35
+            and ac[lag] >= ac[lag - 1]
+            and ac[lag] >= ac[lag + 1]
+        ]
+        if not peaks:
+            return None
+        return max(peaks, key=lambda item: (item[0], -item[1]))[1]
 
     rows = np.abs(gy[y0:y1 + 1, x0:x1 + 1])
     cols = np.abs(gx[y0:y1 + 1, x0:x1 + 1])
@@ -138,6 +149,10 @@ def lattice_membership(
 
     rys, rxs = np.where(region)
     cy, cx = float(rys.mean()) - y0, float(rxs.mean()) - x0
+    rys2, rxs2 = np.where(region)
+    ry0, ry1 = int(rys2.min()), int(rys2.max())
+    rx0, rx1 = int(rxs2.min()), int(rxs2.max())
+    region_height, region_width = ry1 - ry0 + 1, rx1 - rx0 + 1
 
     def phase_fit(centre: float, period: Optional[int], profile: np.ndarray) -> Optional[float]:
         if period is None or period <= 0:
@@ -148,8 +163,19 @@ def lattice_membership(
         # Distance to the nearest lattice line, in period units (0 = on-lattice).
         return float(min(frac, 1.0 - frac))
 
-    fits = [f for f in (phase_fit(cy, py, row_prof), phase_fit(cx, px, col_prof))
-            if f is not None]
+    # A short region cannot establish phase on an axis it does not span for
+    # at least three repeats. Including that unsupported axis diluted a valid
+    # horizontal match for the 72x15 checked-garment strip (the region has 3+
+    # horizontal repeats but less than one vertical repeat).
+    fits = []
+    if py and region_height >= 3 * py:
+        fit = phase_fit(cy, py, row_prof)
+        if fit is not None:
+            fits.append(fit)
+    if px and region_width >= 3 * px:
+        fit = phase_fit(cx, px, col_prof)
+        if fit is not None:
+            fits.append(fit)
     if not fits:
         return {"membership": 0.0, "measurable": 0.0,
                 "period_y": py or 0, "period_x": px or 0}
@@ -163,9 +189,6 @@ def lattice_membership(
     # threshold. An object is part of the garment's pattern only if its OWN
     # interior carries that pattern's period too. Require the region to repeat
     # at the garment's period before charging it as lattice.
-    rys2, rxs2 = np.where(region)
-    ry0, ry1 = int(rys2.min()), int(rys2.max())
-    rx0, rx1 = int(rxs2.min()), int(rxs2.max())
     region_repeats = 0.0
     if (ry1 - ry0) >= 3 * (py or 10**9) or (rx1 - rx0) >= 3 * (px or 10**9):
         rmask = region[ry0:ry1 + 1, rx0:rx1 + 1]

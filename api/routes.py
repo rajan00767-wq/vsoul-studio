@@ -9,12 +9,19 @@ import os
 import io
 import time
 import asyncio
+import hashlib
 from pathlib import Path
 from typing import Optional, List
 
-from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request, Depends
-from api.commercial_release import require_internal_pilot_release, require_model_workflow_release, require_legacy_workflow_release
+from fastapi import APIRouter, File, UploadFile, Form, HTTPException, BackgroundTasks, Request, Depends, Response
+from api import session_ownership
+from api.commercial_release import (
+    workflow_health, run_health_check, require_internal_pilot_release, require_model_workflow_release,
+    require_legacy_workflow_release, require_offline_enhance_release,
+    require_qwen_enhance_release, require_public_prerequisites,
+)
 from api.delivery_routes import router as delivery_router
+from api.pilot_routes import router as pilot_router
 from api.uniform_submission import uniform_batch, uniform_swap
 from utils.job_eta import estimate_job_time
 from fastapi.responses import FileResponse, JSONResponse
@@ -26,6 +33,7 @@ import job_store as _js
 logger = get_logger(__name__)
 router = APIRouter()
 router.include_router(delivery_router)
+router.include_router(pilot_router)
 
 UPLOADS_DIR = Path("uploads")
 OUTPUTS_DIR = Path("outputs")
@@ -88,8 +96,7 @@ class EnhanceRequest(BaseModel):
 
 # ─── Health ───────────────────────────────────────────────────────────────────
 
-@router.get("/health")
-async def api_health():
+def _gpu_info():
     try:
         import torch as _torch
         if _torch.cuda.is_available():
@@ -101,6 +108,16 @@ async def api_health():
             gpu = {"available": False, "type": "cpu", "name": "CPU only"}
     except ImportError:
         gpu = {"available": False, "type": "unknown", "name": "torch not installed"}
+    return gpu
+
+
+@router.get("/health")
+async def api_health():
+    return await run_health_check(_read_api_health)
+
+
+def _read_api_health():
+    gpu = _gpu_info()
     counts  = _js.job_counts()
     avg_t   = _js.average_processing_time()
     queued  = counts.get("queued", 0)
@@ -114,8 +131,7 @@ async def api_health():
         # outage saw a false-healthy signal. Mirrors main.py's /health.
         "status": "ok",
         "server_status": "healthy" if redis_ok else "degraded",
-        "qwen_enhance_enabled": True,
-        "offline_enhance_enabled": True,
+        **workflow_health(redis_ok, gpu["type"] == "cuda"),
         "timestamp": time.time(),
         "version": "2.0.0",
         "gpu": gpu,
@@ -385,19 +401,19 @@ async def bulk_upload(
 
 
 @router.get("/bulk/status")
-async def bulk_status(ids: str):
+async def bulk_status(request: Request, ids: str):
     """Poll many jobs in one call: /api/bulk/status?ids=id1,id2,id3"""
     job_ids = [i.strip() for i in ids.split(",") if i.strip()]
     loop = asyncio.get_event_loop()
     results = []
     for jid in job_ids:
         job = await loop.run_in_executor(None, _js.get_job, jid)
-        if not job:
+        if not job or not session_ownership.visible_to(request, job):
             results.append({"job_id": jid, "status": "not_found"})
         else:
             results.append({
                 "job_id": jid, "status": job.get("status"), "progress": job.get("progress"),
-                "message": job.get("message"), "output_path": job.get("output_path"),
+                "message": job.get("message"), "result_url": session_ownership.public_status(job, jid).get("result_url"),
                 **estimate_job_time(
                     job,
                     await loop.run_in_executor(None, _js.queue_position, jid)
@@ -411,10 +427,12 @@ async def bulk_status(ids: str):
 # ─── Job Status ───────────────────────────────────────────────────────────────
 
 @router.post("/jobs/{job_id}/cancel")
-async def cancel_job(job_id: str):
+async def cancel_job(job_id: str, request: Request):
     loop = asyncio.get_event_loop()
     job  = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
+        raise HTTPException(404, f"Job {job_id} not found")
+    if not session_ownership.require_ownership(request.cookies.get(session_ownership.COOKIE_NAME), job):
         raise HTTPException(404, f"Job {job_id} not found")
     terminal = {"done", "failed", "timeout", "cancelled"}
     if job.get("status") in terminal:
@@ -427,12 +445,20 @@ async def cancel_job(job_id: str):
 
 
 @router.post("/jobs/{job_id}/retry")
-async def retry_job(job_id: str):
+async def retry_job(job_id: str, request: Request):
     loop = asyncio.get_event_loop()
     job = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
         raise HTTPException(404, f"Job {job_id} not found")
-    if (job.get("metadata") or {}).get("type") != "qwen_enhance":
+    if not session_ownership.require_ownership(request.cookies.get(session_ownership.COOKIE_NAME), job):
+        raise HTTPException(404, f"Job {job_id} not found")
+    job_type = (job.get("metadata") or {}).get("type")
+    if job_type == "offline_enhance":
+        await asyncio.to_thread(require_offline_enhance_release)
+    elif job_type == "qwen_enhance":
+        require_qwen_enhance_release()
+        await asyncio.to_thread(require_public_prerequisites)
+    else:
         await require_model_workflow_release()
     if int(job.get("retry_count") or 0) >= 2:
         raise HTTPException(409, "This job has already been retried twice")
@@ -457,21 +483,21 @@ async def admin_cleanup():
 
 
 @router.get("/jobs", response_model=List[dict])
-async def list_jobs(limit: int = 20):
+async def list_jobs(request: Request, limit: int = 20):
     loop = asyncio.get_event_loop()
     all_ids = await loop.run_in_executor(None, _js.scan_all_jobs)
     jobs_out = []
     for jid in all_ids[-limit:]:
         j = await loop.run_in_executor(None, _js.get_job, jid)
-        if j:
-            jobs_out.append({k: v for k, v in j.items() if not k.startswith("_")})
+        if j and session_ownership.visible_to(request, j):
+            jobs_out.append(session_ownership.public_status(j, jid))
     return jobs_out
 
 
 # ─── Download ─────────────────────────────────────────────────────────────────
 
 @router.get("/download/{job_id}")
-async def download_result(job_id: str):
+async def download_result(job_id: str, request: Request):
     loop = asyncio.get_event_loop()
     job = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
@@ -485,6 +511,8 @@ async def download_result(job_id: str):
             metadata = {}
     if job.get("private_qualification") or metadata.get("type") == "qwen_uniform_internal_qualification":
         raise HTTPException(404, "Private result not found")
+    if not session_ownership.require_ownership(request.cookies.get(session_ownership.COOKIE_NAME), job):
+        raise HTTPException(404, "Job not found")
     if job["status"] != "done":
         raise HTTPException(400, f"Job not complete. Status: {job['status']}")
 
@@ -492,14 +520,24 @@ async def download_result(job_id: str):
     if not output_path.exists():
         raise HTTPException(404, "Output file not found")
 
+    # Delivery integrity (Session 36): re-verify against the SHA-256
+    # recorded at approval time (api/school_id_review.py's
+    # approve_reviewed_job) and serve exactly the bytes that passed --
+    # one read, used for both the check and the response, so a file
+    # modified or swapped after approval is never delivered.
+    data = output_path.read_bytes()
+    expected_sha256 = session_ownership.approved_sha256(job)
+    if expected_sha256 and hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise HTTPException(409, "Approved artifact integrity check failed")
+
     original_name = job.get("original_filename") or job.get("metadata", {}).get("original_filename", "")
     stem = Path(original_name).stem if original_name else job_id[:8]
-    return FileResponse(path=str(output_path), media_type="image/png",
-                        filename=f"{stem}.png")
+    return Response(content=data, media_type="image/png",
+                     headers={"Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="{stem}.png"'})
 
 
 @router.get("/download/{job_id}/jpg")
-async def download_result_jpg(job_id: str):
+async def download_result_jpg(job_id: str, request: Request):
     loop = asyncio.get_event_loop()
     job = await loop.run_in_executor(None, _js.get_job, job_id)
     if not job:
@@ -513,11 +551,15 @@ async def download_result_jpg(job_id: str):
             metadata = {}
     if job.get("private_qualification") or metadata.get("type") == "qwen_uniform_internal_qualification":
         raise HTTPException(404, "Private result not found")
+    if not session_ownership.require_ownership(request.cookies.get(session_ownership.COOKIE_NAME), job):
+        raise HTTPException(404, "Job not found")
     if job["status"] != "done":
         raise HTTPException(400, f"Job not complete. Status: {job['status']}")
 
-    jpg_path = Path(job.get("output_jpg_path", ""))
-    if not jpg_path.exists():
+    if session_ownership.is_normal_studio_job(job):
+        raise HTTPException(404, "Use the verified PNG download")
+    jpg_path = Path(job.get("output_jpg_path") or Path(job["output_path"]).with_suffix(".jpg"))
+    if not jpg_path.is_file():
         jpg_path = Path(job["output_path"]).with_suffix(".jpg")
     if not jpg_path.exists():
         raise HTTPException(404, "JPEG output not found")
@@ -667,12 +709,17 @@ async def run_uniform_pipeline(job_id: str, person_path: str, uniform_path: str,
 
 
 def _run_offline_enhance(job_id: str, source: Path, background: tuple[int, int, int], scale: int) -> None:
-    from pipelines.offline_enhance import render_offline_portrait
-
     destination = OUTPUTS_DIR / f"{job_id}.png"
     if (_js.get_job(job_id) or {}).get("status") == "cancelled":
         return
     try:
+        require_offline_enhance_release()
+    except HTTPException as exc:
+        _js.update_job(job_id, status="failed", stage="failed", progress=0,
+                       message="Offline enhancement unavailable", error_message=str(exc.detail))
+        return
+    try:
+        from pipelines.offline_enhance import render_offline_portrait
         _js.update_job(job_id, status="processing", stage="portrait_processing",
                        progress=10, message="Enhancing locally with optical restoration")
         render_offline_portrait(source, destination, background, scale)
@@ -714,6 +761,17 @@ async def api_qwen_enhance(
     if selected_mode not in {"qwen", "offline"}:
         raise HTTPException(400, "Enhance mode must be either offline or qwen.")
     offline = selected_mode == "offline"
+    if offline:
+        await asyncio.to_thread(require_offline_enhance_release)
+    else:
+        require_qwen_enhance_release()
+        await asyncio.to_thread(require_public_prerequisites)
+    health = await run_health_check(
+        lambda: workflow_health(_js.health_check(), not offline and _gpu_info()["type"] == "cuda")
+    )
+    status = health["workflow_readiness"][selected_mode + "_enhance"]
+    if status != "ready":
+        raise HTTPException(503, "Enhancement is unavailable. Please contact the operator. No new photo is needed.")
 
     content = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(content) > _MAX_UPLOAD_BYTES:
@@ -832,76 +890,13 @@ async def api_qwen_uniform_swap(
     seed: Optional[int] = Form(None),
     collar_type: str = Form("UNKNOWN"),
     request: Request = None,
+    response: Response = None,
 ):
-    """
-    Qwen Formal School Uniform Swap with FIFO Queue:
-    - Enqueues job and executes strictly 1-by-1 sequentially.
-    """
-    q_len = _js.queue_length()
-    if q_len >= _MAX_QUEUE_LENGTH:
-        raise HTTPException(503,
-            f"Server queue is full ({q_len} jobs). Please try again in a few minutes.")
-
-    job_id = f"qwen_unif_{uuid.uuid4().hex[:8]}"
-    content = await file.read()
-    if len(content) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Person image exceeds 20MB limit")
-
-    if not uniform_template or not uniform_template.filename:
-        raise HTTPException(400, "Uniform template image is mandatory for Uniform Swap.")
-
-    u_content = await uniform_template.read()
-    if len(u_content) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Uniform template image exceeds 20MB limit")
-
-    person_path = UPLOADS_DIR / f"{job_id}_{file.filename}"
-    with open(person_path, "wb") as f:
-        f.write(content)
-
-    u_path = UPLOADS_DIR / f"{job_id}_custom_template_{uniform_template.filename}"
-    with open(u_path, "wb") as f:
-        f.write(u_content)
-
-    orig_stem = Path(file.filename or "student").stem
-    job_data = {
-        "job_id": job_id,
-        "status": "queued",
-        "stage": "queued",
-        "progress": 0,
-        "message": "Queued for uniform swap",
-        "input_path": str(person_path),
-        "output_path": None,
-        "original_filename": file.filename or "photo.png",
-        "metadata": {
-            "type": "uniform_swap",
-            "engine": "qwen-image-edit",
-            "collar_type": collar_type if isinstance(collar_type, str) else "UNKNOWN",
-            "uniform_path": str(u_path),
-            "bg_color": bg_color,
-            "generation_mode": generation_mode,
-            "width": width,
-            "height": height,
-            "conditioning_strategy": strategy or "original_baseline",
-            "latent_identity_lock": latent_lock or "off",
-            "rgb_identity_restoration": rgb_restoration or "adaptive",
-            "seed": seed if seed is not None else 42,
-            "download_name": f"{orig_stem}_uniform.jpg",
-        },
-        "_ts": time.time(),
-    }
-
-    _js.create_job(job_id, job_data)
-    queue_pos = _js.push_to_queue_priority(job_id, priority if priority in ("high", "normal", "bulk") else "normal")
-
-    logger.info("[QUEUE_ENQUEUED] Qwen Uniform job=%s (pos #%d)", job_id, queue_pos)
-
-    base = str(request.base_url).rstrip("/") if request else ""
-    return {
-        "job_id": job_id,
-        "status": "queued",
-        "queue_position": queue_pos,
-        "message": f"Uniform swap queued — position #{queue_pos} in queue",
-        "poll_url": f"{base}/api/job/{job_id}",
-        "output_url": "",
-        "filename": "",
-    }
+    """Use the same owner cookie, intake and broker policy as /uniform."""
+    result = await uniform_swap(
+        file, uniform_template, bg_color, "qwen-image-edit", generation_mode,
+        width=width, height=height, strategy=strategy, latent_lock=latent_lock,
+        rgb_restoration=rgb_restoration, school_id_profile=None, collar_type=collar_type,
+        request=request, response=response, priority=priority, seed=42 if seed is None else seed,
+    )
+    return {**result, "output_url": "", "filename": ""}

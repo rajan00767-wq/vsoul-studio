@@ -219,6 +219,34 @@ def detect_colored_edge_halo(
     }
 
 
+def constrain_skin_backdrop_edge(rgb, skin_alpha, matte, source_background):
+    """Keep the semantic skin plate from making source backdrop opaque."""
+    if source_background is None:
+        return rgb, skin_alpha
+    background = np.asarray(source_background, dtype=np.float32)
+    distance = np.linalg.norm(rgb.astype(np.float32) - background, axis=2)
+    # The matte transition is independent evidence of mixed foreground. Near
+    # backdrop-coloured samples may also sit wholly outside the person matte.
+    mixed = (matte < 224) & (skin_alpha > matte) & (
+        (distance < 55) | ((matte >= 24) & (distance < 110))
+    )
+    if not mixed.any():
+        return rgb, skin_alpha
+    cleaned = rgb.copy()
+    alpha = skin_alpha.copy()
+    opacity = matte[mixed].astype(np.float32) / 255.0
+    observed = rgb[mixed].astype(np.float32)
+    recovered = (observed - (1.0 - opacity[:, None]) * background) / np.maximum(
+        opacity[:, None], 0.12,
+    )
+    stable = opacity >= 0.12
+    cleaned[mixed] = np.where(
+        stable[:, None], np.rint(recovered).clip(0, 255), observed,
+    ).astype(np.uint8)
+    alpha[mixed] = matte[mixed]
+    return cleaned, alpha
+
+
 def decontaminate_edges(
     composite_rgb: np.ndarray,
     alpha: np.ndarray,

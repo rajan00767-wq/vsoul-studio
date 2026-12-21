@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import io
 import os
 import pathlib
+from time import perf_counter
 from typing import Any
 
 import cv2
 import numpy as np
 from PIL import Image
+
+from pipelines.texture_clipping import assess_region_detail, region_genuinely_lost
 
 
 def validate_v13_3_44_generation_config(config: Any) -> None:
@@ -101,11 +105,13 @@ def canonical_composite_and_export(
     target_size: tuple[int, int] = (384, 480),
     dpi: tuple[int, int] = (240, 240),
     variants: tuple[str, ...] | None = None,
+    timings: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Canonical single-pass premultiplied resampling and quantized-alpha export."""
     if fg_rgb.shape[:2] != alpha_raw.shape[:2]:
         raise ValueError("FOREGROUND_REVIEW_REQUIRED: foreground and alpha dimensions mismatch")
 
+    started = perf_counter()
     alpha_f = normalize_alpha(alpha_raw)
     adj_box = enforce_aspect_ratio(crop_box, target_size=target_size)
     fg_crop = crop_with_pad(fg_rgb, adj_box).astype(np.float32)
@@ -117,31 +123,59 @@ def canonical_composite_and_export(
 
     a_u8 = np.clip(np.round(a_out * 255.0), 0, 255).astype(np.uint8)
     a_q = a_u8.astype(np.float32) / 255.0
+    # Recovered in float, at full precision, for use in the opaque-backdrop
+    # composite below. Session 63: an earlier version of this recovery
+    # rounded/clipped straight_rgb to uint8 HERE, before the composite blend
+    # -- that premature 8-bit quantization is what visibly speckled fine/curly
+    # hair edges (partial-alpha pixels where division amplifies any tiny
+    # premul_out/a_out mismatch left by LANCZOS4 resampling the two
+    # independently). Blending in float and quantizing only the final output
+    # (below) keeps the same exact-cancellation safety this always had: at
+    # a_q == 0 (fully transparent, including the clipped post-ringing case),
+    # a_q * recovered_float is exactly 0 regardless of how large/noisy
+    # recovered_float is, so the composite is still exactly the backdrop
+    # colour there -- confirmed by test_export_preserves_matte_and_dpi.
+    recovered_float = premul_out / np.maximum(a_out[..., None], 1e-4)
     straight_rgb = np.where(
-        a_q[..., None] > 0.0,
-        np.clip(np.round(premul_out / np.maximum(a_out[..., None], 1e-4)), 0, 255),
-        0,
+        a_q[..., None] > 0.0, np.clip(np.round(recovered_float), 0, 255), 0,
     ).astype(np.uint8)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     exported: dict[str, str] = {}
+
+    def save(image, path):
+        if timings is None:
+            image.save(path, dpi=dpi)
+            return
+        with io.BytesIO() as encoded:
+            begin = perf_counter()
+            image.save(encoded, format="PNG", dpi=dpi)
+            timings["png_encode"] = timings.get("png_encode", 0.) + perf_counter() - begin
+            begin = perf_counter()
+            path.write_bytes(encoded.getbuffer())
+            timings["final_write"] = timings.get("final_write", 0.) + perf_counter() - begin
+
     for bg_name, bg_col in bg_colors.items():
         if variants is not None and bg_name not in variants:
             continue
         bg = np.full((target_size[1], target_size[0], 3), bg_col, dtype=np.float32)
         comp = np.clip(
-            np.round(a_q[..., None] * straight_rgb.astype(np.float32) + (1.0 - a_q[..., None]) * bg),
+            np.round(a_q[..., None] * recovered_float + (1.0 - a_q[..., None]) * bg),
             0,
             255,
         ).astype(np.uint8)
         out_p = output_dir / f"{stem}_{bg_name}.png"
-        Image.fromarray(comp).save(out_p, dpi=dpi)
+        save(Image.fromarray(comp), out_p)
         exported[bg_name] = str(out_p)
 
     if variants is None or "transparent" in variants:
         trans_p = output_dir / f"{stem}_transparent.png"
-        Image.fromarray(np.dstack([straight_rgb, a_u8])).save(trans_p, dpi=dpi)
+        save(Image.fromarray(np.dstack([straight_rgb, a_u8])), trans_p)
         exported["transparent"] = str(trans_p)
+    if timings is not None:
+        timings["framing_resample_and_background"] = (
+            perf_counter() - started - timings.get("png_encode", 0.) - timings.get("final_write", 0.)
+        )
     return {"crop_box": adj_box, "exported": exported}
 
 
@@ -487,9 +521,14 @@ def assess_input_quality_gate(
         reasons.append("Photograph is too blurry. Please upload a clearer image.")
 
     roi = rgb_u8[int(h * 0.20):int(h * 0.50), int(w * 0.32):int(w * 0.68)]
-    roi_gray = cv2.cvtColor(roi, cv2.COLOR_RGB2GRAY)
-    hi_clip = float(np.mean(roi_gray >= 245) * 100.0)
-    lo_clip = float(np.mean(roi_gray <= 20) * 100.0)
+    # A flat luma-threshold percentage cannot tell a genuinely clipped patch
+    # from a dark/bright one that still carries recoverable texture at the
+    # same luma -- only count pixels the denoised-structure check confirms
+    # as genuinely lost (see texture_clipping). This only ever lowers
+    # hi_clip/lo_clip relative to the old flat percentage, never raises it.
+    detail = assess_region_detail(roi, hi_threshold=245, lo_threshold=20)
+    hi_clip = detail["highlight"]["fraction_pct"] if region_genuinely_lost(detail["highlight"]) else 0.0
+    lo_clip = detail["shadow"]["fraction_pct"] if region_genuinely_lost(detail["shadow"]) else 0.0
     if hi_clip > 5.0 and lo_clip > 5.0:
         reasons.append("Strong sunlight obscures facial details.")
 

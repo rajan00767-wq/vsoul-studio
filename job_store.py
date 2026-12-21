@@ -15,7 +15,22 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-REDIS_URL = "redis://localhost:6379/0"
+def _broker_url():
+    """Valkey uses the Redis wire protocol. Default to the existing local endpoint."""
+    from urllib.parse import urlsplit
+    url = os.getenv("VSOUL_VALKEY_URL")
+    if url is None:
+        return "redis://localhost:6379/0"
+    parsed = urlsplit(url)
+    if (parsed.scheme not in {"redis", "rediss"} or not parsed.hostname
+            or parsed.query or parsed.fragment or parsed.port == 0
+            or (parsed.path not in ("", "/") and not parsed.path[1:].isdecimal())
+            or (parsed.scheme == "redis" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"})):
+        raise ValueError("Invalid Valkey endpoint. Use TLS outside loopback.")
+    return url
+
+
+REDIS_URL = _broker_url()
 JOB_TTL   = 86400         # 24 hours
 QUEUE_KEY = "ai:queue"    # Legacy single queue
 CACHE_TTL = 86400         # 24 hours
@@ -525,3 +540,26 @@ def worker_heartbeat(job_id: str | None = None, status: str = "idle") -> None:
         }))
     except OSError:
         pass
+
+
+def submit_public_uniform(job_id, job, priority):
+    """One broker transaction for a fresh UUID. Never use process-local queues."""
+    client = _r()
+    if client is None:
+        raise JobStoreUnavailable("Queue unavailable")
+    now = time.time()
+    fields = dict(job, created_at=now, updated_at=now, retry_count=0, _priority=priority)
+    try:
+        with client.pipeline(transaction=True) as tx:
+            tx.hset(_jkey(job_id), mapping={k: _serialize(v) for k, v in fields.items()})
+            tx.expire(_jkey(job_id), JOB_TTL)
+            tx.rpush(QUEUE_KEYS[priority], job_id)
+            for queue in _POP_ORDER:
+                tx.llen(queue)
+            _, expiry, position, *sizes = tx.execute()
+            if not expiry or not position:
+                raise JobStoreUnavailable("Missing queue acknowledgement")
+            return sum(sizes[:_POP_ORDER.index(QUEUE_KEYS[priority])]) + position
+    except Exception as exc:
+        _drop_client(exc)
+        raise JobStoreUnavailable("Uniform submission was not confirmed") from exc

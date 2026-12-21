@@ -178,6 +178,7 @@ class UniformCompositor:
         config: UniformSwapConfig,
         job_id: str = "qwen_uniform",
         debug_dir: Optional[Path] = None,
+        candidate_parse: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Execute garment extraction and RGBA subject compositing with version dispatch."""
         # v13_3_9/_8/_4/_3/_2 were removed: each imported the retired SCHP
@@ -192,6 +193,7 @@ class UniformCompositor:
             config=config,
             job_id=job_id,
             debug_dir=debug_dir,
+            candidate_parse=candidate_parse,
         )
 
     def _composite_v13_3_10(
@@ -203,6 +205,7 @@ class UniformCompositor:
         config: UniformSwapConfig,
         job_id: str = "qwen_uniform",
         debug_dir: Optional[Path] = None,
+        candidate_parse: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """V13.3.10: Transformation Robustness, Garment Under-lap, and Valid Domain Compositor."""
         if debug_dir is None:
@@ -328,34 +331,57 @@ class UniformCompositor:
         from pipelines.uniform_swap.semantic_parser import semantic_parser
         from pipelines.uniform_swap.garment_registrar import garment_registrar
 
-        cand_parse = semantic_parser.parse_source(raw_rgb, job_id=f"{job_id}_cand")
+        cand_parse = candidate_parse if candidate_parse is not None else semantic_parser.parse_source(
+            raw_rgb, job_id=f"{job_id}_cand"
+        )
         cand_schp = cand_parse["schp_labels"]
         cand_bisenet = cand_parse["bisenet_res"]["parsing"]
         cand_matte = cand_parse["birefnet_alpha"]
 
-        app = garment_registrar._get_app()
-        raw_faces = app.get(cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2BGR)) if app is not None else None
-        if raw_faces and len(raw_faces) > 0:
-            main_rf = max(raw_faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-            raw_chin_y = int(main_rf.bbox[3])
-            raw_fh = float(main_rf.bbox[3] - main_rf.bbox[1])
-            raw_fcx = float(main_rf.bbox[0] + main_rf.bbox[2]) * 0.5
+        raw_geometry = cand_parse.get("face_geometry")
+        if raw_geometry is not None:
+            raw_chin_y = int(raw_geometry["chin_y"])
+            raw_fh = float(raw_geometry["face_height"])
+            raw_fcx = float(raw_geometry["face_center_x"])
         else:
-            raw_chin_y = int(h * 0.50)
-            raw_fh = float(h * 0.35)
-            raw_fcx = float(w * 0.50)
+            app = garment_registrar._get_app()
+            raw_faces = app.get(cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2BGR)) if app is not None else None
+            if raw_faces and len(raw_faces) > 0:
+                main_rf = max(raw_faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+                raw_chin_y = int(main_rf.bbox[3])
+                raw_fh = float(main_rf.bbox[3] - main_rf.bbox[1])
+                raw_fcx = float(main_rf.bbox[0] + main_rf.bbox[2]) * 0.5
+            else:
+                raw_chin_y = int(h * 0.50)
+                raw_fh = float(h * 0.35)
+                raw_fcx = float(w * 0.50)
 
         id_dict = {
             "metrics": {"chin_y": src_chin_y, "face_height": src_fh, "face_center_x": src_fcx, "face_width": src_fw},
             "face_bbox": identity_layer.get("face_bbox", (int(src_fcx - src_fw*0.5), int(src_chin_y - src_fh), int(src_fcx + src_fw*0.5), int(src_chin_y))),
         }
-        M, scale, dx, dy = garment_registrar.compute_registration_matrix(
-            raw_rgb, src_rgb, id_dict, raw_chin_y, raw_fh, raw_fcx
-        )
+        M = identity_layer.get("verified_candidate_to_source")
+        if M is None:
+            M, scale, dx, dy = garment_registrar.compute_registration_matrix(
+                raw_rgb, src_rgb, id_dict, raw_chin_y, raw_fh, raw_fcx
+            )
+        else:
+            scale = float(np.linalg.norm(M[0, :2]))
+            dx, dy = map(float, M[:, 2])
 
         # 3. Garment Fabric Mask Generation with Under-Lap
         cand_is_cloth = (np.isin(cand_bisenet, tuple(BISENET_CLOTH)) | np.isin(cand_schp, tuple(SCHP_CLOTHING_CLASSES))) & (cand_matte > 35)
         cand_is_skin = ((cand_schp == 13) | (cand_bisenet == 1) | (cand_bisenet == 14)) & (cand_matte > 35)
+        verified_layers = identity_layer.get("neck_blending") == "required"
+        if verified_layers:
+            from .ownership_stabilization import observed_fabric_support
+
+            decoder_protected = cand_is_skin | cand_parse.get("protected_non_garment", np.zeros_like(cand_is_skin))
+            cand_is_cloth, recovered_fabric = observed_fabric_support(
+                cand_is_cloth, cand_matte, decoder_protected, src_fw
+            )
+            if recovered_fabric:
+                repair_actions.append(f"restored_observed_decoder_fabric({recovered_fabric}px)")
         cand_opening = (
             cand_is_skin
             & (np.arange(h)[:, None] >= raw_chin_y - int(0.05 * raw_fh))
@@ -384,10 +410,25 @@ class UniformCompositor:
 
         visible_skin_alpha = cv2.GaussianBlur(visible_skin.astype(np.float32) * 255.0, (3, 3), 0.8).clip(0, 255).astype(np.uint8)
         visible_skin_alpha[cv2.erode(visible_skin.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 255
+        if verified_layers and src_bg_col is not None and bg_conf >= 0.40:
+            from .edge_decontamination import constrain_skin_backdrop_edge
+
+            cleaned_skin, visible_skin_alpha = constrain_skin_backdrop_edge(
+                src_rgb, visible_skin_alpha, biref_src_u8, src_bg_col,
+            )
+            corrected_skin = np.any(cleaned_skin != src_rgb, axis=2)
+            src_rgb_bled[corrected_skin] = cleaned_skin[corrected_skin]
 
         # 5. Joint Hair and Accessory Asset (Stage G4 Principle)
         joint_hair_acc_mask = (hair_m | acc_m) & ~authentic_head_neck_mask
         joint_alpha = np.where(joint_hair_acc_mask & (biref_src_u8 > 20), biref_src_u8, 0).astype(np.uint8)
+        _jn, _jlabels, _jstats, _jcentroids = cv2.connectedComponentsWithStats((joint_alpha > 0).astype(np.uint8))
+        if _jn > 1:
+            _min_area = np.where(_jcentroids[:, 1] > src_chin_y, 120, 32)
+            _keep = _jstats[:, cv2.CC_STAT_AREA] >= _min_area
+            _keep[0] = False
+            joint_alpha = np.where(_keep[_jlabels], joint_alpha, 0).astype(np.uint8)
+        joint_alpha = cv2.morphologyEx(joint_alpha, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
         joint_alpha = cv2.GaussianBlur(joint_alpha.astype(np.float32), (3, 3), 0.8).clip(0, 255).astype(np.uint8)
         joint_alpha[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = np.maximum(
             joint_alpha[cv2.erode(joint_hair_acc_mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0],
@@ -418,6 +459,31 @@ class UniformCompositor:
                 joint_alpha, visible_skin_alpha, mode=mode,
                 block_garment_skin=safeguard)
             repair_actions.append("experimental_hair_ownership")
+            _jn2, _jlabels2, _jstats2, _jcent2 = cv2.connectedComponentsWithStats((joint_alpha > 0).astype(np.uint8))
+            if _jn2 > 1:
+                _min_a2 = np.where(_jcent2[:, 1] > src_chin_y, 120, 32)
+                _keep2 = _jstats2[:, cv2.CC_STAT_AREA] >= _min_a2
+                _keep2[0] = False
+                joint_alpha = np.where(_keep2[_jlabels2], joint_alpha, 0).astype(np.uint8)
+
+        if verified_layers:
+            from .ownership_stabilization import remove_cloth_spill_from_hair, supported_cloth_fringe
+
+            source_cloth = identity_layer["original_garment_mask"]
+            cloth_fringe = supported_cloth_fringe(
+                src_rgb, source_cloth, joint_alpha, authentic_head_neck_mask | acc_m, warped_garment_alpha
+            )
+            joint_alpha[cloth_fringe] = 0
+            if cloth_fringe.any():
+                repair_actions.append(f"removed_source_cloth_fringe({int(cloth_fringe.sum())}px)")
+
+            hair_rgb, spill_pixels = remove_cloth_spill_from_hair(
+                src_rgb_bled, joint_alpha, hair_m, source_cloth, authentic_head_neck_mask | acc_m
+            )
+            if spill_pixels:
+                repair_actions.append(f"unmixed_source_cloth_hair_spill({spill_pixels}px)")
+        else:
+            hair_rgb = src_rgb_bled
 
         # Valid domain mask enforcement (V13.3.10)
         valid_domain = identity_layer.get("valid_domain")
@@ -482,6 +548,20 @@ class UniformCompositor:
                 if config.debug_mode:
                     Image.fromarray(neck_alpha).save(debug_dir / f"{job_id}_neckline_underlay.png")
 
+        if verified_layers and not (config.v13_3_14_ownership or config.v13_3_15_foreground):
+            from .ownership_stabilization import supported_neckline
+
+            target_neck = cv2.warpAffine((cand_bisenet == 14).astype(np.uint8), M, (w, h),
+                                         flags=cv2.INTER_NEAREST) > 0
+            neck_rgb, neck_alpha = supported_neckline(
+                src_rgb_to_use, warped_cand_rgb, visible_skin & ~face_core,
+                src_chin_y - round(.15 * src_fh), target_neck, warped_garment_fabric_mask,
+                warped_cand_matte, face_core | hair_m | acc_m,
+                valid_domain if valid_domain is not None else np.ones((h, w), dtype=bool),
+            )
+            if neck_alpha.any():
+                repair_actions.append(f"verified_neck_underlay({int(np.count_nonzero(neck_alpha))}px)")
+
         if valid_domain is not None:
             warped_cand_rgb_bled = np.where(valid_domain[:, :, None], warped_cand_rgb_bled, 0)
             warped_garment_alpha = np.where(valid_domain, warped_garment_alpha, 0).astype(np.uint8)
@@ -527,10 +607,50 @@ class UniformCompositor:
                 src_rgb_bled, warped_cand_rgb, neck_rgb, neck_alpha, visible_skin_alpha,
                 face_mask, source_neck, src_fh,
             )
-        if (config.v13_3_14_ownership or config.v13_3_15_foreground) and neck_alpha.any():
+        if (verified_layers or config.v13_3_14_ownership or config.v13_3_15_foreground) and neck_alpha.any():
             # Neck and fabric are disjoint source samples on the same plate.
             lower_rgb = np.where(neck_alpha[:, :, None] > 0, neck_rgb, lower_rgb)
             lower_alpha = np.maximum(neck_alpha, lower_alpha)
+
+        if verified_layers:
+            from .ownership_stabilization import reconcile_enclosed_decoder_foreground
+
+            protected_decoder = (cand_bisenet == 1) | cand_parse.get("protected_non_garment", False)
+            registered_protection = cv2.warpAffine(
+                protected_decoder.astype(np.uint8), M, (w, h), flags=cv2.INTER_NEAREST,
+            ).astype(bool)
+            protected = authentic_head_neck_mask | hair_m | acc_m | registered_protection
+            if valid_domain is not None:
+                protected |= ~valid_domain
+            recovered, ownership = reconcile_enclosed_decoder_foreground(
+                warped_cand_rgb, warped_cand_matte, warped_garment_alpha, lower_alpha,
+                visible_skin_alpha, joint_alpha, protected,
+                identity_layer["original_neck_mask"], src_rgb, biref_src_u8, src_chin_y, src_fh,
+            )
+            if recovered.any():
+                lower_rgb = np.where(recovered[:, :, None], warped_cand_rgb, lower_rgb)
+                lower_alpha = np.where(recovered, warped_cand_matte, lower_alpha).astype(np.uint8)
+            for owner, count in ownership.items():
+                if count:
+                    repair_actions.append(f"decoder_foreground_{owner}({count}px)")
+
+        # Remove isolated non-garment pink/floral islands baked into lower_rgb below chin
+        _neck_a = locals().get("neck_alpha")
+        _no_neck = (_neck_a == 0) if _neck_a is not None else True
+        _pink_cand = (
+            (lower_alpha > 0)
+            & _no_neck
+            & (np.arange(h)[:, None] > src_chin_y)
+            & ((lower_rgb[:, :, 0].astype(np.int16) - lower_rgb[:, :, 2].astype(np.int16)) > 25)
+        ).astype(np.uint8)
+        _pn, _plabels, _pstats, _ = cv2.connectedComponentsWithStats(_pink_cand)
+        if not verified_layers and _pn > 1:
+            _p_small = (_pstats[:, cv2.CC_STAT_AREA] > 0) & (_pstats[:, cv2.CC_STAT_AREA] < 200)
+            _p_small[0] = False
+            _inpaint_mask = _p_small[_plabels].astype(np.uint8) * 255
+            if np.any(_inpaint_mask):
+                _inpaint_mask = cv2.dilate(_inpaint_mask, np.ones((3, 3), np.uint8))
+                lower_rgb = cv2.inpaint(lower_rgb, _inpaint_mask, 5, cv2.INPAINT_TELEA)
 
         # Layer 1: Target Garment
         fg_rgb, fg_alpha = _blend_straight_rgba(
@@ -540,11 +660,38 @@ class UniformCompositor:
         repair_actions.append("layered_registered_target_garment")
 
         # Layer 2: Continuous Visible Skin (feather neck-to-collar overlap to avoid hard horizontal seam)
-        _skin_overlap = (visible_skin_alpha > 0) & (lower_alpha > 0)
+        face_mask = identity_layer.get("original_face_mask", face_core)
+        _skin_overlap = (visible_skin_alpha > 0) & (lower_alpha > 0) & ~face_mask
+        neck_blending = identity_layer.get("neck_blending")
+        if neck_blending == "required":
+            _skin_overlap &= identity_layer["original_neck_mask"]
+        elif neck_blending == "unnecessary":
+            _skin_overlap.fill(False)
+        _skin_region = np.zeros_like(_skin_overlap)
+        if neck_blending and config.debug_mode:
+            skin_alpha_before_feathering = visible_skin_alpha.copy()
         if np.any(_skin_overlap):
-            _skin_band = cv2.dilate(_skin_overlap.astype(np.uint8), np.ones((5, 3), np.uint8)) > 0
+            _overlap_u8 = _skin_overlap.astype(np.uint8)
+            _edge = cv2.dilate(_overlap_u8, np.ones((3, 3), np.uint8)) - cv2.erode(_overlap_u8, np.ones((3, 3), np.uint8))
+            _skin_band = cv2.dilate(_edge, np.ones((37, 13), np.uint8)) > 0
             _blurred_skin = cv2.GaussianBlur(visible_skin_alpha, (0, 0), sigmaX=2.0, sigmaY=6.0)
-            visible_skin_alpha = np.where(_skin_band, _blurred_skin, visible_skin_alpha).astype(np.uint8)
+            _skin_region = _skin_band & _skin_overlap
+            visible_skin_alpha = np.where(
+                _skin_region, _blurred_skin, visible_skin_alpha
+            ).astype(np.uint8)
+        if neck_blending == "required" and not _skin_region.any():
+            repair_actions.append("required_neck_overlap_empty")
+        if neck_blending and config.debug_mode:
+            np.savez_compressed(
+                debug_dir / "neck_compositing_inputs.npz", registration_matrix=M,
+                source_neck=identity_layer["original_neck_mask"], source_face=face_mask,
+                source_head_neck=authentic_head_neck_mask, source_hair=hair_m,
+                source_accessories=acc_m, source_matte=biref_src_u8,
+                candidate_matte=cand_matte, candidate_garment=cand_garment_fabric,
+                registered_garment_alpha=warped_garment_alpha, lower_alpha=lower_alpha,
+                eligible_overlap=_skin_overlap, feathering_region=_skin_region,
+                skin_alpha_before=skin_alpha_before_feathering, skin_alpha_after=visible_skin_alpha,
+            )
         fg_rgb, fg_alpha = _blend_straight_rgba(
             fg_rgb, fg_alpha,
             src_rgb_bled, visible_skin_alpha
@@ -555,12 +702,12 @@ class UniformCompositor:
         if np.any(joint_alpha > 0):
             fg_rgb, fg_alpha = _blend_straight_rgba(
                 fg_rgb, fg_alpha,
-                src_rgb_bled, joint_alpha
+                hair_rgb, joint_alpha
             )
             repair_actions.append("layered_joint_hair_and_accessories")
 
         # Build final assembled RGBA foreground
-        if config.v13_3_14_ownership or config.v13_3_15_foreground:
+        if verified_layers or config.v13_3_14_ownership or config.v13_3_15_foreground:
             transmittance = (
                 (255 - lower_alpha.astype(np.uint32))
                 * (255 - visible_skin_alpha.astype(np.uint32))
@@ -598,7 +745,7 @@ class UniformCompositor:
             # be independently assembled with no background contribution.
             _, foreground_rgb, subject_alpha = compose_foreground(
                 ((lower_rgb, lower_alpha), (src_rgb_bled, visible_skin_alpha),
-                 (src_rgb_bled, joint_alpha)), bg_canvas,
+                 (hair_rgb, joint_alpha)), bg_canvas,
             )
             if config.debug_mode:
                 warp_valid = cv2.warpAffine(
@@ -722,6 +869,8 @@ class UniformCompositor:
             "registration_dx": dx,
             "registration_dy": dy,
             "unresolved_source_garment_px": unresolved_garment_pixels,
+            "neck_overlap_pixels": int(np.count_nonzero(_skin_overlap)),
+            "neck_feathering_pixels": int(np.count_nonzero(_skin_region)),
         }
 
 

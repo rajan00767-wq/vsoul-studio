@@ -5,13 +5,14 @@ grants exactly one inference and is consumed on use. It deliberately is not
 reused here: a spent execution credential must not become a standing approval
 credential. Review authority is a separate, separately-issued grant.
 
-Five distinct scopes, never implied by one another:
+Distinct scopes, never implied by one another:
 
     execute  -- submit exactly one pre-authorized photographic inference
     view     -- read a private candidate's pixels
     approve  -- transition an eligible candidate to approved
     reject   -- record an explicit rejection with a reason
     download -- retrieve an already-approved private result
+    semantic_resume -- consume reviewed masks for one saved decoder
 
 A grant is a random 256-bit secret issued offline by the operator, stored as
 a salted hash, bound to one job id and exactly one scope, with an expiry. Each
@@ -34,8 +35,8 @@ from uuid import UUID
 _ROOT = Path(__file__).resolve().parents[1]
 _GRANTS = _ROOT / "scratch" / "uniform_qualification" / "operator_grants"
 
-SCOPES = frozenset({"execute", "view", "approve", "reject", "download"})
-ONE_SHOT_SCOPES = frozenset({"execute", "approve", "reject"})
+SCOPES = frozenset({"execute", "view", "approve", "reject", "download", "semantic_resume"})
+ONE_SHOT_SCOPES = frozenset({"execute", "approve", "reject", "semantic_resume"})
 DEFAULT_TTL_SECONDS = 1800
 _MAX_TTL_SECONDS = 7200
 

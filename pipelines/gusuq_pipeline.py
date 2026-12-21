@@ -66,8 +66,8 @@ class GUSUQPipeline:
         from transformers import AutoTokenizer, AutoProcessor, Qwen2_5_VLForConditionalGeneration, BitsAndBytesConfig
         logger.info("[GUSUQ] Loading 4-bit vision-language text encoder...")
 
-        self.tokenizer = AutoTokenizer.from_pretrained(str(MODELS_DIR / "tokenizer"))
-        self.processor = AutoProcessor.from_pretrained(str(MODELS_DIR / "processor"))
+        self.tokenizer = AutoTokenizer.from_pretrained(str(MODELS_DIR / "tokenizer"), local_files_only=True)
+        self.processor = AutoProcessor.from_pretrained(str(MODELS_DIR / "processor"), local_files_only=True)
 
         bnb_config = BitsAndBytesConfig(
             load_in_4bit=True,
@@ -77,6 +77,7 @@ class GUSUQPipeline:
         )
         self.text_encoder = Qwen2_5_VLForConditionalGeneration.from_pretrained(
             str(MODELS_DIR / "text_encoder"),
+            local_files_only=True,
             quantization_config=bnb_config,
             device_map={"": 0},
             low_cpu_mem_usage=True,
@@ -95,8 +96,8 @@ class GUSUQPipeline:
             GGUFQuantizationConfig,
         )
         logger.info("[GUSUQ] Loading VAE and FlowMatch Euler Scheduler...")
-        self.vae = AutoencoderKLQwenImage.from_pretrained(str(MODELS_DIR / "vae"), torch_dtype=self.dtype)
-        self.scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(str(MODELS_DIR / "scheduler"))
+        self.vae = AutoencoderKLQwenImage.from_pretrained(str(MODELS_DIR / "vae"), local_files_only=True, torch_dtype=self.dtype)
+        self.scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(str(MODELS_DIR / "scheduler"), local_files_only=True)
 
         # Four inference steps require the matching Lightning checkpoint.  The
         # regular 2509 model needs a much longer schedule and otherwise leaves
@@ -111,7 +112,7 @@ class GUSUQPipeline:
                 MODELS_DIR / "svdq-fp4_r32-qwen-image-edit-lightningv1.0-4steps.safetensors",
                 MODELS_DIR / "svdq-fp4_r32-qwen-image-edit-2509.safetensors",
             ]
-        svdq_path = next((p for p in svdq_candidates if p.exists()), None)
+        svdq_path = next((p for p in svdq_candidates if p.is_file()), None)
         gguf_path = MODELS_DIR / "qwen-image-edit-2511-Q4_K_M.gguf"
         snapshot_cfg = Path("models/models--Qwen--Qwen-Image-Edit-2511/snapshots/6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9/transformer/config.json")
 
@@ -121,6 +122,7 @@ class GUSUQPipeline:
                 logger.info("[GUSUQ] 🚀 Loading Native Nunchaku SVDQuant FP4 DiT Transformer from %s...", svdq_path.name)
                 self.transformer = NunchakuQwenImageTransformer2DModel.from_pretrained(
                     str(svdq_path),
+                    local_files_only=True,
                     torch_dtype=self.dtype,
                 )
                 self.is_nunchaku = True
@@ -133,9 +135,13 @@ class GUSUQPipeline:
         self.is_nunchaku = False
         self.is_lightning = False
         logger.info("[GUSUQ] Loading GGUF DiT Transformer into memory...")
+        for required in (gguf_path, snapshot_cfg):
+            if not required.is_file():
+                raise FileNotFoundError(f"Missing local transformer file: {required.name}")
         quant_cfg = GGUFQuantizationConfig(compute_dtype=self.dtype)
         self.transformer = QwenImageTransformer2DModel.from_single_file(
             str(gguf_path),
+            local_files_only=True,
             config=str(snapshot_cfg),
             quantization_config=quant_cfg,
             torch_dtype=self.dtype,
@@ -164,9 +170,10 @@ class GUSUQPipeline:
         # the four-step adaptation.
         if not getattr(self, "is_lightning", False):
             lora_file = Path("models/loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors")
-            if lora_file.exists():
+            if lora_file.is_file():
                 try:
-                    pipe.load_lora_weights(str(lora_file.parent), weight_name=lora_file.name, adapter_name="lightning")
+                    pipe.load_lora_weights(str(lora_file.parent), weight_name=lora_file.name,
+                                           adapter_name="lightning", local_files_only=True)
                     logger.info("[GUSUQ] Attached 4-Step Lightning LoRA")
                 except Exception as e:
                     logger.warning("[GUSUQ] LoRA attach error: %s", e)
@@ -288,8 +295,8 @@ class GUSUQPipeline:
         from transformers import AutoTokenizer, AutoProcessor
         from diffusers import QwenImageEditPlusPipeline
 
-        tokenizer = AutoTokenizer.from_pretrained(str(MODELS_DIR / "tokenizer"))
-        processor = AutoProcessor.from_pretrained(str(MODELS_DIR / "processor"))
+        tokenizer = AutoTokenizer.from_pretrained(str(MODELS_DIR / "tokenizer"), local_files_only=True)
+        processor = AutoProcessor.from_pretrained(str(MODELS_DIR / "processor"), local_files_only=True)
         pipe = QwenImageEditPlusPipeline(
             tokenizer=tokenizer, text_encoder=None, transformer=self.transformer,
             vae=self.vae, scheduler=self.scheduler, processor=processor,

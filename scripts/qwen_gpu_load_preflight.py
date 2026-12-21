@@ -26,6 +26,16 @@ def verify_local_use(review_path):
             or review.get("operator_authorized") is not True
             or not str(review.get("reviewer", "")).strip()):
         raise RuntimeError("An explicit, reviewed local-use load-only authorization is required")
+    application_review = review.get("application_review_manifest")
+    if application_review is not None:
+        path = checked_file(ROOT, application_review["path"], application_review["sha256"])
+        application = read(path)["application_files"]
+        from pipelines.qwen_uniform_qualification import _APP_FILES
+
+        if not _APP_FILES <= application.keys():
+            raise RuntimeError("Load-only application review does not bind the required runtime files")
+        for name, entry in application.items():
+            checked_file(ROOT, name, entry["sha256"])
     known = read(BASE_REVIEW)["artifacts"]
     required = set(known) | {"config/qwen_image_edit_2511_transformer.json"}
     for component in ("text_encoder", "processor", "tokenizer", "vae", "scheduler"):

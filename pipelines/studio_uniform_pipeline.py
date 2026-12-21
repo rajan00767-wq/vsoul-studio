@@ -30,7 +30,6 @@ logger = get_logger(__name__)
 ROOT_DIR = Path(__file__).resolve().parents[1]
 OUTPUTS_DIR = ROOT_DIR / "outputs"
 MODELS_DIR = ROOT_DIR / "models"
-INPAINT_ID = "diffusers/stable-diffusion-xl-1.0-inpainting-0.1"
 
 
 def fix_neck_shadow_artifact(composite_cv2_img: np.ndarray, neck_mask_cv2: np.ndarray) -> np.ndarray:
@@ -431,7 +430,9 @@ class StudioUniformPipeline:
         if self._pipe is None:
             from diffusers import AutoPipelineForInpainting
             model_path = MODELS_DIR / "sdxl" / "inpaint"
-            src = str(model_path) if (model_path / "model_index.json").exists() else INPAINT_ID
+            if not (model_path / "model_index.json").is_file():
+                raise FileNotFoundError("Missing local SDXL inpainting model index")
+            src = str(model_path)
             device = "cuda" if torch.cuda.is_available() else "cpu"
             dtype = torch.float16 if device == "cuda" else torch.float32
             logger.info("[StudioUniform] Loading SDXL Inpainting from local path: %s on %s...", src, device)
@@ -440,7 +441,7 @@ class StudioUniformPipeline:
                 torch_dtype=dtype,
                 variant="fp16",
                 use_safetensors=True,
-                local_files_only=(model_path / "model_index.json").exists(),
+                local_files_only=True,
             )
             if device == "cuda":
                 pipe.enable_model_cpu_offload()

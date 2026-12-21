@@ -23,7 +23,7 @@ def validate_checklist(checklist):
             raise ValueError(f"Invalid review finding: {name}")
 
 
-def record_uniform_review_candidate(store, job_id, path, original_filename):
+def record_uniform_review_candidate(store, job_id, path, original_filename, *, neck_review=None):
     """Expose a school uniform preview without publishing a delivery."""
     job = store.get_job(job_id) or {}
     if job.get("status") == "cancelled":
@@ -31,7 +31,7 @@ def record_uniform_review_candidate(store, job_id, path, original_filename):
     # Review photographs are private artifacts. Move any diagnostic from the
     # web mounted outputs tree into the qualification workspace before a
     # browser endpoint can read it.
-    path = Path(path).resolve()
+    path = Path(path).resolve() if path is not None else None
     previous_path = path
     outputs = (Path(__file__).resolve().parents[1] / "outputs").resolve()
     private_root = Path(__file__).resolve().parents[1] / "scratch" / "uniform_qualification" / "review_candidates"
@@ -41,7 +41,7 @@ def record_uniform_review_candidate(store, job_id, path, original_filename):
         try: metadata = json.loads(metadata)
         except ValueError: metadata = {}
     private = private or bool(metadata)
-    if (path == outputs or outputs in path.parents) and path.is_file():
+    if path is not None and (path == outputs or outputs in path.parents) and path.is_file():
         private_root.mkdir(parents=True, exist_ok=True)
         destination = private_root / f"{job_id}{path.suffix.lower()}"
         shutil.copy2(path, destination)
@@ -50,12 +50,19 @@ def record_uniform_review_candidate(store, job_id, path, original_filename):
             previous_path.unlink(missing_ok=True)
         except OSError:
             pass
+    blocked = neck_review is not None and neck_review.get("status") == "REVIEW_REQUIRED"
+    lighting_flags = (neck_review or {}).get("portrait_lighting", {}).get("flags", [])
     store.update_job(
         job_id, status="needs_review", stage="needs_review", progress=100,
-        diagnostic_path=Path(path).as_posix(), output_path="", result_url="",
+        diagnostic_path=path.as_posix() if path is not None else "", output_path="", result_url="",
         original_filename=original_filename,
-        message="School uniform candidate requires photographic review",
+        message=("School uniform compositing requires review" if blocked
+                 else "School uniform candidate requires photographic review"),
         school_id_operator_review=True,
+        **({"neck_compositing_review": neck_review, "defects": list(lighting_flags)}
+           if neck_review is not None and not blocked else {}),
+        **({"neck_compositing_review": neck_review, "defects": [neck_review["reason"], *lighting_flags],
+            "school_id_delivery_eligible": False} if blocked else {}),
     )
     if private:
         store.update_job(job_id, private_qualification=True, school_id_delivery_eligible=False)
@@ -74,6 +81,8 @@ def approve_reviewed_job(store, job_id, *, checklist, reviewed_sha256, operator_
         job = store.get_job(job_id)
     if not job or job.get("status") not in {"needs_review", "qualification_review"}:
         raise ValueError("Expected a review-required job")
+    if neck_compositing_blocked(job):
+        raise ValueError("Resolve the neck compositing finding before approval")
     is_private_qualification = str(job.get("private_qualification", "")).lower() in {"true", "1"}
     if (str(job.get("school_id_delivery_eligible", "")).lower() in {"false", "0"}
             and not is_private_qualification):
@@ -95,3 +104,13 @@ def approve_reviewed_job(store, job_id, *, checklist, reviewed_sha256, operator_
         store.update_job(job_id, strict=True, **fields)
     else:  # lightweight test/store adapters may expose only update_job(id, **fields)
         store.update_job(job_id, **fields)
+
+
+def neck_compositing_blocked(job):
+    review = job.get("neck_compositing_review") or {}
+    if isinstance(review, str):
+        try:
+            review = json.loads(review)
+        except ValueError:
+            return True
+    return not isinstance(review, dict) or review.get("status") == "REVIEW_REQUIRED"

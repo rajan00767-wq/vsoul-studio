@@ -11,13 +11,90 @@ import numpy as np
 from PIL import Image
 
 
+def compute_face_aware_export_crop(
+    w: int,
+    h: int,
+    bbox: tuple[float, float, float, float],
+    kps=None,
+    target_size: tuple[int, int] = (600, 800),
+    target_fh: float = 0.355,
+    target_eye_y: float = 0.335,
+    min_crop_scale: float = 0.88,
+) -> tuple[int, int, int, int]:
+    """Compute a deterministic, aspect-preserving 3:4 crop box inside [0, w] x [0, h]."""
+    target_ratio = target_size[0] / target_size[1]
+    x1, y1, x2, y2 = [float(v) for v in bbox[:4]]
+    fcx = (x1 + x2) / 2.0
+    fh_px = max(1.0, y2 - y1)
+    eye_y_px = ((float(kps[0][1]) + float(kps[1][1])) / 2.0) if kps is not None else (y1 + 0.38 * fh_px)
+    ch = min(float(h), max(float(h) * min_crop_scale, fh_px / target_fh))
+    cw = ch * target_ratio
+    if cw > w:
+        cw = float(w)
+        ch = cw / target_ratio
+    x0 = max(0.0, min(float(w) - cw, fcx - 0.5 * cw))
+    max_y0_hair = max(0.0, y1 - 0.55 * fh_px)
+    y0 = max(0.0, min(float(h) - ch, max_y0_hair, eye_y_px - target_eye_y * ch))
+    ix0, iy0 = int(round(x0)), int(round(y0))
+    icw, ich = min(w - ix0, int(round(cw))), min(h - iy0, int(round(ch)))
+    return ix0, iy0, ix0 + icw, iy0 + ich
+
+
+def composite_final_birefnet_background(
+    decoder_image: Image.Image,
+    target_bg_rgb: tuple[int, int, int] = (4, 126, 246),
+    matte_fn=None,
+) -> tuple[Image.Image, dict]:
+    """Deterministic background-only alpha compositing after decoding, preserving opaque foreground."""
+    import io
+
+    raw_im = decoder_image.convert("RGB")
+    raw_arr = np.asarray(raw_im, dtype=np.float32)
+    try:
+        if matte_fn is not None:
+            alpha = np.asarray(matte_fn(raw_im), dtype=np.uint8)
+        else:
+            from pipelines.birefnet_service import background_removal
+            buf = io.BytesIO()
+            raw_im.save(buf, format="PNG")
+            rgba_bytes = background_removal.remove_background(buf.getvalue(), use_schp=False)
+            alpha = np.asarray(Image.open(io.BytesIO(rgba_bytes)).convert("RGBA"))[:, :, 3]
+        if alpha.shape != raw_arr.shape[:2]:
+            raise ValueError(f"Alpha shape mismatch: {alpha.shape} vs {raw_arr.shape[:2]}")
+        fg_frac = float(np.mean(alpha > 127))
+        if not (0.15 <= fg_frac <= 0.90):
+            raise ValueError(f"Invalid foreground fraction {fg_frac:.3f}")
+        alpha_f = alpha.astype(np.float32)[..., None] / 255.0
+        bg_arr = np.asarray(target_bg_rgb, dtype=np.float32)[None, None, :]
+        comp = np.rint(raw_arr * alpha_f + bg_arr * (1.0 - alpha_f)).clip(0, 255).astype(np.uint8)
+        opaque = alpha == 255
+        comp[opaque] = raw_arr[opaque].astype(np.uint8)
+        return Image.fromarray(comp, "RGB"), {"applied": True, "fg_fraction": round(fg_frac, 4)}
+    except Exception as exc:
+        return raw_im, {"applied": False, "error": str(exc)}
+
+
 def export_direct_decoder_portrait(
     decoder_image: Image.Image,
     target_size: tuple[int, int] = (600, 800),
+    face_aware: bool = True,
 ) -> Image.Image:
     """Direct decoder-to-export framing: aspect-preserving 3:4 crop and Lanczos resize only."""
     im = decoder_image.convert("RGB")
     w, h = im.size
+    if face_aware:
+        try:
+            import cv2
+            from pipelines.phase2_planner import get_admitted_face_app
+            det = get_admitted_face_app()
+            faces = det.get(cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR))
+            if len(faces) == 1:
+                box = compute_face_aware_export_crop(
+                    w, h, faces[0].bbox, getattr(faces[0], "kps", None), target_size=target_size,
+                )
+                return im.crop(box).resize(target_size, Image.Resampling.LANCZOS)
+        except Exception:
+            pass
     target_ratio = target_size[0] / target_size[1]
     crop_w = min(w, int(round(h * target_ratio)))
     crop_h = int(round(crop_w / target_ratio))
@@ -110,6 +187,45 @@ def check_full_background_uniformity(
         "std": round(std_val, 3),
         "p95_delta": round(p95_val, 3),
     }
+
+
+def resolve_bg_rgb_tuple(background_color) -> tuple[int, int, int]:
+    """Normalize string/sequence background color into an (R, G, B) uint8 tuple."""
+    if isinstance(background_color, (tuple, list)) and len(background_color) == 3:
+        return tuple(max(0, min(255, int(c))) for c in background_color)
+    text = str(background_color or "white").strip().lower()
+    named = {"white": (255, 255, 255), "blue": (4, 126, 246), "green": (0, 128, 0)}
+    if text in named:
+        return named[text]
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) == 3:
+        try:
+            return tuple(max(0, min(255, int(float(p)))) for p in parts)
+        except ValueError:
+            pass
+    return (255, 255, 255)
+
+
+def apply_bg_latent_lock_step(
+    latents,
+    bg_lat_dev,
+    bg_mask_tensor,
+    scheduler,
+    step_index: int,
+    bg_noise,
+):
+    """Blend exterior background latents at the next noise level (or clean x0 on final step)."""
+    timesteps = scheduler.timesteps
+    if step_index + 1 >= len(timesteps):
+        target_bg = bg_lat_dev
+    else:
+        next_t = timesteps[step_index + 1]
+        if hasattr(scheduler, "scale_noise"):
+            t_arg = next_t.unsqueeze(0) if getattr(next_t, "ndim", 0) == 0 else next_t
+            target_bg = scheduler.scale_noise(bg_lat_dev, t_arg, bg_noise)
+        else:
+            target_bg = scheduler.add_noise(bg_lat_dev, bg_noise, next_t)
+    return latents * (1.0 - bg_mask_tensor) + target_bg * bg_mask_tensor
 
 
 def build_safe_bg_latent_mask(

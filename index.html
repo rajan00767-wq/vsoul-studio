@@ -4,9 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vsoul AI Studio · Local 300 DPI Photo & Uniform Platform</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #090b0e;
@@ -26,9 +23,9 @@
       --warn: #eab308;
       --error: #ef4444;
       --radius: 12px;
-      --font-display: 'Cinzel', serif;
-      --font-body: 'Plus Jakarta Sans', sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
+      --font-display: 'Cinzel', Georgia, serif;
+      --font-body: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', Consolas, monospace;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -766,7 +763,7 @@
       <span class="logo-tag">Self-Hosted AI · 100% Local GPU</span>
     </div>
     <div class="header-pills">
-      <span class="pill" id="pill-gpu">GPU: Detecting…</span>
+      <span class="pill" id="pill-gpu">Generation: Checking…</span>
       <span class="pill" id="pill-backend">Backend: Connecting…</span>
       <span class="pill active">Offline 300 DPI</span>
     </div>
@@ -826,7 +823,7 @@
               <button class="backdrop-preset" type="button" data-color="#77BF91" aria-label="Green backdrop"><span class="backdrop-swatch" style="background:#77BF91"></span><span>GREEN</span></button>
               <button class="backdrop-preset" type="button" data-color="#047EF6" aria-label="Blue backdrop"><span class="backdrop-swatch" style="background:#047EF6"></span><span>BLUE</span></button>
               <button class="backdrop-preset is-selected" type="button" data-color="#FFFFFF" aria-label="White backdrop" aria-pressed="true"><span class="backdrop-swatch" style="background:#FFFFFF"></span><span>WHITE</span></button>
-              <button class="backdrop-preset" type="button" data-color="transparent" aria-pressed="false">Transparent</button>
+              <button class="backdrop-preset" type="button" data-color="transparent" aria-pressed="false" title="Adds an alpha mask to the generated image">Transparent</button>
             </div>
             <div class="backdrop-custom">
               <label class="backdrop-custom-swatch" for="enhance-bg-color" title="Custom background color"><input id="enhance-bg-color" type="color" value="#FFFFFF" aria-label="Custom school ID background color" /></label>
@@ -834,11 +831,11 @@
             </div>
           </div>
           <div>
-            <span class="control-label">Print Export Resolution</span>
+            <span class="control-label">Qwen · DeLight 75% · Export size</span>
             <div class="resolution-presets" data-resolution-group="enhance" role="group" aria-label="Print export resolution">
-              <button class="resolution-preset is-selected" type="button" data-factor="1" aria-pressed="true" title="Native studio resolution">1×</button>
-              <button class="resolution-preset" type="button" data-factor="2" aria-label="2 times high definition" title="High-definition print">2×</button>
-              <button class="resolution-preset" type="button" data-factor="4" aria-label="4 times ultra high definition" title="Ultra-HD large format">4×</button>
+              <button class="resolution-preset is-selected" type="button" data-factor="1" aria-pressed="true" title="Native size · 672 × 880">1×</button>
+              <button class="resolution-preset" type="button" data-factor="2" aria-label="2 times high definition" title="Resized to 1344 × 1760">2×</button>
+              <button class="resolution-preset" type="button" data-factor="4" aria-label="4 times ultra high definition" title="Resized to 2688 × 3520">4×</button>
             </div>
           </div>
         </div>
@@ -877,7 +874,7 @@
           <div class="compare-box">
             <div class="compare-header">
               <span class="compare-label">Enhanced Photo (After)</span>
-              <span class="badge-info" id="enhance-after-badge">300 DPI HD</span>
+              <span class="badge-info" id="enhance-after-badge">Enhanced</span>
             </div>
             <div class="enhance-after-stage" id="enhance-after-stage">
               <img class="compare-img" id="enhance-img-after" src="" alt="Enhanced Photo (After)" />
@@ -976,13 +973,6 @@
           </div>
         </div>
 
-        <label for="uniform-collar-type" class="control-label">Reference collar
-          <select id="uniform-collar-type">
-            <option value="UNKNOWN">Match uploaded uniform</option>
-            <option value="MANDARIN">Mandarin</option>
-          </select>
-        </label>
-
         <button class="btn-primary" id="uniform-run-btn" disabled onclick="startUniformSwap()">
           👔 Swap School Uniform
         </button>
@@ -1037,6 +1027,30 @@
               </a>
             </div>
           </div>
+        </div>
+
+        <!-- Studio Photo Library: selection across this browser's own Studio
+             jobs + approved batch ZIP delivery via the existing /api/zip
+             backend. Only jobs this browser submitted are listed (there is
+             no server-side ownership/session model to query a wider list
+             against); a checkbox is selectable only once the backend has
+             reported status "done" -- i.e. already operator-approved via
+             the existing school_id_review flow. Selecting a row never calls
+             any approval endpoint. -->
+        <div id="studio-library-panel" style="display:none;flex-direction:column;gap:0.6rem;margin-top:1.2rem;border-top:1px solid var(--border);padding-top:1rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+            <div style="font-weight:600;font-size:0.9rem;">Studio Photo Library</div>
+            <div style="display:flex;gap:0.4rem;">
+              <button class="btn-action" id="studio-select-all-btn" onclick="selectAllApprovedStudioJobs()" style="font-size:0.65rem;padding:0.25rem 0.6rem;">Select All Approved</button>
+              <button class="btn-action" id="studio-clear-sel-btn" onclick="clearStudioSelection()" style="font-size:0.65rem;padding:0.25rem 0.6rem;">Clear Selection</button>
+            </div>
+          </div>
+          <div id="studio-library-list" style="display:flex;flex-direction:column;gap:0.3rem;max-height:260px;overflow-y:auto;"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <div id="studio-selection-count" style="font-size:0.72rem;color:var(--muted);">0 selected</div>
+            <button class="btn-action" id="studio-zip-btn" onclick="downloadSelectedStudioZip()" disabled style="font-weight:600;background:linear-gradient(135deg, var(--gold) 0%, var(--gold-dim) 100%);color:#000;">↓ Download Selected ZIP</button>
+          </div>
+          <div id="studio-zip-error" style="display:none;font-size:0.72rem;color:var(--error);"></div>
         </div>
 
       </div>
@@ -1202,7 +1216,6 @@
   <div class="toast-wrap" id="toasts"></div>
 
   <!-- Scripts -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script>
     const API = '/api';
 
@@ -1229,6 +1242,185 @@
       processing: false,
       cancelled: false
     };
+
+    // ─── Studio Photo Library: preview selection + approved ZIP delivery ──
+    // Reuses the existing backend /api/zip contract as-is (no new endpoint).
+    // There is no server-side job-ownership model in this app, so the
+    // library only ever lists job_ids this browser itself submitted
+    // (tracked here, matching the same trust boundary the existing single
+    // -job polling UI already relies on) -- it never queries or exposes
+    // any other job. A row's checkbox is enabled only once the backend has
+    // reported status "done" (already operator-approved via the existing
+    // school_id_review flow); selecting it never calls any approval
+    // endpoint, and a stale/tampered local "selected" flag still can't
+    // produce a ZIP entry for a job the backend doesn't report as "done" --
+    // /api/zip re-checks every job_id against the live job store itself.
+    const STUDIO_LIBRARY_KEY = 'vsoul_studio_job_history';
+    const STUDIO_TERMINAL_STATUSES = new Set(['done', 'failed', 'timeout', 'cancelled']);
+
+    function loadStudioLibrary() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STUDIO_LIBRARY_KEY) || '[]');
+        return Array.isArray(raw) ? raw : [];
+      } catch (e) { return []; }
+    }
+
+    function saveStudioLibrary(entries) {
+      try { localStorage.setItem(STUDIO_LIBRARY_KEY, JSON.stringify(entries.slice(0, 200))); } catch (e) {}
+    }
+
+    function trackStudioJob(jobId, originalFilename) {
+      if (!jobId) return;
+      const entries = loadStudioLibrary();
+      if (!entries.some(e => e.jobId === jobId)) {
+        entries.unshift({ jobId, originalFilename: originalFilename || 'portrait.png',
+                          status: 'queued', selected: false, submittedAt: Date.now() });
+        saveStudioLibrary(entries);
+      }
+      renderStudioLibrary();
+      refreshStudioLibraryStatuses();
+    }
+
+    async function refreshStudioLibraryStatuses() {
+      const entries = loadStudioLibrary();
+      if (!entries.length) return;
+      let changed = false;
+      await Promise.all(entries.map(async (entry) => {
+        if (STUDIO_TERMINAL_STATUSES.has(entry.status)) return;
+        try {
+          const resp = await fetch(`${API}/job/${entry.jobId}`);
+          if (resp.status !== 200) return;
+          const job = await resp.json();
+          if (job.status && job.status !== entry.status) {
+            entry.status = job.status;
+            changed = true;
+          }
+          // A job that leaves "done" (should never happen today -- there is
+          // no revoke path for a normal job -- but checked anyway) can no
+          // longer be selected.
+          if (entry.status !== 'done') entry.selected = false;
+        } catch (e) {}
+      }));
+      if (changed) saveStudioLibrary(entries);
+      renderStudioLibrary();
+    }
+
+    function renderStudioLibrary() {
+      const panel = document.getElementById('studio-library-panel');
+      const list = document.getElementById('studio-library-list');
+      if (!panel || !list) return;
+      const entries = loadStudioLibrary();
+      panel.style.display = entries.length ? 'flex' : 'none';
+      list.innerHTML = '';
+      const statusLabel = { queued: 'Queued', processing: 'Processing', needs_review: 'Awaiting Review',
+                            done: 'Approved', failed: 'Failed', timeout: 'Timed Out', cancelled: 'Cancelled' };
+      for (const entry of entries) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0.5rem;border:1px solid var(--border);border-radius:6px;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!entry.selected;
+        cb.disabled = entry.status !== 'done';
+        cb.title = entry.status === 'done' ? 'Select for ZIP' : 'Only approved (done) photos can be selected';
+        cb.addEventListener('change', () => toggleStudioSelection(entry.jobId, cb.checked));
+        const label = document.createElement('div');
+        label.style.cssText = 'flex:1;font-size:0.72rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        label.textContent = entry.originalFilename;
+        const badge = document.createElement('span');
+        badge.style.cssText = 'font-size:0.62rem;padding:0.15rem 0.45rem;border-radius:4px;white-space:nowrap;';
+        badge.textContent = statusLabel[entry.status] || entry.status;
+        badge.style.color = entry.status === 'done' ? 'var(--gold)'
+                           : (entry.status === 'needs_review' ? 'var(--warn)' : 'var(--muted)');
+        row.appendChild(cb);
+        row.appendChild(label);
+        row.appendChild(badge);
+        list.appendChild(row);
+      }
+      updateStudioSelectionCount();
+    }
+
+    function toggleStudioSelection(jobId, checked) {
+      const entries = loadStudioLibrary();
+      const entry = entries.find(e => e.jobId === jobId);
+      // Selection can only ever be set on a row the frontend itself already
+      // rendered as "done" -- the authoritative re-check still happens
+      // backend-side in /api/zip regardless of what is stored here.
+      if (!entry || entry.status !== 'done') return;
+      entry.selected = checked;
+      saveStudioLibrary(entries);
+      updateStudioSelectionCount();
+    }
+
+    function selectAllApprovedStudioJobs() {
+      const entries = loadStudioLibrary();
+      for (const entry of entries) {
+        if (entry.status === 'done') entry.selected = true;
+      }
+      saveStudioLibrary(entries);
+      renderStudioLibrary();
+    }
+
+    function clearStudioSelection() {
+      const entries = loadStudioLibrary();
+      for (const entry of entries) entry.selected = false;
+      saveStudioLibrary(entries);
+      renderStudioLibrary();
+    }
+
+    function updateStudioSelectionCount() {
+      const entries = loadStudioLibrary();
+      const count = entries.filter(e => e.selected && e.status === 'done').length;
+      const countEl = document.getElementById('studio-selection-count');
+      if (countEl) countEl.textContent = `${count} selected`;
+      const btn = document.getElementById('studio-zip-btn');
+      if (btn) btn.disabled = count === 0;
+    }
+
+    async function downloadSelectedStudioZip() {
+      const entries = loadStudioLibrary();
+      const selectedIds = entries.filter(e => e.selected && e.status === 'done').map(e => e.jobId);
+      const errEl = document.getElementById('studio-zip-error');
+      const btn = document.getElementById('studio-zip-btn');
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      if (!selectedIds.length) return;
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Building ZIP…';
+      try {
+        const resp = await fetch(`${API}/zip`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ job_ids: selectedIds }),
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({ detail: `HTTP ${resp.status}` }));
+          throw new Error(err.detail || `HTTP ${resp.status}`);
+        }
+        let zipInfo = await resp.json();
+        while (zipInfo.status === 'pending' || zipInfo.status === 'building') {
+          await new Promise(r => setTimeout(r, 1000));
+          const poll = await fetch(`${API}/zip/${zipInfo.zip_id}`);
+          zipInfo = await poll.json();
+        }
+        if (zipInfo.status !== 'done' || !zipInfo.url) throw new Error('ZIP build did not complete');
+        if (zipInfo.skipped) {
+          toast(`${zipInfo.skipped} selected photo(s) could not be included.`, 'warning');
+        }
+        const a = document.createElement('a');
+        a.href = zipInfo.url;
+        a.download = `Vsoul_Studio_Approved_${Date.now()}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast('Approved ZIP downloaded!', 'success');
+      } catch (err) {
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = `ZIP download failed: ${err.message}`; }
+        toast(`ZIP download failed: ${err.message}`, 'error');
+      } finally {
+        btn.textContent = originalText;
+        updateStudioSelectionCount();
+      }
+    }
 
     function formatJobEta(job) {
       const text = String(job?.estimated_time || '').trim();
@@ -1345,7 +1537,7 @@
         const stage = document.getElementById('enhance-after-stage');
         stage.classList.remove('is-revealing');
         requestAnimationFrame(() => stage.classList.add('is-revealing'));
-        document.getElementById('enhance-after-badge').textContent = reviewLabel || `${afterImg.naturalWidth}x${afterImg.naturalHeight} px - 300 DPI`;
+        document.getElementById('enhance-after-badge').textContent = reviewLabel || `${afterImg.naturalWidth} × ${afterImg.naturalHeight} px`;
       };
       afterImg.src = url;
       dlBtn.href = downloadUrl;
@@ -1377,7 +1569,7 @@
       msgEl.textContent = 'Uploading portrait…';
 
       try {
-        const bgColor = getBackdropRgb('enhance', '#FFFFFF');
+        const bgColor = getBackdropRgb('enhance');
         const upscaleFactor = getResolutionFactor('enhance');
         const fd = new FormData();
         fd.append('file', enhanceState.file);
@@ -1385,7 +1577,7 @@
         fd.append('upscale_factor', upscaleFactor);
         fd.append('width', 600);
         fd.append('height', 800);
-        fd.append('steps', 20);
+        fd.append('steps', 4);
         fd.append('prompt_mode', 'dynamic');
 
         const resp = await fetch(`${API}/qwen/enhance`, {
@@ -1620,6 +1812,9 @@
       const hex = document.getElementById(`${group}-bg-hex`).value;
       const selected = document.querySelector(`.backdrop-presets[data-backdrop-group="${group}"] [data-color="transparent"].is-selected`);
       if (selected && !hex) return 'transparent';
+      if (group === 'enhance' && !normalizeBackdropHex(hex)) {
+        throw new Error('Choose a background or enter a valid color such as #047EF6.');
+      }
       const normalized = (normalizeBackdropHex(hex) || fallback).replace('#', '');
       return [0, 2, 4].map(offset => parseInt(normalized.slice(offset, offset + 2), 16)).join(',');
     }
@@ -1632,7 +1827,7 @@
         setBackdropColor(group, event.target.value);
       });
       document.getElementById(`${group}-bg-hex`).addEventListener('change', (event) => {
-        if (!setBackdropColor(group, event.target.value)) {
+        if (!setBackdropColor(group, event.target.value) && group !== 'enhance') {
           event.target.value = document.getElementById(`${group}-bg-color`).value.toUpperCase();
         }
       });
@@ -1691,7 +1886,6 @@
         fd.append('person_file', uniformState.personFile);
         fd.append('uniform_file', uniformState.uniformFile);
         fd.append('engine', 'qwen-image-edit');
-        fd.append('collar_type', document.getElementById('uniform-collar-type').value);
         fd.append('generation_mode', 'quality');
         fd.append('bg_color', getBackdropRgb('uniform'));
 
@@ -1700,10 +1894,15 @@
           body: fd,
           signal: uniformState.abortController.signal
         });
-        if (!resp.ok) throw new Error(`Uniform swap request failed (HTTP ${resp.status})`);
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({ detail: `HTTP ${resp.status}` }));
+          const reasons = err.detail && Array.isArray(err.detail.reasons) ? err.detail.reasons : null;
+          throw new Error(reasons ? reasons.join(' ') : (err.detail || `Uniform swap request failed (HTTP ${resp.status})`));
+        }
         const data = await resp.json();
 
         uniformState.jobId = data.job_id;
+        trackStudioJob(data.job_id, uniformState.personFile && uniformState.personFile.name);
         document.getElementById('uniform-fill').style.width = '0%';
         document.getElementById('uniform-pct').textContent = '—';
         document.getElementById('uniform-msg').textContent = 'Waiting in queue…';
@@ -2000,7 +2199,7 @@
         fd.append('upscale_factor', upscaleFactor);
         fd.append('width', 600);
         fd.append('height', 800);
-        fd.append('steps', 20);
+        fd.append('steps', 4);
         fd.append('priority', 'bulk');
 
         const resp = await fetch(`${API}/qwen/enhance`, { method: 'POST', body: fd });
@@ -2049,6 +2248,10 @@
                 clearInterval(pollTimer);
                 const rawOut = (job && (job.output_path || job.result_url)) || '';
                 const outUrl = (typeof rawOut === 'string' && rawOut.startsWith('http')) ? rawOut : `/${String(rawOut).replace(/^\/+/, '')}?t=${Date.now()}`;
+                item.status = 'done';
+                item.progress = 100;
+                item.message = 'Ready';
+                item.jobId = jobId;
                 item.resultUrl = outUrl;
                 item.downloadName = pngDownloadName((job.metadata && job.metadata.download_name) || item.name);
 
@@ -2116,29 +2319,34 @@
       const completed = bulkState.items.filter(i => i.status === 'done' && i.resultUrl);
       if (!completed.length) return;
 
-      toast('Building ZIP archive preserving all original filenames…', 'info');
-      const zip = new JSZip();
-
-      for (const item of completed) {
-        try {
-          const r = await fetch(item.resultUrl);
-          const b = await r.blob();
-          // Use EXACT input name for each entry in ZIP
-          const zipEntryName = item.downloadName || item.name;
-          zip.file(zipEntryName, b);
-        } catch (e) {}
+      const button = document.getElementById('bulk-zip-btn');
+      button.disabled = true;
+      try {
+        const ids = completed.map(item => item.jobId);
+        if (ids.some(id => !id)) throw new Error('Some job IDs are missing. Download individual results instead.');
+        const response = await fetch(`${API}/zip`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ job_ids: ids })
+        });
+        const archive = await response.json();
+        if (!response.ok) throw new Error(archive.detail || 'Could not build the ZIP.');
+        if (archive.status !== 'done' || archive.added !== ids.length || archive.skipped ||
+            !/^[a-f0-9]{20}$/.test(archive.zip_id)) {
+          throw new Error('Some results are unavailable. Download individual results instead.');
+        }
+        const a = document.createElement('a');
+        a.href = `${API}/zip/${archive.zip_id}/download`;
+        a.download = `Vsoul_Studio_Enhanced_${Date.now()}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast('ZIP download started.', 'success');
+      } catch (error) {
+        toast(error.message || 'ZIP download failed.', 'error');
+      } finally {
+        button.disabled = false;
       }
-
-      const content = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(content);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Vsoul_Studio_Enhanced_${Date.now()}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      toast('ZIP downloaded!', 'success');
     }
 
     function clearBulkQueue() {
@@ -2154,28 +2362,40 @@
 
     // ─── Health Check ──────────────────────────────────────────────────────
     async function checkHealth() {
+      const backend = document.getElementById('pill-backend');
+      const generation = document.getElementById('pill-gpu');
       try {
-        const r = await fetch(`${API}/health`);
-        const d = await r.json();
-        const pillB = document.getElementById('pill-backend');
-        const pillG = document.getElementById('pill-gpu');
-
-        pillB.textContent = 'Backend: Online';
-        pillB.classList.add('active');
-
-        if (d.gpu && d.gpu.available) {
-          pillG.textContent = `GPU: ${d.gpu.name || 'CUDA Ready'}`;
-          pillG.classList.add('active');
-        } else {
-          pillG.textContent = 'GPU: CPU Fallback';
-        }
+        const response = await fetch(`${API}/health`, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Health check failed');
+        const data = await response.json();
+        const online = data.server_status === 'healthy';
+        backend.textContent = online ? 'Backend: Online' : 'Backend: Degraded';
+        backend.classList.toggle('active', online);
+        const states = data.workflow_readiness || {};
+        const labels = {
+          missing_face_models: 'Face models missing', missing_models: 'Models missing',
+          release_held: 'Release held', admission_pending: 'Approval pending',
+          gpu_unavailable: 'GPU unavailable', queue_unavailable: 'Queue unavailable',
+          disabled: 'Disabled', ready: 'Ready'
+        };
+        generation.textContent = 'Uniform: ' + (labels[states.uniform] || 'Unavailable');
+        generation.classList.toggle('active', online && states.uniform === 'ready');
+        generation.title = 'Qwen: ' + (labels[states.qwen_enhance] || 'Unavailable')
+          + ' · Offline: ' + (labels[states.offline_enhance] || 'Unavailable');
       } catch (e) {
-        document.getElementById('pill-backend').textContent = 'Backend: Connecting…';
+        backend.textContent = 'Backend: Connecting…';
+        generation.textContent = 'Uniform: Unavailable';
+        generation.title = '';
+        backend.classList.remove('active');
+        generation.classList.remove('active');
       }
     }
 
     checkHealth();
     setInterval(checkHealth, 30000);
+    renderStudioLibrary();
+    refreshStudioLibraryStatuses();
+    setInterval(refreshStudioLibraryStatuses, 10000);
   </script>
 </body>
 </html>

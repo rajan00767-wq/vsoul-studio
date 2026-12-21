@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from pipelines import v13_3_44_finishing as finishing
+from pipelines.texture_clipping import assess_region_detail, region_genuinely_lost
 from scripts.commercial_model_admission import Artifact, checked_file
 from scripts.school_id_shadow import lift_face_shadow
 from scripts.v13_3_23_face import FaceProvider
@@ -50,6 +51,27 @@ def mild_exposure(rgb):
     return np.rint(values * gain[..., None]).astype(np.uint8)
 
 
+def bright_exposure(rgb):
+    """Mirror of mild_exposure for recoverable global overexposure.
+
+    Tapers a bounded, sub-unity gain in only above a mid-high luma floor, so
+    midtones/shadows are never darkened -- the inverse of mild_exposure's
+    highlight taper, same bounded-conservative shape. Gain is clamped to
+    [.90, 1.0]: at most a 10% reduction at full saturation, nothing below
+    luma 150. Measured directly (Session 25): on the qualification fixture,
+    a 12%+ uniform reduction was enough by itself to drop SFace similarity
+    below the 0.95 rollback bound even with zero prior degradation, so 10%
+    was chosen as the ceiling with real margin, not 18%. This is a global
+    luma attenuation, not a mask-based rewrite, so it cannot invent or
+    remove any texture -- it only cannot do anything for a region that has
+    no texture left to scale.
+    """
+    values = np.asarray(rgb, dtype=np.float32)
+    luminance = cv2.cvtColor(values, cv2.COLOR_RGB2GRAY)
+    gain = 1 - .10 * np.clip((luminance - 150) / 105, 0, 1)
+    return np.rint(values * gain[..., None]).astype(np.uint8)
+
+
 def _cheeks(rgb, landmarks):
     """Sample two inboard cheek patches below the eyes and above the mouth."""
     left, right = sorted(landmarks[:2], key=lambda point: point[0])
@@ -77,11 +99,21 @@ def _cheeks(rgb, landmarks):
             return None
         # Coherent samples are evidence of a usable region, not a semantic skin mask.
         luma = luminance[coherent]
+        # A flat luma threshold alone cannot tell a genuinely clipped patch
+        # from a dark/bright one that still carries recoverable texture at
+        # the same luma -- only count a pixel as clipped once denoised
+        # structure confirms detail is actually gone (see texture_clipping).
+        detail = assess_region_detail(rgb[s], hi_threshold=250, lo_threshold=5)
+        lost_frac = 0.0
+        if region_genuinely_lost(detail["shadow"]):
+            lost_frac += detail["shadow"]["fraction_pct"] / 100.0
+        if region_genuinely_lost(detail["highlight"]):
+            lost_frac += detail["highlight"]["fraction_pct"] / 100.0
         samples.append({
             "luma": float(np.median(luma)),
             "spread": float(np.percentile(luma, 90) - np.percentile(luma, 10)),
             "chroma": med_chroma.tolist(),
-            "clipped": float(np.mean((luma <= 5) | (luma >= 250))),
+            "clipped": lost_frac,
             "noise_proxy": float(np.sqrt(np.mean(noise[s][coherent] ** 2))),
             "row_delta": float(np.median(luminance[:radius]) - np.median(luminance[-radius:])),
         })
@@ -112,13 +144,14 @@ def assess(rgb, face, samples, *, workflow, exposure_evidence=None):
     chroma_gap = float(np.linalg.norm(np.subtract(samples[0]["chroma"], samples[1]["chroma"])))
     if chroma_gap > 18 or any(abs(cheek["row_delta"]) > 20 for cheek in samples):
         return result("REVIEW_REQUIRED", "Cheek measurements conflict or cross a hard edge")
-    if exposure_evidence in {"mild", "moderate"} and max(cheek["spread"] for cheek in samples) < 4:
+    if (exposure_evidence in {"mild", "moderate", "mild_bright", "moderate_bright"}
+            and max(cheek["spread"] for cheek in samples) < 4):
         return result("REVIEW_REQUIRED", "Insufficient visible detail for exposure correction")
     if exposure_evidence == "significant" or gap >= 65:
         return result("REVIEW_REQUIRED" if workflow == "quick" else "QWEN_REQUIRED",
                       "Strong lighting defect needs photographic review before any generative edit")
     if gap >= 23:
-        if exposure_evidence in {"mild", "moderate"}:
+        if exposure_evidence in {"mild", "moderate", "mild_bright", "moderate_bright"}:
             return result("REVIEW_REQUIRED", "Intake exposure evidence conflicts with asymmetric illumination")
         return result("LOCALIZED_LIGHTING", "Consistent cheek imbalance")
     if exposure_evidence == "moderate":
@@ -127,6 +160,11 @@ def assess(rgb, face, samples, *, workflow, exposure_evidence=None):
         return result("PROTECTED_DPRNET", "Intake confirmed recoverable underexposure")
     if exposure_evidence == "mild":
         return result("BOUNDED_EXPOSURE", "Intake confirmed mild exposure deficit")
+    if exposure_evidence in {"mild_bright", "moderate_bright"}:
+        # No DPRNet-equivalent protected path for overexposure exists or is
+        # being added here -- one bounded CPU attenuation covers both
+        # intake severities, same as BOUNDED_EXPOSURE's quick-preview path.
+        return result("BOUNDED_BRIGHTNESS", "Intake confirmed recoverable overexposure")
     return result("PRESERVE", "No corroborated lighting defect")
 
 
@@ -149,7 +187,9 @@ def enhance(rgb, *, workflow, exposure_evidence=None, provider=None):
     """Run at most one existing CPU correction. Generative requests remain held."""
     if workflow not in {"quick", "advanced", "auto", "bulk", "uniform"}:
         raise ValueError("Unknown photographic workflow")
-    if exposure_evidence not in {None, "mild", "moderate", "significant", "lost_detail"}:
+    if exposure_evidence not in {
+        None, "mild", "moderate", "significant", "lost_detail", "mild_bright", "moderate_bright",
+    }:
         raise ValueError("Unknown operator exposure evidence")
     provider = provider or _face_provider()
     face = provider.inspect(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
@@ -158,6 +198,8 @@ def enhance(rgb, *, workflow, exposure_evidence=None, provider=None):
     try:
         if result.decision == "BOUNDED_EXPOSURE":
             candidate = mild_exposure(rgb)
+        elif result.decision == "BOUNDED_BRIGHTNESS":
+            candidate = bright_exposure(rgb)
         elif result.decision == "LOCALIZED_LIGHTING":
             candidate, detail = lift_face_shadow(rgb, face.box, multiscale=True)
             result.measurements["localized"] = detail

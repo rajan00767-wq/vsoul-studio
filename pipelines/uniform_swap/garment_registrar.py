@@ -134,9 +134,33 @@ class GarmentRegistrar:
                     logger.info("[GARMENT_REGISTRAR] Landmark registration succeeded: scale=%.3f, dx=%.1f, dy=%.1f (inliers=%d)",
                                 scale, dx, dy, int(np.sum(inliers)))
                     return M, scale, dx, dy
+                # Explicit diagnostic (Session 17 Task 2): a scale this far
+                # outside the supported band means the asset and the student
+                # are not anatomically compatible at this registration. Making
+                # this loud, rather than silently falling through to the
+                # geometric path below, is what lets a caller tell "fell back
+                # because landmarks were unavailable" apart from "fell back
+                # because the fit itself is out of range".
+                logger.warning(
+                    "[GARMENT_REGISTRAR_CLAMP] landmark-based scale=%.3f outside "
+                    "supported band [0.65, 1.65]; discarding it and falling back "
+                    "to geometric registration, which has its own band below",
+                    scale)
 
         # 2. Robust geometrical fallback from face center and face height
-        scale = float(np.clip(src_fh / max(1.0, raw_fh), 0.70, 1.55))
+        raw_scale = src_fh / max(1.0, raw_fh)
+        scale = float(np.clip(raw_scale, 0.70, 1.55))
+        if scale != raw_scale:
+            # Session 17 Task 2: do not simply remove this clamp, but do not
+            # let it clip silently either. A bound this far out means the
+            # asset's own resolution/distance was not normalised before
+            # registration (see asset_admission.normalize_asset_resolution,
+            # which exists precisely to remove that confound for new assets)
+            # or that the asset genuinely does not fit this student.
+            logger.warning(
+                "[GARMENT_REGISTRAR_CLAMP] geometric fallback scale=%.3f clipped "
+                "to %.3f (supported band [0.70, 1.55]); registration may be "
+                "anatomically misaligned", raw_scale, scale)
         dx = float(src_fcx - scale * raw_fcx)
         dy = float(src_chin_y - scale * raw_chin_y)
         M = np.array([

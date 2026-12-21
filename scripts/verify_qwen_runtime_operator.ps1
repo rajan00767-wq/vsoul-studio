@@ -11,6 +11,8 @@ try {
     $env:HF_HUB_OFFLINE = '1'
     $env:TRANSFORMERS_OFFLINE = '1'
     $env:VSOUL_LIVE_ONLY = '0'
+    $env:VSOUL_PUBLIC_RELEASE_ENABLED = '0'
+    $env:VSOUL_INTERNAL_PILOT_ENABLED = '0'
     $env:VSOUL_PHASE2E_RECONSTRUCTION_ENABLED = '0'
     $env:VSOUL_PHASE2D_GAZE_ENABLED = '0'
     Set-Location -LiteralPath $c.root

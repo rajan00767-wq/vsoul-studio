@@ -79,6 +79,42 @@ class FaceProvider:
                 return Face("uncertain_embedding", 1, confidence, points, box)
         return Face("observed", 1, confidence, points, box, embedding)
 
+    def inspect_at(self, bgr, detection_row, *, embed=True):
+        """Build a Face from an already-known detection row instead of running
+        the detector again.
+
+        Used when a geometric transform (e.g. a known rotation matrix) has
+        already told us exactly where the face landmarks ended up, and
+        re-running YuNet on the transformed image would only add a second,
+        independent source of landmark-regression noise on top of the first
+        (see correct_roll_deterministic's identity gate). Reuses the exact
+        same alignCrop/feature validation inspect() already does -- this is
+        not a second alignment mechanism, it is the same one, fed a detection
+        row that didn't come from a fresh detector call.
+        """
+        import numpy as np
+
+        if bgr.ndim != 3 or bgr.shape[2] != 3 or bgr.dtype != np.uint8:
+            return Face("invalid_image", 0)
+        height, width = bgr.shape[:2]
+        detection = np.asarray(detection_row, dtype=np.float32)
+        if detection.shape != (15,) or not np.isfinite(detection).all():
+            return Face("invalid_image", 0)
+        confidence = float(detection[14])
+        points = detection[4:14].reshape(5, 2)
+        box = detection[:4]
+        if (min(box[2:4]) < 48 or np.any(points < 0)
+                or np.any(points >= (width, height))
+                or np.linalg.norm(points[1] - points[0]) < 16):
+            return Face("uncertain_face", 1, confidence)
+        embedding = None
+        if embed:
+            aligned = self.recognizer.alignCrop(bgr, detection)
+            embedding = self.recognizer.feature(aligned)
+            if not np.isfinite(embedding).all() or np.linalg.norm(embedding) == 0:
+                return Face("uncertain_embedding", 1, confidence, points, box)
+        return Face("observed", 1, confidence, points, box, embedding)
+
     def similarity(self, source, candidate):
         if source.embedding is None or candidate.embedding is None:
             return None

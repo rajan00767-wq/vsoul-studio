@@ -194,12 +194,40 @@ def _chunked_transformer_forward(
     return Transformer2DModelOutput(sample=output)
 
 
+def _vae_phase(vae, tensor, operation):
+    """Optionally borrow the current GPU for one FP32 phase. Keep scheduler tensors on CPU."""
+    if os.getenv("VSOUL_QWEN_GPU_VAE") != "1" or not torch.cuda.is_available():
+        return operation(vae, tensor)
+    import logging
+    log = logging.getLogger(__name__)
+    device = torch.device("cuda", torch.cuda.current_device())
+    torch.cuda.empty_cache()
+    if torch.cuda.mem_get_info(device)[0] < 6500 * 1024**2:
+        log.info("VAE stays on CPU due to limited free VRAM")
+        return operation(vae, tensor)
+    started = time.perf_counter()
+    try:
+        vae.to(device)
+        output = operation(vae, tensor.to(device)).cpu()
+        log.info("VAE CUDA phase %s completed in %.3fs", tuple(tensor.shape), time.perf_counter() - started)
+        return output
+    except (torch.cuda.OutOfMemoryError, NotImplementedError):
+        log.warning("GPU VAE unavailable for this input, retrying phase on CPU")
+    finally:
+        vae.to("cpu")
+        torch.cuda.empty_cache()
+    return operation(vae, tensor)
+
+
 def _cpu_encode_vae_image(self, image: torch.Tensor, generator: torch.Generator):
-    """Encodes images via CPU VAE to prevent CUDA conv3d NotImplementedError."""
+    """Encode conditioning on CPU by default, with optional transient CUDA compute."""
     image_cpu = image.to(device="cpu", dtype=torch.float32)
     if image_cpu.ndim == 4:
         image_cpu = image_cpu.unsqueeze(2)
-    image_latents = retrieve_latents(self.vae.encode(image_cpu), generator=generator, sample_mode="argmax")
+    image_latents = _vae_phase(
+        self.vae, image_cpu,
+        lambda m, x: retrieve_latents(m.encode(x), generator=generator, sample_mode="argmax"),
+    )
     latents_mean = (
         torch.tensor(self.vae.config.latents_mean)
         .view(1, self.latent_channels, 1, 1, 1)
@@ -219,7 +247,7 @@ def _cpu_encode_vae_image(self, image: torch.Tensor, generator: torch.Generator)
 
 
 def _decode_cpu_latents(vae: AutoencoderKLQwenImage, output_latents: torch.Tensor, height: int, width: int) -> Image.Image:
-    """Decodes unpacked diffusion output latents using CPU AutoencoderKLQwenImage with exact official diffusers unpack & scaling."""
+    """Decodes unpacked diffusion output latents using AutoencoderKLQwenImage with exact official diffusers unpack & scaling."""
     from diffusers.pipelines.qwenimage.pipeline_qwenimage_edit_plus import QwenImageEditPlusPipeline
 
     img_processor = VaeImageProcessor(vae_scale_factor=16)
@@ -240,6 +268,8 @@ def _decode_cpu_latents(vae: AutoencoderKLQwenImage, output_latents: torch.Tenso
     latents_denorm = latents_unpacked / latents_std + latents_mean
 
     with torch.no_grad():
-        decoded_sample = vae.decode(latents_denorm, return_dict=False)[0][:, :, 0]
+        decoded_sample = _vae_phase(
+            vae, latents_denorm, lambda m, x: m.decode(x, return_dict=False)[0][:, :, 0]
+        )
         pil_img = img_processor.postprocess(decoded_sample, output_type="pil")[0]
     return pil_img
