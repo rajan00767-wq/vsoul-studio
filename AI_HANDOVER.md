@@ -1,3 +1,47 @@
+# VSoul Studio | Local desktop handover | 2026-12-22
+
+**Resume here.** This checkpoint supersedes the earlier status and next-step notes below. The local Windows app is ready for testing. No public deployment or commercial release was performed.
+
+## Which copy to use
+
+On the development machine, the session workspace is two directories above this checkout. Its name is `resume-the-interrupted-vsoul-studio-development`.
+
+All paths below are relative to that session workspace unless stated otherwise.
+
+- **Git source** is in `work/source-push` on [v13.3-local-enhance](https://github.com/rajan00767-wq/vsoul-studio/tree/v13.3-local-enhance). The verified pipeline commit is `58418f4fef8d36e7244c2d6c60d95c7ec1108d9f`, based on `ce131d05b4b6b9f4fd4509af5e992a5af0980fb6`. All three workflows, including Uniform Swap, are in the 58-file change. No merge to main or stabilization occurred.
+- **Running desktop** uses `work/local50/desk.py` and `index.html`. Editing the Git checkout alone does not update the running app. Preserve each build's own `local.json`. The launcher, line endings and Valkey inventory location differ. Both 103-file source manifests verified at handover. The Git checkout uses `config/desktop_valkey.json` and a checkout-relative virtual environment. Weights, offline packages, broker binaries, uploads and generated images are provisioned separately.
+- **Original checkout** is `C:\AI\vsoul-studio` on `v13.3-production-stabilization`. Its local HEAD and tag `vsoul-local-acceptance-session166` are `14e45650665bb071b85798865cd96d2a285d45b4`. It contains unrelated uncommitted work. Preserve it and the frozen evidence. Do not reset, clean or bulk-stage this checkout.
+
+## Resume locally
+
+1. Check `http://127.0.0.1:8715/health` and `/api/health`. At handover the app was ready, local only, with private review off. If stopped, run `& .\outputs\local-test\Start-Studio.ps1` from the session workspace. This starts the provisioned desktop and its local Valkey queue. Open `http://127.0.0.1:8715/`.
+2. Verify `enhance_delight=0.75`, `studio_delight=0.5`, `enhance_raw=true`, `enhance_skin_finish=false`, `private_review=false` and `public=false`. Enhance, Uniform Swap and Bulk should be ready. Offline Enhance is disabled. Do not start a second server on the same port.
+3. For code changes, compare the two copies first. Stage and test changes outside the running directory, update affected SHA-256 entries, then restart only when idle. Session download URLs can expire on restart. Keep private review off and retain the separate release and identity holds. The last one-pass GPU request was completed.
+
+## Integrated pipeline
+
+- **Single Enhance** runs camera preparation in `enhance_body.py`, Qwen VL lighting analysis and one four-step Qwen Image Edit pass with Studio DeLight 75% and Lightning. The prompt includes the selected hue, hex and RGB. Preserve native 672 × 880 Qwen framing and detail. No skin finish, texture recovery or recropping. Resize only for 2× or 4×.
+- **Background** runs through `local_enhance.py` and BiRefNet. For solid colors, `refine_hair_gaps` removes residual backdrop between curls and `recover_strands` restores thin dark hair against a saturated blue raw backdrop. Composite onto the selected RGB after scaling. Preserve soft edge coverage. Transparent export has its own alpha path.
+- **Uniform Swap and Bulk** retain their 50% DeLight paths and existing finishing behavior. The Git commit includes the original UI, upload and queue handling, uniform submission, Qwen integration, compositor and delivery. The 75% adapter and strand recovery are exclusive to single Enhance. Local eligible jobs bypass private post-review. This does not clear production or diagnostic holds.
+
+## Last verified result and remaining work
+
+The fresh integrated Enhance pass took 157.6 seconds. Raw Qwen gave median `#0C81C7` in the top corners. The exported `#047EF6` matched all 48,420 sampled open-background pixels and 991/1,009 curl-gap samples. The center face region was unchanged and the full export matched the refined CPU trial pixel for pixel. The source-only checkout passed CPU regression checks with saved data and a temporary broker. The live desktop ran the GPU test.
+
+1. Review faint flyaways and edge transparency on other authorized photos and backdrop colors. Hair-edge recovery is tuned for saturated blue. Raw Qwen still misses exact RGB, so keep final compositing. Validate the transparent path separately.
+2. Check skin smoothness, harsh sunlight and eye or neck shadows across more inputs. The latest GPU check covered one Enhance image. Uniform Swap and Bulk were not newly GPU-tested in that run. Keep the current fit and settings as the comparison baseline.
+3. Local performance remains above the historical 60 s/image target. Production timing, identity and head-pose calibration and commercial release clearance remain separate work. Keep the 0.95 SFace threshold where applicable. Keep `ribbon_blouse` on `IDENTITY_VALIDATION_HOLD`. Historical pending candidates remain pending. No automatic approval, delivery or deployment.
+
+## Recovery
+
+The private local backup is `backups/vsoul-pre-push/`. It predates this handover update. `stabilization.bundle` contains the original committed history and frozen tag. `workspace.zip` contains 831 verified files including uncommitted work, desktop source and private test artifacts. `SHA256.json` is inside the ZIP. `cleanup.json` lists the 159 verified test files removed. Keep this backup local.
+
+To inspect the last comparison without inference, extract only `outputs/local-test/enhance-strand75/` from the ZIP to a separate folder. It contains `raw.png`, `result.png`, the enlarged hair comparisons and `check.json`. The CPU trial is under `outputs/local-test/enhance-blue75/hair-cpu/`. Earlier test links may no longer work. Avoid restoring over the live build.
+
+---
+
+## Historical handover follows
+
 # VSoul Studio — AI Handover (V13.3.44)
 
 ## Validated Functionality
