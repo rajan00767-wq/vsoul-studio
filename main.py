@@ -960,13 +960,28 @@ async def _queue_worker_loop():
         try:
             _js.worker_heartbeat(status="idle")
 
-            # Pop next job from queue with 1s timeout
-            job_id = await loop.run_in_executor(None, _js.pop_from_queue, 1)
+            desktop = os.getenv("VSOUL_LOCAL_DESKTOP") == "1"
+            if desktop:
+                job_id = await asyncio.to_thread(_js.pop_from_queue, 1, reserve=True)
+            else:
+                job_id = await loop.run_in_executor(None, _js.pop_from_queue, 1)
             if not job_id:
                 await asyncio.sleep(0.5)
                 continue
 
-            job = await loop.run_in_executor(None, _js.get_job, job_id)
+            if desktop:
+                try:
+                    job = await asyncio.to_thread(_js.get_job, job_id, strict=True)
+                except _js.JobStoreUnavailable:
+                    # Further failures leave the reservation for the next iteration.
+                    await asyncio.sleep(0.1)
+                    job = await asyncio.to_thread(_js.get_job, job_id, strict=True)
+                if not job or job.get("status") != "queued":
+                    # A lost acknowledgement must never replay a completed job.
+                    await asyncio.to_thread(_js.acknowledge_desktop_job, job_id)
+                    continue
+            else:
+                job = await loop.run_in_executor(None, _js.get_job, job_id)
             if not job:
                 continue
 
@@ -977,6 +992,8 @@ async def _queue_worker_loop():
             logger.info("[QUEUE_WORKER] Processing job %s strictly 1-by-1", job_id)
             _js.worker_heartbeat(job_id, status="processing")
             await _execute_queued_job(job_id, job)
+            if desktop:
+                await asyncio.to_thread(_js.acknowledge_desktop_job, job_id)
 
         except asyncio.CancelledError:
             logger.info("[QUEUE_WORKER] Queue worker task stopped.")

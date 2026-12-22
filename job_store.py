@@ -198,9 +198,9 @@ def get_job(job_id: str, *, strict: bool = False) -> dict | None:
             if raw:
                 return _deserialize(raw)
         except Exception as error:
+            _drop_client(error)
             if strict:
                 raise JobStoreUnavailable(f"Redis did not answer for {job_id}: {error}") from error
-            _drop_client(error)
 
     raw = _MEM_JOBS.get(job_id)
     if not raw:
@@ -265,19 +265,59 @@ def push_to_queue(job_id: str) -> int:
     return push_to_queue_priority(job_id, priority)
 
 
-def pop_from_queue(timeout: int = 10):
+# The desktop has one sequential worker and a private Valkey instance.
+# Reserve before replying so even a lost reply cannot strand a popped ID.
+_DESKTOP_PENDING = "ai:desktop:pending"
+_RESERVE = """
+local id = redis.call('GET', KEYS[1])
+if id then return id end
+for n = 2, #KEYS do
+    id = redis.call('LPOP', KEYS[n])
+    if id then
+        redis.call('SET', KEYS[1], id)
+        return id
+    end
+end
+return nil
+"""
+
+
+def acknowledge_desktop_job(job_id: str) -> None:
+    r = _r()
+    if r is None:
+        raise JobStoreUnavailable("Cannot acknowledge desktop job")
+    try:
+        r.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then "
+               "return redis.call('DEL', KEYS[1]) end return 0",
+               1, _DESKTOP_PENDING, job_id)
+    except Exception as error:
+        _drop_client(error)
+        raise JobStoreUnavailable("Desktop acknowledgement failed") from error
+
+
+def pop_from_queue(timeout: int = 10, *, reserve: bool = False):
     import time as _time
     deadline = _time.monotonic() + timeout
     while _time.monotonic() < deadline:
         r = _r()
         if r is not None:
             try:
-                for key in _POP_ORDER:
-                    result = r.lpop(key)
+                if reserve:
+                    result = r.eval(_RESERVE, 1 + len(_POP_ORDER), _DESKTOP_PENDING, *_POP_ORDER)
                     if result:
                         return result
+                else:
+                    for key in _POP_ORDER:
+                        result = r.lpop(key)
+                        if result:
+                            return result
             except Exception as error:
                 _drop_client(error)
+
+        if reserve:
+            # Desktop submissions require Valkey. Never substitute a stale local copy.
+            _time.sleep(0.5)
+            continue
 
         # Check memory queues
         for key in _POP_ORDER:

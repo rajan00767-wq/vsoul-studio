@@ -2126,15 +2126,13 @@
 
     function cancelBulkEnhance() {
       bulkState.cancelled = true;
-      bulkState.processing = false;
-      document.getElementById('bulk-start-btn').disabled = false;
-      document.getElementById('bulk-cancel-btn').style.display = 'none';
-      document.getElementById('bulk-overall-msg').textContent = 'Batch paused / cancelled by user.';
-      toast('Batch processing cancelled', 'info');
-      updateBulkStats();
+      document.getElementById('bulk-overall-msg').textContent = 'Stopping batch…';
+      // During upload the handler is installed as soon as the server assigns an ID.
+      return bulkState.cancelActive?.();
     }
 
     function retryFailedBulk() {
+      if (bulkState.processing) return;
       const failed = bulkState.items.filter(i => i.status === 'failed');
       for (const item of failed) {
         item.status = 'queued';
@@ -2148,17 +2146,10 @@
 
     async function retrySingleBulkItem(itemId) {
       const item = bulkState.items.find(i => i.id === itemId);
-      if (item) {
-        item.status = 'queued';
-        item.progress = 0;
-        item.message = 'Queued';
-        updateBulkItemUI(item);
-        updateBulkStats();
-        await processBulkItem(item);
-      }
+      if (item && item.status === 'failed') await startBulkEnhance([item]);
     }
 
-    async function startBulkEnhance() {
+    async function startBulkEnhance(selection = bulkState.items) {
       if (bulkState.processing) return;
       bulkState.processing = true;
       bulkState.cancelled = false;
@@ -2166,7 +2157,7 @@
       document.getElementById('bulk-cancel-btn').style.display = 'inline-flex';
       document.getElementById('bulk-overall-bar').style.display = 'flex';
 
-      const queued = bulkState.items.filter(i => i.status === 'queued' || i.status === 'failed');
+      const queued = selection.filter(i => i.status === 'queued' || i.status === 'failed');
 
       for (const item of queued) {
         if (bulkState.cancelled) break;
@@ -2177,6 +2168,8 @@
       document.getElementById('bulk-start-btn').disabled = false;
       document.getElementById('bulk-cancel-btn').style.display = 'none';
       updateBulkStats();
+      document.getElementById('bulk-overall-msg').textContent =
+        bulkState.cancelled ? 'Batch stopped. Check individual job status.' : 'Batch complete.';
       if (!bulkState.cancelled) {
         toast('⊞ Batch Enhancement complete!', 'success');
       }
@@ -2211,28 +2204,63 @@
         const data = await resp.json();
         const jobId = data.job_id;
 
-        // Poll job in queue until done
-        await new Promise((resolve, reject) => {
+        if (!jobId) throw new Error('Missing job ID');
+        item.jobId = jobId;
+        await new Promise(resolve => {
+          let settled = false;
+          let polling = false;
+          let cancelling = null;
+          function finish() {
+            settled = true;
+            clearInterval(pollTimer);
+            bulkState.cancelActive = null;
+            resolve();
+          }
+          function cancelled() {
+            item.status = 'queued';
+            item.progress = 0;
+            item.message = 'Cancelled. Start again to retry.';
+            updateBulkItemUI(item);
+            updateBulkStats();
+            finish();
+          }
+          bulkState.cancelActive = () => {
+            if (settled || cancelling) return cancelling;
+            cancelling = (async () => {
+              try {
+                const response = await fetch(`${API}/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+                if (!response.ok) throw new Error('Cancellation failed');
+                const result = await response.json();
+                if (!settled && result.status === 'cancelled') cancelled();
+                // If completion won the race, polling retrieves the real download URL.
+              } catch (error) {
+                if (!settled) {
+                  cancelling = null;
+                  toast('Cancellation unconfirmed. Still tracking job. Try Cancel again.', 'error');
+                }
+              }
+            })();
+            return cancelling;
+          };
           const pollTimer = setInterval(async () => {
-            if (bulkState.cancelled) {
-              clearInterval(pollTimer);
-              resolve();
-              return;
-            }
+            if (settled || polling) return;
+            polling = true;
             try {
               const jResp = await fetch(`${API}/job/${jobId}`);
+              if (settled) return;
               if (jResp.status === 404) {
-                clearInterval(pollTimer);
                 item.status = 'failed';
                 item.progress = 0;
                 item.message = 'Job expired after server restart. Retry this item.';
                 updateBulkItemUI(item);
                 updateBulkStats();
-                resolve();
+                finish();
                 return;
               }
               if (!jResp.ok) throw new Error(`Job status failed (HTTP ${jResp.status})`);
               const job = await jResp.json();
+              if (settled) return;
+              if (job.status === 'cancelled') return cancelled();
 
               if (job.status === 'queued') {
                 item.status = 'queued';
@@ -2245,7 +2273,6 @@
                 item.message = `${job.message || 'Processing on GPU…'}${formatJobEta(job)}`;
                 updateBulkItemUI(item);
               } else if (job.status === 'done') {
-                clearInterval(pollTimer);
                 const rawOut = (job && (job.output_path || job.result_url)) || '';
                 const outUrl = (typeof rawOut === 'string' && rawOut.startsWith('http')) ? rawOut : `/${String(rawOut).replace(/^\/+/, '')}?t=${Date.now()}`;
                 item.status = 'done';
@@ -2260,18 +2287,25 @@
 
                 updateBulkItemUI(item);
                 updateBulkStats();
-                resolve();
-              } else if (job.status === 'failed' || job.status === 'timeout' || job.status === 'cancelled' || job.status === 'needs_review') {
-                clearInterval(pollTimer);
+                finish();
+              } else if (job.status === 'failed' || job.status === 'timeout' || job.status === 'needs_review') {
                 item.status = job.status === 'needs_review' ? 'needs_review' : 'failed';
                 item.progress = 0;
                 item.message = job.status === 'needs_review' ? `Review: ${job.message || 'Gated'}` : (job.message || 'Failed');
                 updateBulkItemUI(item);
                 updateBulkStats();
-                resolve();
+                finish();
               }
-            } catch (e) {}
+            } catch (error) {
+              if (!settled) {
+                item.message = 'Waiting for job status…';
+                updateBulkItemUI(item);
+              }
+            } finally {
+              polling = false;
+            }
           }, 4000);
+          if (bulkState.cancelled) bulkState.cancelActive();
         });
 
       } catch (err) {
@@ -2350,6 +2384,7 @@
     }
 
     function clearBulkQueue() {
+      if (bulkState.processing) return;
       bulkState.items = [];
       renderBulkList();
       updateBulkStats();
