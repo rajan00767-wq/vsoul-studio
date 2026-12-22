@@ -32,7 +32,6 @@ dump.rdb
 # Acceptance evidence bundles and comparison sheets. The reports that cite them
 # are tracked; the ~11M of binaries they cite are not -- git keeps every version
 # of a binary forever, and these are regenerated per release, not edited.
-# vsoul_studio_uniform_swap_code.zip predates this rule and stays tracked.
 V13_3_*_EVIDENCE.zip
 V13_3_*_COMPARISON.jpg
 vsoul_enhancement_bulk_code.zip
@@ -48,3 +47,19 @@ Ultralytics/
 *.safetensors
 *.ckpt
 *.gguf
+
+# Local validation data and generated benchmark artifacts
+/test_dataset/*
+!/test_dataset/README.txt
+/reports/quality_gate_runs/
+/vsoul_studio_uniform_swap_code_temp.zip
+/V*_STAGE_TIMINGS.json
+/V*_END_TO_END_TIMINGS.json
+/V*_UNIFORM_SWAP_TIMINGS.json
+/V*_REGRESSION_RESULTS.txt
+/FRESH_INFERENCE_BENCHMARK.csv
+/TEST_RESULTS.csv
+/QUALITY_GATE_TEST_SUMMARY.json
+/QUALITY_GATE_TEST_SUMMARY.md
+/vsoul_studio_uniform_swap_code.zip
+/UNIFORM_ANALYSIS_LATEST.md
