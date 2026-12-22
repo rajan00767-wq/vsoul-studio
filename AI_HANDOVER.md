@@ -2,6 +2,24 @@
 
 **Resume here.** This checkpoint supersedes the earlier status and next-step notes below. The local Windows app is ready for testing. No public deployment or commercial release was performed.
 
+## Phase 2.2 | Desktop queue recovery and Bulk cancellation
+
+Source checkout only, on `v13.3-local-enhance`. The running desktop has not been updated. The single desktop worker reserves one job ID atomically in its private Valkey broker and retries failed record reads. It skips already finished jobs after a missed acknowledgement. This protects against transient connection failures while the broker retains its data. It does not provide recovery after loss of the ephemeral broker.
+
+Bulk Cancel stops further submissions and sends one cancellation request for the active job even when the ID arrives after the click. The batch waits for confirmation or terminal status before allowing restart. A cancelled item is available for retry. Late output publication is checked separately by the API tests.
+
+All 20 CPU tests passed with the saved archive and installed adapter checks. Zero CUDA initialization calls. The saved Enhance replay matched the pinned CPU digest. The difference from the archived GPU export remained 25 pixels. Generation was simulated. DeLight stays at 75% for Enhance and 50% for Uniform Swap and Bulk. Private review remains off. No deployment.
+
+The Phase 2.1 and 2.2 code and regression suite are at `56bf600b1a8b3a7bc38ef6ab36af5f8d199ace14`. The following documentation commit removes 137 tracked historical Markdown reports. The first 22 are in `backups/phase22-test-reports/`. The other 115 and 11 ignored outputs are in `backups/phase22-markdown-audit/` with `inventory.json`. These backups are local only. Restore the relevant reports from the backups or the code commit before rebuilding historical evidence bundles that collect Markdown by wildcard.
+
+## Phase 2.1 | Desktop CPU regression baseline
+
+The permanent suite is in `work/source-push/tests/desktop_cpu/`. Run it from the source checkout using the instructions in `tests/desktop_cpu/README.md`. The suite runs in a temporary workspace with a separate Valkey process. It uses simulated generation and controlled model inputs. No GPU requests, runtime edits or deployment were made. Private review remained off. Single Enhance stays at 75% DeLight and Uniform Swap and Bulk stay at 50%.
+
+The full run with the local adapter files and saved portrait archive passed 18 of 20 checks. The synthetic run passed 16, skipped the two optional checks and reproduced the same two failures. Both runs recorded zero CUDA initialization calls. CPU replay matched its pinned pixel digest. Compared with the archived GPU-matte export, 25 pixels differed by at most one color level per channel. Reference forwarding, adapter hashes, background and framing checks, owner-only access, ZIP export and backend cancellation passed. This run did not re-evaluate generated uniform fit or facial realism.
+
+**Original Phase 2.2 plan (completed above).** Fix the two failures before further image changes. The Bulk browser handler stopped polling without sending a cancellation request. A Valkey record-read timeout after dequeue left a queued job with zero queue entries. A timeout before dequeue recovered. Test cancellation during upload and processing, durable job recovery and exactly-once publication. Keep both failing assertions enabled and rerun all 20 checks.
+
 ## Which copy to use
 
 On the development machine, the session workspace is two directories above this checkout. Its name is `resume-the-interrupted-vsoul-studio-development`.
