@@ -6,13 +6,21 @@
 
 Continue in `work/source-push` on `v13.3-local-enhance`. The last code change was `56bf600`. Commit `241caa57d8d76d21c5ec2fda201d90d36d98dc5c` recorded the first Markdown cleanup. The subsequent workspace cleanup was local only. The live desktop still uses `work/local50` and does not include the Phase 2.2 fixes.
 
+### Original checkout and local log cleanup
+
+After commit `b7b47f2`, 135 files were archived locally from `C:\AI\vsoul-studio`. They included 65 one-off scripts, 58 logs, seven debug and comparison images, four ZIP packages and one analysis file. All 135 backup hashes matched. Both reporting tests passed in the original checkout. Session 166's 95 frozen files and its tag were unchanged. The earlier 20-test desktop run covered the Markdown cleanup. It was not repeated for these file moves.
+
+- `backups/original-root-cleanup/files/` mirrors the original root. Read `RESTORE.txt` and verify against `manifest.json`. Restore `scratch_seam_y907.png` and `scratch_seam_y991.png` only when reproducing the optional real-image seam check. Some historical evidence manifests refer to the archived images and packages.
+- `backups/local-log-cleanup/` holds 25 additional files in `vsoul-studio/`, `local50/` and `source-push/`. These are four empty startup logs, 20 older desktop logs and an ignored uniform-swap ZIP. All 25 hashes and both 103-file application manifests verified. Use `manifest.json` to restore individual files only to vacant paths. The original handover before this update is saved separately as `original-handover-before.md`.
+- Keep both backups private under the session workspace. The original checkout retains its local changes. Do not commit its deletions or copy its history into the active branch. No desktop restart, GPU run or deployment accompanied this cleanup.
+
 ### Project Markdown cleanup
 
-The latest cleanup archived 219 Markdown files. This branch removes 58 historical reports, plans and audits from `work/source-push`. The other 161 removals are local to `C:\AI\vsoul-studio` on `v13.3-production-stabilization`. Leave that checkout's unrelated changes intact. The application, required packaging documents, license records and regression tests remain in place.
+The earlier Markdown cleanup archived 219 files. Commit `b7b47f2` removed 58 historical reports, plans and audits from `work/source-push`. The other 161 removals are local to `C:\AI\vsoul-studio` on `v13.3-production-stabilization`. Leave that checkout's unrelated changes intact. The application, required packaging documents, license records and regression tests remain in place.
 
 The private backup is `backups/project-markdown-cleanup/` under the session workspace. Its `source-push/` and `vsoul-studio/` folders mirror the two checkouts. Follow `RESTORE.txt` and verify individual files against `manifest.json`. All 219 SHA-256 hashes matched. Some original files were untracked, so retain this backup outside Git.
 
-After both cleanups, all 20 desktop CPU checks passed with the saved archive and installed adapters. The log is `backups/project-markdown-cleanup/markdown-verify.log`. Both reporting tests passed in each checkout. The Session 166 tag and 95 frozen files matched, and both 103-file source manifests verified. No CUDA initialization or deployment occurred.
+After the workspace and Markdown cleanups, all 20 desktop CPU checks passed with the saved archive and installed adapters. The log is `backups/project-markdown-cleanup/markdown-verify.log`. Both reporting tests passed in each checkout. The Session 166 tag and 95 frozen files matched, and both 103-file source manifests verified. No CUDA initialization or deployment occurred.
 
 ### Earlier workspace archive
 
