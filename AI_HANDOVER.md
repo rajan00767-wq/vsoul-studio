@@ -4,13 +4,23 @@
 
 ## Local cleanup and next session
 
-Continue in `work/source-push` on `v13.3-local-enhance`. The last code change was `56bf600`. Commit `241caa57d8d76d21c5ec2fda201d90d36d98dc5c` recorded the Markdown cleanup. The subsequent workspace cleanup was local only. The live desktop still uses `work/local50` and does not include the Phase 2.2 fixes.
+Continue in `work/source-push` on `v13.3-local-enhance`. The last code change was `56bf600`. Commit `241caa57d8d76d21c5ec2fda201d90d36d98dc5c` recorded the first Markdown cleanup. The subsequent workspace cleanup was local only. The live desktop still uses `work/local50` and does not include the Phase 2.2 fixes.
+
+### Project Markdown cleanup
+
+The latest cleanup archived 219 Markdown files. This branch removes 58 historical reports, plans and audits from `work/source-push`. The other 161 removals are local to `C:\AI\vsoul-studio` on `v13.3-production-stabilization`. Leave that checkout's unrelated changes intact. The application, required packaging documents, license records and regression tests remain in place.
+
+The private backup is `backups/project-markdown-cleanup/` under the session workspace. Its `source-push/` and `vsoul-studio/` folders mirror the two checkouts. Follow `RESTORE.txt` and verify individual files against `manifest.json`. All 219 SHA-256 hashes matched. Some original files were untracked, so retain this backup outside Git.
+
+After both cleanups, all 20 desktop CPU checks passed with the saved archive and installed adapters. The log is `backups/project-markdown-cleanup/markdown-verify.log`. Both reporting tests passed in each checkout. The Session 166 tag and 95 frozen files matched, and both 103-file source manifests verified. No CUDA initialization or deployment occurred.
+
+### Earlier workspace archive
 
 The private backup is `backups/local-archive/` under the session workspace. It mirrors the old `work/` and `outputs/` paths. The move archived 17,762 regular files, including earlier experiments, outputs, logs, staging builds and Git history workspaces. All 21,528 entries matched the inventory after the move. File checks used Windows file IDs, sizes and modification times. Both 103-file source manifests and the Valkey inventory passed SHA-256 verification. The move stayed on the same drive. Some archived models share hard links with live files. Never edit those copies in place.
 
 - Keep `work/clearance/site`, `work/rc3/addon`, `work/rc2_full/broker` and `outputs/rc2_full/valkey_inventory.json` in place alongside the two application copies.
-- Read `backups/local-archive/RESTORE.txt` before restoring files. Use `move-list.json` for moved paths and `inventory.json` for individual entries. Keep archives and private photos out of Git. The last full CPU log is `backups/local-archive/work/phase22a.log`.
-- **Next task** is to rerun the 20 CPU checks after cleanup using `tests/desktop_cpu/README.md` and both optional inputs. The recorded 20/20 pass predates the move. Then prepare the queue and Bulk fixes for the desktop in a separate staging copy. Preserve its launcher, broker paths and manifest. Verify cancellation during upload and processing, transient queue recovery and prevention of duplicate publication before switching builds.
+- Read `backups/local-archive/RESTORE.txt` before restoring files. Use `move-list.json` for moved paths and `inventory.json` for individual entries. Keep archives and private photos out of Git. The pre-cleanup CPU log is `backups/local-archive/work/phase22a.log`.
+- **Next task** is to prepare the queue and Bulk fixes for the desktop in a separate staging copy. Preserve its launcher, broker paths and manifest. Verify cancellation during upload and processing, transient queue recovery and prevention of duplicate publication before switching builds.
 
 ## Phase 2.2 | Desktop queue recovery and Bulk cancellation
 
