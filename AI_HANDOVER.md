@@ -2,6 +2,16 @@
 
 **Resume here.** This checkpoint supersedes the earlier status and next-step notes below. The local Windows app is ready for testing. No public deployment or commercial release was performed.
 
+## Local cleanup and next session
+
+Continue in `work/source-push` on `v13.3-local-enhance`. The last code change was `56bf600`. Commit `241caa57d8d76d21c5ec2fda201d90d36d98dc5c` recorded the Markdown cleanup. The subsequent workspace cleanup was local only. The live desktop still uses `work/local50` and does not include the Phase 2.2 fixes.
+
+The private backup is `backups/local-archive/` under the session workspace. It mirrors the old `work/` and `outputs/` paths. The move archived 17,762 regular files, including earlier experiments, outputs, logs, staging builds and Git history workspaces. All 21,528 entries matched the inventory after the move. File checks used Windows file IDs, sizes and modification times. Both 103-file source manifests and the Valkey inventory passed SHA-256 verification. The move stayed on the same drive. Some archived models share hard links with live files. Never edit those copies in place.
+
+- Keep `work/clearance/site`, `work/rc3/addon`, `work/rc2_full/broker` and `outputs/rc2_full/valkey_inventory.json` in place alongside the two application copies.
+- Read `backups/local-archive/RESTORE.txt` before restoring files. Use `move-list.json` for moved paths and `inventory.json` for individual entries. Keep archives and private photos out of Git. The last full CPU log is `backups/local-archive/work/phase22a.log`.
+- **Next task** is to rerun the 20 CPU checks after cleanup using `tests/desktop_cpu/README.md` and both optional inputs. The recorded 20/20 pass predates the move. Then prepare the queue and Bulk fixes for the desktop in a separate staging copy. Preserve its launcher, broker paths and manifest. Verify cancellation during upload and processing, transient queue recovery and prevention of duplicate publication before switching builds.
+
 ## Phase 2.2 | Desktop queue recovery and Bulk cancellation
 
 Source checkout only, on `v13.3-local-enhance`. The running desktop has not been updated. The single desktop worker reserves one job ID atomically in its private Valkey broker and retries failed record reads. It skips already finished jobs after a missed acknowledgement. This protects against transient connection failures while the broker retains its data. It does not provide recovery after loss of the ephemeral broker.
@@ -48,7 +58,17 @@ The original checkout and frozen Session 166 tag retain pre-cleanup history. Do 
 
 ## Resume locally
 
-1. Check `http://127.0.0.1:8715/health` and `/api/health`. At handover the app was ready, local only, with private review off. If stopped, run `& .\outputs\local-test\Start-Studio.ps1` from the session workspace. This starts the provisioned desktop and its local Valkey queue. Open `http://127.0.0.1:8715/`.
+1. Check `http://127.0.0.1:8715/health` and `http://127.0.0.1:8715/api/health` first. Leave a healthy server running. If the app is stopped and a local start is intended, restore the launcher to its original location before running it. It resolves `work/local50` relative to the script directory, so running it inside the archive will fail. Run these commands from the session workspace root.
+
+   ```powershell
+   $launcher = '.\outputs\local-test\Start-Studio.ps1'
+   if (-not (Test-Path -LiteralPath $launcher)) {
+       New-Item -ItemType Directory -Path '.\outputs\local-test' -Force | Out-Null
+       Copy-Item -LiteralPath '.\backups\local-archive\outputs\local-test\Start-Studio.ps1' -Destination $launcher
+   }
+   & $launcher
+   ```
+
 2. Verify `enhance_delight=0.75`, `studio_delight=0.5`, `enhance_raw=true`, `enhance_skin_finish=false`, `private_review=false` and `public=false`. Enhance, Uniform Swap and Bulk should be ready. Offline Enhance is disabled. Do not start a second server on the same port.
 3. For code changes, compare the two copies first. Stage and test changes outside the running directory, update affected SHA-256 entries, then restart only when idle. Session download URLs can expire on restart. Keep private review off and retain the separate release and identity holds. The last one-pass GPU request was completed.
 
