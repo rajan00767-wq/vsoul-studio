@@ -8,9 +8,25 @@ On the development machine, the session workspace is two directories above this 
 
 All paths below are relative to that session workspace unless stated otherwise.
 
-- **Git source** is in `work/source-push` on [v13.3-local-enhance](https://github.com/rajan00767-wq/vsoul-studio/tree/v13.3-local-enhance). The verified pipeline commit is `58418f4fef8d36e7244c2d6c60d95c7ec1108d9f`, based on `ce131d05b4b6b9f4fd4509af5e992a5af0980fb6`. All three workflows, including Uniform Swap, are in the 58-file change. No merge to main or stabilization occurred.
+- **Git source** is in `work/source-push` on [v13.3-local-enhance](https://github.com/rajan00767-wq/vsoul-studio/tree/v13.3-local-enhance). Use this checkout for new commits. It contains Enhance, Uniform Swap and Bulk. No merge to main or stabilization occurred.
 - **Running desktop** uses `work/local50/desk.py` and `index.html`. Editing the Git checkout alone does not update the running app. Preserve each build's own `local.json`. The launcher, line endings and Valkey inventory location differ. Both 103-file source manifests verified at handover. The Git checkout uses `config/desktop_valkey.json` and a checkout-relative virtual environment. Weights, offline packages, broker binaries, uploads and generated images are provisioned separately.
 - **Original checkout** is `C:\AI\vsoul-studio` on `v13.3-production-stabilization`. Its local HEAD and tag `vsoul-local-acceptance-session166` are `14e45650665bb071b85798865cd96d2a285d45b4`. It contains unrelated uncommitted work. Preserve it and the frozen evidence. Do not reset, clean or bulk-stage this checkout.
+
+## Git history cleanup
+
+The rewrite removed 40 paths covering 21 test images and 19 generated artifacts, totaling 55 historical file versions. All 304 commit snapshots were checked against the originals. Every retained file, including application code and handovers, matched byte for byte.
+
+| Checkpoint | Commit after cleanup |
+|---|---|
+| Desktop pipeline | `a8a2be9f83c61f5aa05b44c40fae5ad62e604811` |
+| First desktop handover | `503e29231ef194e6e2191ff4b8418f67cfb3fa0b` |
+| Local Enhance cleanup, before this documentation update | `317846e841912e490eb8897e0334a37ea00286ed` |
+| v13.3-production-stabilization | `9635890305a7478f53cbd250e2d248f3c9c8c52d` |
+| v13.2-uniform-swap-stabilization | `3f41f691bc593bc2fa3a7af5032255b9219d3df6` |
+
+Remote verification confirmed the three rewritten branches and four tags (`config-H-checkpoint`, `phase-1`, `v13.3-bugfix-stable`, `v13.3-local-stable`). The `main` branch stayed at `72ba926aa4857edc349e6b31f0c14db2e3f1d8ef`. Run `git log -1 --oneline` in `work/source-push` for the current tip.
+
+The original checkout and frozen Session 166 tag retain pre-cleanup history. Do not push or merge that history back into GitHub. Preserve any local changes separately and use a fresh clone or the synchronized source checkout for new work.
 
 ## Resume locally
 
@@ -34,9 +50,20 @@ The fresh integrated Enhance pass took 157.6 seconds. Raw Qwen gave median `#0C8
 
 ## Recovery
 
-The private local backup is `backups/vsoul-pre-push/`. It predates this handover update. `stabilization.bundle` contains the original committed history and frozen tag. `workspace.zip` contains 831 verified files including uncommitted work, desktop source and private test artifacts. `SHA256.json` is inside the ZIP. `cleanup.json` lists the 159 verified test files removed. Keep this backup local.
+Keep these backups private and outside Git. Paths start at the session workspace.
 
-To inspect the last comparison without inference, extract only `outputs/local-test/enhance-strand75/` from the ZIP to a separate folder. It contains `raw.png`, `result.png`, the enlarged hair comparisons and `check.json`. The CPU trial is under `outputs/local-test/enhance-blue75/hair-cpu/`. Earlier test links may no longer work. Avoid restoring over the live build.
+| Local path | Contents |
+|---|---|
+| `backups/clean-history.bundle` | Verified post-cleanup history for all eight refs, through the cleanup checkpoint above |
+| `backups/pre-history-cleanup.bundle` | Verified original history for all eight refs, including removed data. Inspect only in an isolated checkout |
+| `backups/history-map.json` | Old and new commit, branch and tag IDs plus removed paths and blob IDs |
+| `backups/git-test-artifacts-dac6609.zip` | The 40 removed files and their SHA-256 manifest. The filename uses the original handover ID |
+
+For image-dependent tests on a new checkout, restore only the authorized `test_dataset/` files from the artifact ZIP into the ignored fixture directories. Keep the tracked README. The desktop app runs without these fixtures.
+
+The earlier desktop backup is in `backups/vsoul-pre-push/`. `stabilization.bundle` contains the original committed history and frozen tag. `workspace.zip` contains 831 verified files including uncommitted work, desktop source and private test artifacts. `SHA256.json` is inside the ZIP. `cleanup.json` lists the 159 verified test files removed. Keep this backup local.
+
+To inspect the last comparison without inference, extract only `outputs/local-test/enhance-strand75/` from `backups/vsoul-pre-push/workspace.zip` to a separate folder. It contains `raw.png`, `result.png`, the enlarged hair comparisons and `check.json`. The CPU trial is under `outputs/local-test/enhance-blue75/hair-cpu/`. Earlier test links may no longer work. Avoid restoring over the live build.
 
 ---
 
