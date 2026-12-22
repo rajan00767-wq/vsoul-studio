@@ -47,7 +47,7 @@ def main():
     inputs = {name: {"path": str(path), "sha256": hash_path(path)}
               for name, path in checked.items()}
     assert inputs["cached_candidate"]["sha256"] == metrics["candidate_sha256"]
-    reports = [ROOT / f"V13_3_13_{name}.md" for name in (
+    reports = [ROOT / "docs/reports" / f"V13_3_13_{name}.md" for name in (
         "OWNERSHIP_TRANSITION_REPORT", "BOW_RENDERED_COVERAGE_REPORT",
         "JOINT_OWNERSHIP_REPORT", "PROGRESS")]
     (OUT / "checkpoint.diff").write_bytes(git("diff", "--binary", REFERENCE_COMMIT, "HEAD"))

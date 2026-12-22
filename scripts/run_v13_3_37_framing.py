@@ -114,7 +114,7 @@ def replay():
 
 
 def package():
-    files = {p.name: p for p in ROOT.glob("V13_3_37_*REPORT.md")}
+    files = {p.name: p for p in (ROOT / "docs/reports").glob("V13_3_37_*REPORT.md")}
     for pattern in ("*_comparison.png", "framing_metrics.json", "regressions*.txt",
                     "checkpoint.txt", "authorization_inventory.json", "intake_cli.txt",
                     "submitted_hash_geometry.json", "continuation_intake.json", "spencer_intake.json",

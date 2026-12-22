@@ -1,5 +1,5 @@
 {
-  "policy": "Zero-cost commercial licensing (AGENTS.md)",
+  "policy": "Zero-cost commercial licensing (docs/AGENTS.md)",
   "admitted_models": [
     {
       "name": "Qwen-Image-Edit-2511-Q4_K_M.gguf",

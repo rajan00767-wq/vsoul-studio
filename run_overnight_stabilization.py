@@ -711,14 +711,16 @@ Downstream pre-crop validator and passport crop transformer recognize the comple
 - Zero edge clipping of authentic braids or bows
 """)
 
-    # Copy reports to root directory for immediate user access
+    # Keep the latest Markdown reports with the other project reports.
     for r_name in [
         "FINAL_REPORT.md", "TEST_RESULTS.csv", "FIX_HISTORY.md", "PERFORMANCE_REPORT.md",
         "REMAINING_ISSUES.md", "CACHE_AUDIT.md", "REFERENCE_INTEGRITY_REPORT.md",
         "STATIC_PROMPT_AUDIT.md", "COMPOSITOR_DEBUG_REPORT.md"
     ]:
         try:
-            shutil.copy(dirs["reports"] / r_name, Path(r_name))
+            target = Path("docs/reports") / r_name if r_name.endswith(".md") else Path(r_name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(dirs["reports"] / r_name, target)
         except Exception:
             pass
 

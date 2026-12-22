@@ -39,7 +39,7 @@ provenance gate depends on, and it is intact.
 
 ## Pre-diffusion provenance gate
 
-[pipelines/qwen_edit_pipeline.py:10274-10292](pipelines/qwen_edit_pipeline.py#L10274)
+[pipelines/qwen_edit_pipeline.py:10274-10292](../../pipelines/qwen_edit_pipeline.py#L10274)
 
 ```
 admitted_sources literal present     : true
@@ -56,7 +56,7 @@ presenting it as semantic analysis.
 
 `schp_service` is referenced exactly **once** in `qwen_edit_pipeline.py`, inside
 `_lock_uniform_garment_from_rough` at
-[:8249](pipelines/qwen_edit_pipeline.py#L8249). Because the loader fails closed
+[:8249](../../pipelines/qwen_edit_pipeline.py#L8249). Because the loader fails closed
 and the method's `except` is broad, the garment lock no-ops instead of raising.
 The restriction is enforced correctly; the **caller** mishandles the enforced
 failure. Full analysis in
@@ -91,7 +91,7 @@ One failing test asserts the retired capability rather than the restriction:
 `test_pose_analyzer::test_pose_analysis_and_reposing_artifacts` fails with
 `COMMERCIAL_LICENSE_BLOCKED`. The loader is correct; the test needs rewriting
 against the admitted path. Classified as class A in
-[REMAINING_108_TEST_FAILURE_CLASSIFICATION.md](REMAINING_108_TEST_FAILURE_CLASSIFICATION.md).
+[REMAINING_108_TEST_FAILURE_CLASSIFICATION.md](https://github.com/rajan00767-wq/vsoul-studio/blob/56bf600b1a8b3a7bc38ef6ab36af5f8d199ace14/REMAINING_108_TEST_FAILURE_CLASSIFICATION.md).
 
 Behavioural coverage for all of the above is in
 `tests/test_retired_vl_architecture.py` — 17 tests, all passing, asserting

@@ -6,9 +6,17 @@
 
 Continue in `work/source-push` on `v13.3-local-enhance`. The last code change was `56bf600`. Commit `241caa57d8d76d21c5ec2fda201d90d36d98dc5c` recorded the first Markdown cleanup. The subsequent workspace cleanup was local only. The live desktop still uses `work/local50` and does not include the Phase 2.2 fixes.
 
+### Documentation layout and overnight archive
+
+On `v13.3-local-enhance` the three root Markdown files are `README.md`, `CLAUDE.md` and this handover. Read [development instructions](docs/AGENTS.md) explicitly when working outside `docs/` because tools may only discover instructions in ancestor directories. See the [model license registry](docs/MODEL_LICENSE_REGISTRY.md) and [historical reports](docs/reports/). Older reports and recovery manifests describe paths at the time of capture.
+
+The separate original checkout at `C:\AI\vsoul-studio` had ten historical files, six completed overnight runs and two completed smoke tests moved to `backups/overnight-cleanup/files/` in the session workspace. Restore from the same relative path after checking `manifest.json`. Four smoke-test folders without summaries remain in place. The scratch audit is in `backups/overnight-cleanup/`. No scratch files were moved. Shared models, prior evidence and inaccessible review directories need separate review before cleanup.
+
+All 10,494 archived files passed SHA-256 verification. Both reporting checks passed in the original checkout. All 20 desktop CPU tests passed again after the documentation move with zero CUDA initialization calls. The logs are in `backups/overnight-cleanup/`. Historical evidence builders now collect reports from `docs/reports/`. For old packages, copy the relevant archived Markdown there in an isolated checkout first. In particular, the prior cleanup archived all V13.3.36 and V13.3.40 reports. Source-only ZIP checks can also flag the two intentionally ignored CSV outputs, `TEST_RESULTS.csv` and `FRESH_INFERENCE_BENCHMARK.csv`. Keep them out of Git.
+
 ### Original checkout and local log cleanup
 
-After commit `b7b47f2`, 135 files were archived locally from `C:\AI\vsoul-studio`. They included 65 one-off scripts, 58 logs, seven debug and comparison images, four ZIP packages and one analysis file. All 135 backup hashes matched. Both reporting tests passed in the original checkout. Session 166's 95 frozen files and its tag were unchanged. The earlier 20-test desktop run covered the Markdown cleanup. It was not repeated for these file moves.
+After commit `b7b47f2`, 135 files were archived locally from `C:\AI\vsoul-studio`. They included 65 one-off scripts, 58 logs, seven debug and comparison images, four ZIP packages and one analysis file. All 135 backup hashes matched. Both reporting tests passed in the original checkout. Session 166's 95 frozen files and its tag were unchanged. The earlier 20-test desktop run covered the Markdown cleanup. The later overnight archive and documentation checks are recorded above.
 
 - `backups/original-root-cleanup/files/` mirrors the original root. Read `RESTORE.txt` and verify against `manifest.json`. Restore `scratch_seam_y907.png` and `scratch_seam_y991.png` only when reproducing the optional real-image seam check. Some historical evidence manifests refer to the archived images and packages.
 - `backups/local-log-cleanup/` holds 25 additional files in `vsoul-studio/`, `local50/` and `source-push/`. These are four empty startup logs, 20 older desktop logs and an ignored uniform-swap ZIP. All 25 hashes and both 103-file application manifests verified. Use `manifest.json` to restore individual files only to vacant paths. The original handover before this update is saved separately as `original-handover-before.md`.

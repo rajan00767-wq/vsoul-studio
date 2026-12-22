@@ -177,7 +177,7 @@ def replay():
 
 
 def package():
-    files = [*ROOT.glob("V13_3_38_*REPORT.md"),
+    files = [*(ROOT / "docs/reports").glob("V13_3_38_*REPORT.md"),
              *(p for p in DEST.rglob("*") if p.is_file() and p.suffix.lower() != ".zip"
                and "host" not in p.relative_to(DEST).parts)]
     manifest = json.loads((PRIOR / "phase1_comparison_intake.json").read_bytes())
@@ -185,7 +185,7 @@ def package():
     with ZipFile(archive, "w", ZIP_DEFLATED) as out:
         checksums = {}
         for file in files:
-            name = file.name if file.parent == ROOT else file.relative_to(DEST).as_posix()
+            name = file.name if file.parent == ROOT / "docs/reports" else file.relative_to(DEST).as_posix()
             data = file.read_bytes()
             out.writestr(name, data)
             checksums[name] = sha256(data).hexdigest()

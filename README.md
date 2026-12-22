@@ -2,9 +2,13 @@
 
 Local Qwen Image Edit app for photo enhancement and uniform workflows. Client UI is `index.html`.
 
+## Project documentation
+
+Start with the [desktop handover](AI_HANDOVER.md) and [development instructions](docs/AGENTS.md). The [reports folder](docs/reports/) contains engineering audits, validation results and historical plans. The [CPU regression guide](tests/desktop_cpu/README.md) describes the isolated desktop checks.
+
 ## Commercial release status
 
-The local Enhance endpoint defaults to Qwen. The explicit offline mode uses optical restoration and the hash-verified CPU BiRefNet package. Unverified model workflows are blocked at their own entry points, and retired model loaders stay disabled. Local development availability does not clear production distribution. See the [model license registry](MODEL_LICENSE_REGISTRY.md) for the release decision.
+The local Enhance endpoint defaults to Qwen. The explicit offline mode uses optical restoration and the hash-verified CPU BiRefNet package. Unverified model workflows are blocked at their own entry points, and retired model loaders stay disabled. Local development availability does not clear production distribution. See the [model license registry](docs/MODEL_LICENSE_REGISTRY.md) for the release decision.
 
 ## Development setup
 

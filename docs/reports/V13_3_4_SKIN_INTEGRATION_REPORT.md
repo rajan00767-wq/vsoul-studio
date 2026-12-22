@@ -3,7 +3,7 @@
 
 - **Date**: 2026-11-27
 - **Pipeline Version**: V13.3.4
-- **Module**: [pipelines/uniform_swap/garment_registrar.py](file:///C:/AI/vsoul-studio/pipelines/uniform_swap/garment_registrar.py), [pipelines/uniform_swap/compositor.py](file:///C:/AI/vsoul-studio/pipelines/uniform_swap/compositor.py)
+- **Module**: [pipelines/uniform_swap/garment_registrar.py](../../pipelines/uniform_swap/garment_registrar.py), [pipelines/uniform_swap/compositor.py](../../pipelines/uniform_swap/compositor.py)
 - **Status**: **VERIFIED**
 
 ---
@@ -108,7 +108,7 @@ In V13.3.4, `compositor.py` executes `decontaminate_edges` on the source portrai
 
 ## 4. Newly Implemented V13.3.4 Quality Gates
 
-To ensure regressions cannot recur, three dedicated gates were introduced in [pipelines/uniform_swap/quality_validator.py](file:///C:/AI/vsoul-studio/pipelines/uniform_swap/quality_validator.py):
+To ensure regressions cannot recur, three dedicated gates were introduced in [pipelines/uniform_swap/quality_validator.py](../../pipelines/uniform_swap/quality_validator.py):
 
 1. **`jaw_to_neck_continuity`**:
    - Inspects the vertical corridor from $y_{\text{chin}}$ to $y_{\text{chin}} + 0.15 h_{\text{face}}$.

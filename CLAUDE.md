@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Read the [development instructions](docs/AGENTS.md), [model license registry](docs/MODEL_LICENSE_REGISTRY.md) and [current desktop handover](AI_HANDOVER.md) before changing the pipeline. Historical evidence is under [docs/reports](docs/reports/).
+
 ## Commands
 
 ```bash

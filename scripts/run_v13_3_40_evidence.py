@@ -68,7 +68,7 @@ def analyze():
 
 def package():
     archive = DEST / "V13_3_40_PHOTOGRAPHIC_EVIDENCE.zip"
-    files = {p.name: p for p in ROOT.glob("V13_3_40_*REPORT.md")}
+    files = {p.name: p for p in (ROOT / "docs/reports").glob("V13_3_40_*REPORT.md")}
     for path in DEST.rglob("*"):
         relative = path.relative_to(DEST)
         if path.is_file() and "host" not in relative.parts and path.suffix.lower() != ".zip":

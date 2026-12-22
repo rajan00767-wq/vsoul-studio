@@ -56,7 +56,7 @@ def package():
     for relative in ("v13_3_27/qwen_narrow_runtime_review.json", "v13_3_24/birefnet_admission.json"):
         path = EVIDENCE / relative
         files[f"provenance/{path.name}"] = path
-    for path in ROOT.glob("V13_3_36_*REPORT.md"):
+    for path in (ROOT / "docs/reports").glob("V13_3_36_*REPORT.md"):
         files[path.name] = path
 
     archive = DEST / "V13_3_36_PHOTOGRAPHIC_EVIDENCE.zip"

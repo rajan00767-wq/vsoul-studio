@@ -117,6 +117,8 @@ def main():
             "requirements.txt"
         ]
         for item in check_list:
+            if item.endswith(".md"):
+                item = f"docs/reports/{item}"
             status = "INCLUDED" if item in names else "MISSING"
             print(f"  [+] {item}: {status}")
 

@@ -61,5 +61,6 @@ Ultralytics/
 /TEST_RESULTS.csv
 /QUALITY_GATE_TEST_SUMMARY.json
 /QUALITY_GATE_TEST_SUMMARY.md
+/reports/QUALITY_GATE_TEST_SUMMARY.md
 /vsoul_studio_uniform_swap_code.zip
 /UNIFORM_ANALYSIS_LATEST.md

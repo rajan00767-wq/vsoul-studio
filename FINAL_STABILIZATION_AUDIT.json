@@ -212,7 +212,7 @@
   "recommended_next_action": [
     "Owner decides whether the 3115 uncommitted deleted lines are intentional; then run the suite against a clean 5f7d0ae in a separate clone to determine whether the 133 failures belong to the commit or only to the working tree",
     "Refresh runtime admission to 5f7d0ae (owner action), rebinding index.html and api/private_review.py; consider binding uniform_vl_analyzer.py and uniform_review.py",
-    "Benchmark end-to-end on the production GPU server per V13_3_45_PRODUCTION_BENCHMARK_PLAN.md, capturing total completion time, queue wait and multi-worker throughput separately",
+    "Benchmark end-to-end on the production GPU server per docs/reports/V13_3_45_PRODUCTION_BENCHMARK_PLAN.md, capturing total completion time, queue wait and multi-worker throughput separately",
     "Investigate smoothing with a resolution-matched multi-subject comparison with recorded source hashes",
     "Resolve SCHP licensing in parallel",
     "Re-record the regression baseline and repair the stale fixture once the tree is settled"

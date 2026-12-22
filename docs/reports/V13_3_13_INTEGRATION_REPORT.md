@@ -13,11 +13,11 @@
 > destroyed the genuine bow** (13,594 px → 316 px in the bow region), and its
 > "zero garment overlap" is a **hard veto artefact**, not clean ownership —
 > 46,638 candidates inside the garment mask, 0 accepted, across 13 components.
-> See [GROUND_TRUTH_RECONCILIATION](file:///C:/AI/vsoul-studio/V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md).
+> See [GROUND_TRUTH_RECONCILIATION](V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md).
 >
 > §1, §2, §5 and §6 of this report remain valid. §4's observations about
 > candidate volume and braid gaps also stand.
-> Harness: [run_v13_3_13_integration.py](file:///C:/AI/vsoul-studio/scripts/run_v13_3_13_integration.py)
+> Harness: [run_v13_3_13_integration.py](../../scripts/run_v13_3_13_integration.py)
 > Data: [integration_results.json](file:///C:/AI/vsoul-studio/outputs/production_acceptance/pa04_v13_3_13/integration/integration_results.json)
 
 ---
@@ -84,7 +84,7 @@ below.
 > position, garment-mask overlap — are all equally consistent with a floral bow
 > resting on a floral dress at the end of a long braid, which is what the image
 > shows. I should have looked at the image before writing the claim.
-> Corrected analysis: [GROUND_TRUTH_RECONCILIATION](file:///C:/AI/vsoul-studio/V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md).
+> Corrected analysis: [GROUND_TRUTH_RECONCILIATION](V13_3_13_GROUND_TRUTH_RECONCILIATION_REPORT.md).
 
 ### Original (incorrect) text follows
 

@@ -257,7 +257,7 @@ def main() -> None:
     (METRICS / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str),
                                           encoding="utf-8")
 
-    for rpt in sorted(ROOT.glob("V13_3_13_*.md")):
+    for rpt in sorted((ROOT / "docs/reports").glob("V13_3_13_*.md")):
         shutil.copy(rpt, METRICS / rpt.name)
 
     # ── zip ──

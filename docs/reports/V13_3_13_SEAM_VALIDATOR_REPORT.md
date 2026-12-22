@@ -2,8 +2,8 @@
 
 > V13.3.13 §7. **The stated justification for the 45 → 95 threshold change is
 > false, and the change strictly reduced detection power.**
-> Harness: [scripts/run_v13_3_13_seam_validation.py](file:///C:/AI/vsoul-studio/scripts/run_v13_3_13_seam_validation.py)
-> Fixtures: [tests/fixtures_seam.py](file:///C:/AI/vsoul-studio/tests/fixtures_seam.py)
+> Harness: [scripts/run_v13_3_13_seam_validation.py](../../scripts/run_v13_3_13_seam_validation.py)
+> Fixtures: [tests/fixtures_seam.py](../../tests/fixtures_seam.py)
 > Data: [seam_validation.json](file:///C:/AI/vsoul-studio/outputs/production_acceptance/pa04_v13_3_13/seam_validation.json)
 
 ---

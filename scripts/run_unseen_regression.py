@@ -302,7 +302,8 @@ def run_unseen_regression():
         writer.writerows(results)
 
     # Generate UNSEEN_REGRESSION_REPORT.md
-    report_md = Path("UNSEEN_REGRESSION_REPORT.md")
+    report_md = Path("docs/reports/UNSEEN_REGRESSION_REPORT.md")
+    report_md.parent.mkdir(parents=True, exist_ok=True)
     with open(report_md, "w", encoding="utf-8") as f:
         f.write("# Unseen Generalization Regression Test Report (CACHE REPLAY)\n\n")
         f.write("> **These timings are not inference performance.** This suite replays cached Qwen\n")

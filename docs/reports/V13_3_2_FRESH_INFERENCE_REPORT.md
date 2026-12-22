@@ -35,7 +35,7 @@ Every generated output was independently validated by the authoritative 22-gate 
 | **PA_11_ShortBoy_Tie** | `PA_11_ShortBoy_Tie-4abe22a0031f` | `blue_bg_boy.png` | `REF003_tie.png` | `fresh_inference_verified` | 1 | 330.52 | 290.10 | 7014.7 | None | **COMPLETED** |
 | **PA_12_StraightHair_RedCollar** | `PA_12_StraightHair_RedCollar-730187d05d84` | `straight_hair.png` | `REF001_red_collar.png` | `fresh_inference_verified` | 1 | 346.05 | 302.58 | 7015.9 | None | **COMPLETED** |
 
-*Raw benchmark log stored in [FRESH_INFERENCE_BENCHMARK.csv](file:///C:/AI/vsoul-studio/FRESH_INFERENCE_BENCHMARK.csv) and [provenance_manifest.jsonl](file:///C:/AI/vsoul-studio/outputs/production_acceptance/provenance_manifest.jsonl).*
+*Raw benchmark log stored in [FRESH_INFERENCE_BENCHMARK.csv](../../FRESH_INFERENCE_BENCHMARK.csv) and [provenance_manifest.jsonl](file:///C:/AI/vsoul-studio/outputs/production_acceptance/provenance_manifest.jsonl).*
 
 ---
 
@@ -92,9 +92,9 @@ Visual inspection sheets have been built showing:
 ## 5. Non-Destructive Quality Gate Verification
 
 The verification script `scripts/verify_quality_gates.py` was updated to separate human-authored documentation from machine-generated test runs:
-- Preserved Engineering Audit: [QUALITY_GATE_REGRESSION_REPORT.md](file:///C:/AI/vsoul-studio/QUALITY_GATE_REGRESSION_REPORT.md) (remains unmodified).
+- Preserved Engineering Audit: [QUALITY_GATE_REGRESSION_REPORT.md](QUALITY_GATE_REGRESSION_REPORT.md) (remains unmodified).
 - Generated Markdown Summary: [QUALITY_GATE_TEST_SUMMARY.md](file:///C:/AI/vsoul-studio/QUALITY_GATE_TEST_SUMMARY.md).
-- Generated Machine-Readable JSON: [QUALITY_GATE_TEST_SUMMARY.json](file:///C:/AI/vsoul-studio/QUALITY_GATE_TEST_SUMMARY.json).
+- Generated Machine-Readable JSON: [QUALITY_GATE_TEST_SUMMARY.json](../../QUALITY_GATE_TEST_SUMMARY.json).
 - Timestamped Execution Run: `reports/quality_gate_runs/`
 
 **Test Results Across All 22 Mandatory Quality Gates**:

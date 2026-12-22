@@ -70,7 +70,7 @@ Production was right in every one of these four cases. Nothing in
 body spanning x=0–91 (92 px), then asserts `source_body_width_px >= 90`, i.e.
 shoulders at **2.25× face width**, with the upper bound implying up to 2.5×.
 Production caps the measurement at `face_w * 2.15` in five places
-([uniform_composite.py:710](pipelines/uniform_composite.py#L710), :720, :731,
+([uniform_composite.py:710](../../pipelines/uniform_composite.py#L710), :720, :731,
 :759, :768), so with a 40 px face it can never return more than **86.0** —
 exactly what it returns. The clipped-row floor the test exists to protect is
 working: the log shows *"3 edge-clipped row(s) raise the measured body width
@@ -91,7 +91,7 @@ asserted `garment_box == [5, 80, 95, 140]`. Production returns `[5, 65, 95,
 (`scratch/_e_measure`-series probes) the output is **correct** — source neck
 skin survives intact from the chin at y=70 all the way to the seat at y=80, and
 template fabric begins at y=81. The expectation was the pre-notch placement;
-notch alignment ([uniform_composite.py:1065](pipelines/uniform_composite.py#L1065))
+notch alignment ([uniform_composite.py:1065](../../pipelines/uniform_composite.py#L1065))
 and this expectation both landed in the *same* commit `0d2336c`, so the fixture
 encoded the behaviour that commit replaced.
 
@@ -106,7 +106,7 @@ same conflation. Anchored to `garment_box[1]` (71) plus a 5 px allowance and
 asserted row 79 was no longer skin. Row 79 is still real neck. Measured: the
 scan reads skin rows 80–85 and stops; the detected collar is at 86; fabric
 begins at 86. The overrun guard at
-[uniform_composite.py:839](pipelines/uniform_composite.py#L839)
+[uniform_composite.py:839](../../pipelines/uniform_composite.py#L839)
 (`if measured_neck_bottom > source_collar_y`) does **not** need to fire here,
 because the scan is already correctly bounded — the false skin-coloured shirt
 opening at rows 80–124 never fools it.
@@ -144,7 +144,7 @@ re-break them.
 
 **`rejected_incompatible_collar_geometry` is read but never emitted.**
 
-[orchestrator.py:630](pipelines/uniform_swap/orchestrator.py#L630) computes
+[orchestrator.py:630](../../pipelines/uniform_swap/orchestrator.py#L630) computes
 `incompatible_geometry_rejected` from that action string, and :734 uses it to
 force `pre_crop_quality["passed"] = False`, `needs_review = True` and append
 `incompatible_collar_registration_geometry` — the mechanism that stops an
@@ -155,7 +155,7 @@ The guard was born dead.
 
 The compositor accepts `raw_quality` (with `faces_detected` and
 `geometry_rmse`) as a parameter at
-[compositor.py:168](pipelines/uniform_swap/compositor.py#L168) and threads it
+[compositor.py:168](../../pipelines/uniform_swap/compositor.py#L168) and threads it
 into every path, but no path reads those two keys or emits a rejection. So the
 review routing for incompatible collar registration does not exist, and the
 three tests asserting it are correct to fail:
@@ -167,7 +167,7 @@ three tests asserting it are correct to fail:
 **Not a licensing blocker.** The tests pass `raw_quality` in as a dict, so the
 check needs no model at the point of use. The values would normally come from
 the registrar's landmark extraction, which does depend on retired InsightFace
-([garment_registrar.py:56](pipelines/uniform_swap/garment_registrar.py#L56)) —
+([garment_registrar.py:56](../../pipelines/uniform_swap/garment_registrar.py#L56)) —
 but the compositor does not have to compute them, only honour them.
 
 Implementing the rejection means deciding what the delivered photograph does
@@ -234,7 +234,7 @@ ordinary drift, not segmentation:
 - `test_v12_3_fidelity::test_v12_3_uniform_reference_matching` expects
   `"solid red pointed collar"`. Production returns `"solid red rounded
   collar"` — and it always will, because
-  [reference_analyzer.py:594-596](pipelines/uniform_swap/reference_analyzer.py#L594)
+  [reference_analyzer.py:594-596](../../pipelines/uniform_swap/reference_analyzer.py#L594)
   sets `collar_shape` from **colour alone**: `red_frac > 0.08` → `"rounded"`,
   unconditionally. The measured shape is computed and then discarded for red.
   That contradicts the project's documented rule that collar type comes from
@@ -247,7 +247,7 @@ ordinary drift, not segmentation:
   - `test_v13_3_2_bow_and_seam::test_chest_level_braid_bow_extraction` —
     `extract_semantic_hair_accessories` now returns a 5-tuple
     (`diag_masks` added), already unpacked by its real caller
-    ([identity_extractor.py:577](pipelines/uniform_swap/identity_extractor.py#L577)).
+    ([identity_extractor.py:577](../../pipelines/uniform_swap/identity_extractor.py#L577)).
     This was the only test still unpacking 4. Updated to unpack 5.
   - `test_v12_2_stabilization::test_uniform_visual_cues_detection` — two
     bugs stacked: the fixture painted a flat-colour "plaid" torso (zero
@@ -280,7 +280,7 @@ ordinary drift, not segmentation:
 
 `test_v12_5_passport_framing::test_v12_5_unwanted_accessories_outside_hair_mask_detected`
 — fixture bug. Detection only looks within a 25px dilation of genuine hair
-([quality_validator.py:1205](pipelines/uniform_swap/quality_validator.py#L1205)).
+([quality_validator.py:1205](../../pipelines/uniform_swap/quality_validator.py#L1205)).
 The fixture's hair mask sits at rows 100-239, cols 240-559; the added "bow"
 patches at cols 150-220/580-650 fell entirely outside even the dilated zone
 and were structurally invisible to the check. Moved the patches to overlap
@@ -289,7 +289,7 @@ the hair-adjacent margin the check actually scans.
 `test_v11_modular_pipeline_integration::test_orchestrator_invokes_all_modular_components`
 — **real production defect.** The compositor hands back both a repair-mask
 array and the path it's meant to live at
-([compositor.py:256](pipelines/uniform_swap/compositor.py#L256),
+([compositor.py:256](../../pipelines/uniform_swap/compositor.py#L256),
 `17_localized_repair_mask.png`), but nothing in `orchestrator.py` ever saves
 it — every other numbered debug artifact gets written explicitly; this one
 was never actually called. Added the save at the point the compositor result
@@ -300,7 +300,7 @@ is unpacked.
 (this test extracts `_replace_flat_border_background_strict` straight from
 `qwen_edit_pipeline.py` via AST, so it exercises the real method, not a mock).
 The "residual white wall halo" cleanup
-([qwen_edit_pipeline.py:5239](pipelines/qwen_edit_pipeline.py#L5239)) flags
+([qwen_edit_pipeline.py:5239](../../pipelines/qwen_edit_pipeline.py#L5239)) flags
 any desaturated, bright pixel near the backdrop boundary as halo to erase —
 with no texture gate, unlike every other candidate test in the same
 function. A pale flower's own sharp edge against the backdrop measured
@@ -320,7 +320,7 @@ P5-blocked, and these remaining 6).
 (`complete_chin_visibility`, `visible_neck_and_chest`,
 `visible_collar_and_placket`) all correctly PASS; the overall `passed` was
 `False` from a fourth, unnamed gate: `floating_torso`
-([quality_validator.py:1816](pipelines/uniform_swap/quality_validator.py#L1816)),
+([quality_validator.py:1816](../../pipelines/uniform_swap/quality_validator.py#L1816)),
 which FAILs when the bottom canvas row is mostly background colour instead of
 garment. `_create_synthetic_portrait`'s fixture painted face, hair, collar and
 placket buttons but never painted any torso fabric below the buttons down to
@@ -334,7 +334,7 @@ height. Full suite: 91→84 failures, zero regressions.
 fixture bug, not a production defect.** `integrate_continuous_skin` only
 ever looks for missing skin inside
 `registered_garment.collar_opening_mask`
-([garment_registrar.py:373-374](pipelines/uniform_swap/garment_registrar.py#L373)):
+([garment_registrar.py:373-374](../../pipelines/uniform_swap/garment_registrar.py#L373)):
 `missing_skin_mask = collar_opening_intended & ~all_authentic_skin & ...`,
 where `collar_opening_intended` is built from that mask. The fixture built a
 `RegisteredGarment` with `collar_opening_mask=np.zeros(...)` and never set it
@@ -374,7 +374,7 @@ fixed, plus a separate, unfixed geometry-convention gap exposed by the fix.**
 
 Real defect: `quality_validator.py:723-724` reads `cand_faces[0].embedding` /
 `src_faces[0].embedding`, but `_AdmittedFace`
-([phase2_planner.py:227](pipelines/phase2_planner.py#L227), the commercially
+([phase2_planner.py:227](../../pipelines/phase2_planner.py#L227), the commercially
 admitted YuNet+SFace drop-in for the retired InsightFace detector) only ever
 set `.normed_embedding`. The attribute access raised, was swallowed by a
 broad `except`, and silently left `similarity = 0.0` for every candidate —

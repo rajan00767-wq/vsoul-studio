@@ -73,6 +73,8 @@ INCLUDE_FILES = [
     "index.html",
     "README.md",
     "CLAUDE.md",
+    "docs/AGENTS.md",
+    "docs/MODEL_LICENSE_REGISTRY.md",
 ]
 
 INCLUDE_DIRS = [

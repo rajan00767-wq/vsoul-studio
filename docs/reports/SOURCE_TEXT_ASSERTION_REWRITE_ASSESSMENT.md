@@ -70,7 +70,7 @@ self.assertNotIn("static_test", self.route_source)
 self.assertNotIn("_build_universal_static_uniform_prompt", self.pipeline_source)
 ```
 
-[CLAUDE.md:89](CLAUDE.md#L89) states the opposite as product behaviour:
+[CLAUDE.md:89](../../CLAUDE.md#L89) states the opposite as product behaviour:
 
 > `prompt_mode` is `"dynamic"` (default) or `"static_test"` — static reuses a
 > cached VL plan plus a fixed HEAD LOCK/HAIR LOCK prompt and a lower CFG for a
@@ -82,7 +82,7 @@ Measured state of the working tree:
 | Claim | Reality |
 |---|---|
 | route accepts `prompt_mode` | **No** — signature is `(self, person_input, uniform_template_path, job_id, background_color, width, height, steps, progress_callback, generation_mode, generation_dimension)` |
-| `_build_universal_static_uniform_prompt` exists | **Yes** — [qwen_edit_pipeline.py:9242](pipelines/qwen_edit_pipeline.py#L9242) |
+| `_build_universal_static_uniform_prompt` exists | **Yes** — [qwen_edit_pipeline.py:9242](../../pipelines/qwen_edit_pipeline.py#L9242) |
 | UI has the selector | **No** — `index.html` contains no `enhance-prompt-mode`, no `static_test`, no "Simple Static Prompt"; it hardcodes `fd.append('prompt_mode', 'dynamic')` |
 | `prompt_mode` still plumbed | **Yes** — `routes.py` Form field, `main.py:330` passes it, but only to the **enhancement** handler, not the uniform route |
 

@@ -2,7 +2,7 @@
 
 ## Handover verification
 
-The current [Annotation Studio instructions](tools/annotation_studio/README.md)
+The current [Annotation Studio instructions](../../tools/annotation_studio/README.md)
 cover vertex editing, brush and eraser persistence, and the blank review
 session. The validation suite now has 20 tests.
 
@@ -35,7 +35,7 @@ revises the wedge interpretation in the original checkpoint below.
 
 > V13.3.13 §2–§8. **Annotation tool built and working.** Hair-layer ablation
 > confirms the dress fragments enter through the **hair layer**, not accessories.
-> Tool: [tools/annotation_studio/](file:///C:/AI/vsoul-studio/tools/annotation_studio/)
+> Tool: [tools/annotation_studio/](../../tools/annotation_studio)
 
 ---
 

@@ -16,7 +16,7 @@ directly with no mocks installed. Zero Qwen inference, zero permits.
 ## Garment lock silently no-opped — latent, now fixed
 
 `_lock_uniform_garment_from_rough`
-([pipelines/qwen_edit_pipeline.py:8237-8394](pipelines/qwen_edit_pipeline.py#L8237))
+([pipelines/qwen_edit_pipeline.py:8237-8394](../../pipelines/qwen_edit_pipeline.py#L8237))
 is step 6's mechanism for replacing Qwen's invented garment with the verified
 template fit. Its first statement inside the `try` is:
 
@@ -70,7 +70,7 @@ that the garment-lock mocks need revisiting.
 
 ## Pre-diffusion provenance gate — verified intact
 
-[pipelines/qwen_edit_pipeline.py:10274-10292](pipelines/qwen_edit_pipeline.py#L10274):
+[pipelines/qwen_edit_pipeline.py:10274-10292](../../pipelines/qwen_edit_pipeline.py#L10274):
 
 ```python
 admitted_sources = {"qwen2.5-vl", "phase2_admitted"}
@@ -106,7 +106,7 @@ one on those cases.
 
 ## Quality validator fail-open — **fixed (P1)**
 
-[pipelines/uniform_swap/quality_validator.py:844-863](pipelines/uniform_swap/quality_validator.py#L844).
+[pipelines/uniform_swap/quality_validator.py:844-863](../../pipelines/uniform_swap/quality_validator.py#L844).
 The skin-texture gate computes `texture_ratio = cand_var / src_var` and bands it
 0.40–2.2 → PASS, `< 0.40` → FAIL `excessive_skin_smoothing`, `> 2.2` →
 UNCERTAIN.

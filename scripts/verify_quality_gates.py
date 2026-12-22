@@ -399,7 +399,8 @@ def run_verification():
 
     now = datetime.datetime.now()
     ts_str = now.strftime("%Y%m%d_%H%M%S")
-    summary_md_path = Path("QUALITY_GATE_TEST_SUMMARY.md")
+    summary_md_path = Path("reports/QUALITY_GATE_TEST_SUMMARY.md")
+    summary_md_path.parent.mkdir(parents=True, exist_ok=True)
     summary_json_path = Path("QUALITY_GATE_TEST_SUMMARY.json")
 
     report_lines = [

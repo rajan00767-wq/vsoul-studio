@@ -144,7 +144,7 @@ their failure messages embed whole production files, so any keyword-based
 classifier will match on file content rather than on the actual failure. Treat
 every class total as a hypothesis to spot-check, not a measurement.
 
-Detail: [REMAINING_108_TEST_FAILURE_CLASSIFICATION.md](REMAINING_108_TEST_FAILURE_CLASSIFICATION.md).
+Detail: [REMAINING_108_TEST_FAILURE_CLASSIFICATION.md](https://github.com/rajan00767-wq/vsoul-studio/blob/56bf600b1a8b3a7bc38ef6ab36af5f8d199ace14/REMAINING_108_TEST_FAILURE_CLASSIFICATION.md).
 
 ## Honest assessment of what the green column means
 

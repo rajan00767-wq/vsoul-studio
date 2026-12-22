@@ -103,7 +103,7 @@ model-free reproduction and an opt-in scalar fix with parity on PA_04/16.
 
 - [Presence benchmark](V13_3_13_ACCESSORY_PRESENCE_REPORT.md)
 - [SAM prompt failure](V13_3_13_SAM_PROMPT_FAILURE_REPORT.md)
-- [Legacy extractor regression](V13_3_13_LEGACY_EXTRACTOR_REGRESSION_REPORT.md)
+- [Legacy extractor regression](https://github.com/rajan00767-wq/vsoul-studio/blob/56bf600b1a8b3a7bc38ef6ab36af5f8d199ace14/V13_3_13_LEGACY_EXTRACTOR_REGRESSION_REPORT.md)
 
 See V13_3_13_ACCESSORY_PRESENCE_EVIDENCE.zip for the checkpoint, photographs,
 per-region scores, single-negative ablations and 50 passing regression tests.
@@ -121,7 +121,7 @@ boundary trace pixels remain under review, and hair accuracy is below target.
 The six positive fixture abstentions and checked negative were inspected
 without changing presence rules. All 56 focused tests passed.
 
-- [Hairline attribution](V13_3_13_HAIRLINE_REGRESSION_REPORT.md)
+- [Hairline attribution](https://github.com/rajan00767-wq/vsoul-studio/blob/56bf600b1a8b3a7bc38ef6ab36af5f8d199ace14/V13_3_13_HAIRLINE_REGRESSION_REPORT.md)
 - [P0 parity](V13_3_13_P0_REPLAY_PARITY_REPORT.md)
 - [P2 stabilization](V13_3_13_P2_STABILIZATION_REPORT.md)
 - [Fixture diagnosis](V13_3_13_PRESENCE_GENERALIZATION_REPORT.md)
@@ -204,4 +204,4 @@ expanded regression run recorded 126 passes and four inherited failures.
 - [Local segmentation ablation](V13_3_13_FINAL_TRANSFORM_LOCAL_ABLATION.md)
 - [Independent object verification](V13_3_13_FINAL_TRANSFORM_LEGACY_VALIDATOR.md)
 - [Halo attribution](V13_3_13_FINAL_TRANSFORM_HALO_ATTRIBUTION.md)
-- [Regressions](V13_3_13_FINAL_TRANSFORM_REGRESSION.md)
+- [Regressions](https://github.com/rajan00767-wq/vsoul-studio/blob/56bf600b1a8b3a7bc38ef6ab36af5f8d199ace14/V13_3_13_FINAL_TRANSFORM_REGRESSION.md)
