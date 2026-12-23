@@ -43,6 +43,7 @@
 /pipelines/qwen_uniform_qualification.py text eol=lf
 /pipelines/school_id_framing.py text eol=lf
 /pipelines/studio_accepted_portrait.py text eol=lf
+/pipelines/studio_garment.py text eol=lf
 /pipelines/studio_light_review.py text eol=lf
 /pipelines/studio_neck_compositing.py text eol=lf
 /pipelines/studio_semantic_evidence.py text eol=lf

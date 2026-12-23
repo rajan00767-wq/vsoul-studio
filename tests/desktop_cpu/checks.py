@@ -71,6 +71,134 @@ def export(plate, color, scale=1):
 
 
 class Portrait(unittest.TestCase):
+    def test_parallel_admission_checks_every_file_and_rejects_changes(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            files = {}
+            for n in range(6):
+                data = bytes([n])*120
+                (folder/str(n)).write_bytes(data)
+                files[str(n)] = {"sha256": hashlib.sha256(data).hexdigest()}
+            with patch("local_policy.verify_local", return_value=files), patch.object(admission, "_ROOT", folder):
+                self.assertEqual(admission.require_studio_uniform_admission(parallel=True),files)
+                (folder/"2").write_bytes(b"x"*120)
+                with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                    admission.require_studio_uniform_admission(parallel=True)
+
+    def test_portrait_encoder_hidden_states(self):
+        import torch
+        from pipelines.qwen_edit_pipeline import _encode_prompt_isolated
+        from transformers import Qwen2_5_VLConfig, Qwen2_5_VLForConditionalGeneration
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            def fake_worker(cmd, **kw):
+                script = next(folder.glob("enc_worker_*.py")).read_text(encoding="utf-8")
+                compile(script, "encoder", "exec")
+                import ast
+                node = next(n for n in ast.walk(ast.parse(script))
+                            if isinstance(n, ast.FunctionDef) and n.name == "portrait_embeddings")
+                scope = {}
+                exec(compile(ast.Module(body=[node], type_ignores=[]),"hook","exec"),scope)
+                cfg = Qwen2_5_VLConfig(
+                    text_config=dict(vocab_size=128,bos_token_id=1,eos_token_id=2,hidden_size=32,intermediate_size=64,
+                                     num_hidden_layers=1,num_attention_heads=2,num_key_value_heads=2,
+                                     rope_scaling=dict(rope_type="default",mrope_section=[2,3,3])),
+                    vision_config=dict(depth=1,hidden_size=32,intermediate_size=64,
+                                       num_heads=2,out_hidden_size=32,fullatt_block_indexes=[0]))
+                model = Qwen2_5_VLForConditionalGeneration(cfg).eval()
+                tokens = torch.arange(8).reshape(1,8)+1
+                with torch.inference_mode():
+                    base = model(input_ids=tokens,output_hidden_states=True)
+                    model.register_forward_pre_hook(scope["portrait_embeddings"],with_kwargs=True)
+                    out = model(input_ids=tokens,output_hidden_states=True)
+                    self.assertTrue(torch.equal(base.hidden_states[-1],out.hidden_states[-1]))
+                    self.assertEqual(out.logits.shape[1],1)
+                    self.assertIsNone(out.past_key_values)
+                    torch.save({"items":[{"embeds":out.hidden_states[-1],"mask":None}]},
+                               folder/next(folder.glob("enc_in*")).name.replace("enc_in","enc_out").replace("_0.png",".pt"))
+                return subprocess.CompletedProcess(cmd,0,"SUCCESS","")
+            with patch("subprocess.run", side_effect=fake_worker):
+                _encode_prompt_isolated(Image.new("RGB",(64,64)),"test",cache_root=folder,
+                                        portrait_vl=True,cache_embeddings=False)
+            self.assertFalse(list(folder.rglob("*.pt")))
+
+    def test_uniform_encoder_keeps_two_images_and_text_only_negative(self):
+        from pipelines.qwen_edit_pipeline import _encode_prompt_isolated
+        import torch
+        calls = []
+        class Encoder(torch.nn.Module):
+            def forward(self, **kwargs):
+                self.options = kwargs
+        encoder = Encoder()
+        class Pipe:
+            def encode_prompt(self, image, prompt, **kwargs):
+                calls.append((prompt, [im.size for im in image] if image else None))
+                encoder(output_hidden_states=True)
+                return torch.ones(1, 2, 4), None
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            def worker(cmd, **kwargs):
+                code = next(root.glob("enc_worker_*.py")).read_text(encoding="utf8")
+                compile(code, "uniform_encoder", "exec")
+                scope = dict(torch=torch, Image=Image, pipe=Pipe(), text_encoder=encoder, device="cpu")
+                exec(code[code.index("images = [Image.open(path)"):], scope)
+                return subprocess.CompletedProcess(cmd, 0, "SUCCESS", "")
+            with patch("subprocess.run", side_effect=worker):
+                results = _encode_prompt_isolated(
+                    [Image.new("RGB", (64,80)), Image.new("RGB", (80,64))],
+                    ["swap", "avoid denim"], text_only_prompts=[False,True],
+                    cache_root=root, cache_embeddings=False)
+            self.assertEqual(len(results), 2)
+            self.assertEqual(calls, [("swap", [(64,80),(80,64)]), ("avoid denim", None)])
+            self.assertEqual(encoder.options, dict(output_hidden_states=True, logits_to_keep=1, use_cache=False))
+            self.assertFalse(list(root.rglob("*.pt")))
+
+    def test_uniform_fast_png_exact(self):
+        subject = bg.qwen_foreground(fixture(), BLUE)
+        with tempfile.TemporaryDirectory() as d:
+            for color in (BLUE, None):
+                for timed in (True, False):
+                    def export_one(fast):
+                        path = bg.export_qwen_foreground(
+                            subject, Path(d)/str(fast), (600,800), color, crop_box=[0,-26,672,870],
+                            timings={} if timed else None, fast_png=fast)
+                        with Image.open(path) as image:
+                            return image.mode, image.info["dpi"], image.tobytes()
+                    self.assertTrue(export_one(False) == export_one(True))
+
+    def test_alpha_garment_reference(self):
+        from pipelines.studio_garment import visible_reference, conditioning_reference
+        empty = Image.new('RGBA', (140, 200))
+        with self.assertRaises(ValueError):
+            visible_reference(empty)
+        empty.paste((18, 42, 74, 255), (10, 120, 130, 200))
+        empty.putpixel((45, 150), (0, 0, 0, 0))
+        cropped = visible_reference(empty)
+        self.assertEqual(cropped.size, (120, 80))
+        self.assertEqual(cropped.getpixel((35, 30)), (255, 255, 255))
+        self.assertEqual(conditioning_reference(cropped).size, (672, 448))
+
+    def test_checked_vest_prompt(self):
+        from pipelines.studio_garment import direct_instructions
+        image = np.full((240, 320, 3), (194, 214, 250), dtype=np.uint8)
+        image[::5, :] = (140, 181, 221)
+        image[:, ::5] = (140, 181, 221)
+        for y in range(30, 240):
+            w = 50 + y // 2
+            image[y, :w] = image[y, -w:] = (20, 35, 60)
+        yy, xx = np.indices(image.shape[:2])
+        image[(xx-260)**2 + (yy-190)**2 < 18**2] = (0, 140, 230)
+        positive, negative = direct_instructions(Image.fromarray(image), 'UNKNOWN')
+        self.assertIn('Mandarin', positive)
+        self.assertIn('navy V-neck vest', positive)
+        self.assertIn('blue badge', positive)
+        self.assertIn('denim jacket', negative)
+        plain, avoid = direct_instructions(Image.new('RGB', (320, 240), 'white'), 'UNKNOWN')
+        self.assertNotIn('Mandarin', plain)
+        self.assertNotIn('navy', plain)
+        self.assertNotIn('denim', avoid)
+
     def test_preset_and_custom_colors_framing_and_detail(self):
         plate = fixture()
         for rgb in (BLUE, (221,106,97), (119,191,145), (255,255,255), (36,12,120), (0,0,0)):
@@ -82,6 +210,47 @@ class Portrait(unittest.TestCase):
                 self.assertTrue(np.all(pixels[:40] == rgb))
                 self.assertTrue(np.all(pixels[200:209,125:134] == rgb))
                 np.testing.assert_array_equal(pixels[250:610,210:460],plate[0][250:610,210:460])
+
+    def test_bulk_curls_keep_strands_crop_and_transparency(self):
+        source, old, alpha, empty = fixture()
+        old[:] = [153, 202, 224]
+        source[empty] = old
+        source[398:419, 118:140] = [135, 177, 198]
+        source[407, 118:140] = [90, 112, 124]
+        source[700:730, 140:180] = [135, 177, 198]
+        plate = source, old, alpha, empty
+        original = bg.qwen_foreground(plate, BLUE)
+        with tempfile.TemporaryDirectory() as d, patch.object(
+            bg, "separate_qwen_background", return_value=plate
+        ), patch("pipelines.school_id_framing.plan_school_id_crop",
+                 return_value={"crop_box":[2,-9,669,880]}) as plan:
+            for transparent in (False, True):
+                bg.finish_qwen_portrait(Image.fromarray(source.astype("uint8")),
+                    Path(d)/"bulk_qwen_raw.png", (600,800), BLUE, bulk_hair=True,
+                    transparent=transparent, school_id=True, save_foreground=True)
+                np.testing.assert_array_equal(np.asarray(plan.call_args.args[0]), np.asarray(original))
+                with Image.open(Path(d)/"normalized_foreground.png") as im:
+                    mask = np.asarray(im)[...,3]
+                if transparent:
+                    np.testing.assert_array_equal(mask, np.asarray(original)[...,3])
+                else:
+                    self.assertLess(mask[403,130], 55)
+                    self.assertTrue(90 < mask[407,130] < 165)
+                    self.assertEqual(mask[710,150], 255)
+                    np.testing.assert_array_equal(mask[235:600,250:430],255)
+
+    def test_uniform_pale_blue_curl_and_collar(self):
+        source, old, alpha, empty = fixture()
+        old[:] = [167, 209, 236]
+        source[empty] = old
+        source[190:225, 120:160] = old
+        source[200, 120:160] = [98, 117, 129]
+        source[600:620, 320:340] = old
+        _, _, out, cleared = bg.uniform_hair_plate((source, old, alpha, empty))
+        self.assertTrue(cleared[195, 140])
+        self.assertTrue(.35 < out[200, 140] < .65)
+        np.testing.assert_array_equal(out[600:, 300:370], alpha[600:, 300:370])
+        np.testing.assert_array_equal(out[250:470, 220:440], alpha[250:470, 220:440])
 
     def test_fine_strands_and_noise(self):
         source, old, alpha, _ = fixture()
@@ -219,7 +388,7 @@ class Desktop(unittest.IsolatedAsyncioTestCase):
             "decision":"ACCEPTED","reason":"fixture","detail":{}}))
         self.enterContext(patch.object(StudioLightReview,"__init__",
                                       lambda obj,person: setattr(obj,"source",LIGHT)))
-        self.enterContext(patch.object(admission,"require_studio_uniform_admission",return_value={}))
+        self.admit = self.enterContext(patch.object(admission,"require_studio_uniform_admission",return_value={}))
         self.enterContext(patch.object(bg,"separate_qwen_background",return_value=self.plate))
         self.prepare = self.enterContext(patch("enhance_body.condition",side_effect=lambda image:(image,{})))
         self.skin = self.enterContext(patch("skin_finish.finish_local"))
@@ -256,7 +425,8 @@ class Desktop(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.calls),count+1)
         kw = self.calls[-1]
         self.assertTrue(kw["studio_skip_review"])
-        self.assertEqual((kw["steps"],kw["seed"],kw["true_cfg_scale"]),(4,42,1.0))
+        expected_cfg = 1.15 if kw["reference_images"] else 1.0
+        self.assertEqual((kw["steps"],kw["seed"],kw["true_cfg_scale"]),(4,42,expected_cfg))
         response = await self.owner.get("/api/job/"+jid)
         self.assertEqual(response.status_code,200)
         url = response.json()["result_url"]
@@ -303,10 +473,17 @@ class Desktop(unittest.IsolatedAsyncioTestCase):
             detector.is_file.return_value = recognizer.is_file.return_value = True
             im,kw = await self.process(await self.queue("uniform"))
         self.assertEqual(im.size,(600,800))
+        self.admit.assert_called_once_with(parallel=True)
+        self.assertEqual((kw["steps"], kw["true_cfg_scale"], kw["studio_skip_review"]), (4,1.15,True))
         self.assertTrue(kw["studio_delight_50"] and kw["preserve_reference_aspect"])
         self.assertFalse(kw.get("raw_enhance_75") or kw["preserve_source_clothing"])
         self.assertEqual(kw["background_color"],"4,126,246")
         self.assertIn("diffuse frontal fill",kw["prompt"])
+        self.assertIn("Replace all clothing",kw["prompt"])
+        self.assertIn("vivid saturated blue #047EF6 RGB(4, 126, 246)", kw["prompt"][:150])
+        self.assertIn("light blue backdrop", kw["negative_prompt"])
+        self.assertNotIn("#047EF6", kw["negative_prompt"])
+        self.assertIn("original outerwear",kw["negative_prompt"])
         self.assertEqual(len(kw["reference_images"]),1)
         np.testing.assert_array_equal(np.array(kw["reference_images"][0]),np.array(self.garment))
         self.prepare.assert_not_called()

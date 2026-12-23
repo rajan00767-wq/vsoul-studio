@@ -106,6 +106,7 @@ def canonical_composite_and_export(
     dpi: tuple[int, int] = (240, 240),
     variants: tuple[str, ...] | None = None,
     timings: dict[str, float] | None = None,
+    png_compression: int = -1,
 ) -> dict[str, Any]:
     """Canonical single-pass premultiplied resampling and quantized-alpha export."""
     if fg_rgb.shape[:2] != alpha_raw.shape[:2]:
@@ -145,11 +146,11 @@ def canonical_composite_and_export(
 
     def save(image, path):
         if timings is None:
-            image.save(path, dpi=dpi)
+            image.save(path, dpi=dpi, compress_level=png_compression)
             return
         with io.BytesIO() as encoded:
             begin = perf_counter()
-            image.save(encoded, format="PNG", dpi=dpi)
+            image.save(encoded, format="PNG", dpi=dpi, compress_level=png_compression)
             timings["png_encode"] = timings.get("png_encode", 0.) + perf_counter() - begin
             begin = perf_counter()
             path.write_bytes(encoded.getbuffer())

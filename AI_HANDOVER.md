@@ -2,6 +2,38 @@
 
 **Resume here.** This checkpoint supersedes the earlier status and next-step notes below. The local Windows app is ready for testing. No public deployment or commercial release was performed.
 
+## Current desktop checkpoint | 2026-12-23
+
+Continue on `v13.3-local-enhance` in `work/source-push`. The running Windows desktop uses `work/local50` at `http://127.0.0.1:8715`. The two builds have separate source manifests. The desktop was restarted after the Bulk hair fix. Private review and public release remain off. No deployment was performed. The test results below belong to the local desktop build.
+
+### Generation and finishing
+
+- Keep four Lightning steps, seed 42 and the existing model settings. Uniform Swap and Bulk use Studio DeLight 50%. Single Enhance uses 75%, preserves the raw framing and skips skin finishing. Bulk retains its own 600 × 800 framing and CPU finishing.
+- Uniform Swap now crops transparent padding before white matting, preserves garment aspect ratio and describes visible clothing in the prompt. Keep the positive prompt conditioned on both images and the negative prompt text-only, with guidance 1.15. The standing collar and navy vest replaced the denim jacket on the outdoor test photo. The badge can fall outside the crop.
+- Uniform Swap names the selected color explicitly. For `#047EF6`, the raw median in the sampled corners improved from `#A8D2EC` to `#0372C0`. Keep CPU compositing for exact color. The raw generation can still differ from the selection.
+- Uniform Swap applies Enhance's curl cleanup and strand recovery with additional handling for pale blue. Bulk now uses the same method plus a local check for darker backdrop patches among curls. Bulk calculates the crop from the original foreground so recovered flyaways do not shift framing. Transparent exports bypass the new solid-color correction.
+
+### Performance and validation
+
+All three direct workflows verify all 41 model files on every job using up to three concurrent reads. Mean Uniform Swap verification time fell from 19.63 to 9.75 seconds across two runs per mode. The encoder keeps full hidden states while limiting unused token predictions and skipping the generation cache. Direct jobs avoid redundant embedding writes, drop the bound pipeline reference before VAE decode and reuse the unchanged native PNG for the raw copy. Selected exports use faster lossless PNG compression.
+
+One local GPU pass per workflow used the same outdoor photo and blue background. Times are elapsed seconds per photo, including queue polling. The last Bulk row is a separate one-photo run after the masking change.
+
+| Workflow | Previous | New | Result |
+|---|---:|---:|---|
+| Uniform Swap 50% | 235.8 | 222.7 | 600 × 800, pixel-identical to the previous export |
+| Enhance 75% | 749.9 | 242.1 | 672 × 880, pixel-identical to the previous export |
+| Bulk 50% before mask change | No matching baseline | 258.9 | 600 × 800, pale blue visible in curls |
+| Bulk 50% after mask change | 258.9 | 144.4 | 600 × 800, all 115,735 fully background pixels matched `#047EF6` |
+
+The left and right curl samples went from 950 and 461 pale pixels to 0 and 2 respectively. Fine strands remained visible. The fresh Bulk raw image differed from the earlier generation and the crop shifted by about one pixel. The saved CPU replay isolated the mask change and preserved the sampled face and jacket. Do not attribute the entire timing difference to masking. Generation times vary with machine load and cache state.
+
+The final desktop CPU suite passed 28/28 with zero CUDA initialization calls. The saved Enhance replay had 25 boundary pixels differing by at most one level and no protected face differences. Both local source manifests verified 104/104 files. See `tests/desktop_cpu/README.md` for the isolated runner.
+
+Private comparisons remain outside Git under the session workspace's `outputs/` in `desktop-pair-01`, `uniform-color-04`, `performance-05`, `bulk-hair-06` and `bulk-live-07`. Keep photos, model weights, job files, logs and backups local.
+
+Next, benchmark repeated cold and warm runs and multi-photo Bulk throughput with authorization. Check light hair, accessories, different backgrounds and badge visibility on additional authorized inputs. Keep the existing settings until those comparisons are available.
+
 ## Local cleanup and next session
 
 ### Evidence ZIP cleanup, round 2 | 2026-12-23

@@ -193,7 +193,7 @@ def export_raw(raw, folder, jid, factor, background):
             subject = subject.resize(size, Image.Resampling.LANCZOS)
         image = Image.new('RGB', size, color)
         image.paste(subject, mask=subject.getchannel('A'))
-    image.save(path, format='PNG')
+    image.save(path, format='PNG', compress_level=1)
     return path
 
 
@@ -216,7 +216,7 @@ def render(jid, job, progress):
     if validate_studio_input_photo(np.asarray(image))['decision']!='ACCEPTED':
         raise ValueError('Portrait did not pass input checks')
     progress(8, 'Checking local model files…')
-    require_studio_uniform_admission()
+    require_studio_uniform_admission(parallel=True)
     batch = meta.get("batch", False)
     if not batch:
         from enhance_body import condition
@@ -255,5 +255,5 @@ def render(jid, job, progress):
     if factor > 1:
         with Image.open(result) as im:
             scaled = im.resize((600*factor,800*factor), Image.Resampling.LANCZOS)
-        scaled.save(result, format='PNG', dpi=(300,300))
+        scaled.save(result, format='PNG', dpi=(300,300), compress_level=1)
     return result

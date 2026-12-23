@@ -136,7 +136,7 @@ def require_uniform_candidate() -> dict:
         raise RuntimeError(f"COMMERCIAL_RELEASE_BLOCKED: {exc}") from exc
 
 
-def require_studio_uniform_admission() -> dict:
+def require_studio_uniform_admission(*, parallel=False) -> dict:
     """Recheck the candidate and hash all reviewed weights just before use."""
     if os.getenv("VSOUL_LOCAL_DESKTOP") == "1":
         from local_policy import verify_local
@@ -144,8 +144,17 @@ def require_studio_uniform_admission() -> dict:
     else:
         artifacts = require_uniform_candidate()
     try:
-        for name, artifact in artifacts.items():
-            checked_file(_ROOT, name, artifact["sha256"])
+        if parallel and os.getenv("VSOUL_LOCAL_DESKTOP") == "1":
+            # Independent sequential reads, bounded even on high-core hosts.
+            # Rehash every file for every job. No trust decisions are cached.
+            from concurrent.futures import ThreadPoolExecutor
+            def verify(name):
+                checked_file(_ROOT, name, artifacts[name]["sha256"])
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                list(pool.map(verify, artifacts))
+        else:
+            for name, artifact in artifacts.items():
+                checked_file(_ROOT, name, artifact["sha256"])
         return artifacts
     except (OSError, ValueError, RuntimeError) as exc:
         raise RuntimeError(f"COMMERCIAL_RELEASE_BLOCKED: {exc}") from exc

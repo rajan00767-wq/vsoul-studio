@@ -896,6 +896,7 @@ def _encode_prompt_isolated(
     allow_native_crash_fallback: bool = True,
     cache_root: Optional[Path] = None,
     capture_processor: bool = False,
+    cache_embeddings: bool = True,
     portrait_vl: bool = False,
 ) -> Union[
     Tuple[torch.Tensor, Optional[torch.Tensor]],
@@ -976,7 +977,7 @@ def _encode_prompt_isolated(
     prompt_cache_dir = cache_root / "prompt_embeddings"
     prompt_cache_dir.mkdir(parents=True, exist_ok=True)
     persistent_embeds_cache = prompt_cache_dir / f"{cache_hasher.hexdigest()}.pt"
-    if not capture_processor and persistent_embeds_cache.exists():
+    if cache_embeddings and not capture_processor and persistent_embeds_cache.exists():
         try:
             loaded_cache = torch.load(str(persistent_embeds_cache), map_location="cpu")
             results = [(item["embeds"], item["mask"]) for item in loaded_cache["items"]]
@@ -1100,6 +1101,15 @@ encoded = []
 with torch.inference_mode():
     if {portrait_vl!r}:
         prompts[0] += " " + portrait_plan(text_encoder, processor, images[0], device)
+    if {portrait_vl or not cache_embeddings!r}:
+        # Diffusers consumes the full last hidden state, never the vocabulary
+        # scores or generation cache. Keep the lighting classifier above intact.
+        def portrait_embeddings(module, args, kwargs):
+            if kwargs.get("output_hidden_states"):
+                kwargs["logits_to_keep"] = 1
+                kwargs["use_cache"] = False
+            return args, kwargs
+        text_encoder.register_forward_pre_hook(portrait_embeddings, with_kwargs=True)
     for prompt, text_only in zip(prompts, text_only_flags):
         prompt_embeds, prompt_embeds_mask = pipe.encode_prompt(
             # Passing image=None drops the vision tokens entirely, so this
@@ -1210,7 +1220,7 @@ print("SUCCESS")
             raise RuntimeError(f"Prompt encoding worker failed (code {ret.returncode}): {ret.stderr}")
         loaded_cache = torch.load(str(embeds_cache_file), map_location="cpu")
         results = [(item["embeds"], item["mask"]) for item in loaded_cache["items"]]
-        if capture_processor:
+        if capture_processor or not cache_embeddings:
             return results[0] if single_prompt else results
         try:
             torch.save(loaded_cache, str(persistent_embeds_cache))
@@ -9453,6 +9463,7 @@ class QwenEditPipeline:
                 timeout_seconds=encode_timeout,
                 cache_root=Path(scratch) if scratch else None,
                 portrait_vl=portrait_vl,
+                cache_embeddings=not studio_skip_review,
                 conditioning_max_dimension=conditioning_max_dimension,
                 conditioning_pixel_budget=conditioning_pixel_budget,
                 # The positive prompt keeps its image references; the negative is
@@ -9858,7 +9869,10 @@ class QwenEditPipeline:
         output_latents = res.images
         check_deadline("diffusion")
 
-        # Free DiT transformer
+        # A bound method in the latent wrapper keeps the entire pipeline alive
+        # through decode. Release it before checking the available VAE memory.
+        if studio_skip_review:
+            del orig_prepare_latents
         del pipe
         del transformer
         gc.collect()
@@ -9876,7 +9890,8 @@ class QwenEditPipeline:
         event(generation_profile, decode_phase, stamp)
         # Capture the decoder's native RGB before resizing or backdrop processing.
         untouched_path = artifact_directory / f"{job_id}_vae_decoded_rgb.png"
-        raw_diffused.convert("RGB").save(untouched_path, format="PNG")
+        raw_diffused.convert("RGB").save(untouched_path, format="PNG",
+                                          **({"compress_level": 1} if studio_skip_review and reference_images else {}))
         # The historical qwen_raw artifact can be background-normalized.
         # The separate vae_decoded_rgb file always contains the literal decode.
         if (
@@ -9894,7 +9909,12 @@ class QwenEditPipeline:
         # Fail closed if the job directory is unavailable. Never redirect portrait data.
         self.last_qwen_candidate_path = None
         qwen_debug_path = artifact_directory / f"{job_id}_qwen_raw.png"
-        raw_diffused.save(qwen_debug_path, format="PNG")
+        if studio_skip_review and studio_output_size is not None and raw_diffused.mode == "RGB":
+            # The native decode was just saved unchanged. Keep independent files.
+            from shutil import copyfile
+            copyfile(untouched_path, qwen_debug_path)
+        else:
+            raw_diffused.save(qwen_debug_path, format="PNG")
         self.last_qwen_candidate_path = qwen_debug_path
         logger.info("[QWEN_EDIT_ENHANCER] Saved pre-validation candidate -> %s", qwen_debug_path)
         if raw_enhance_75:
@@ -10007,6 +10027,9 @@ class QwenEditPipeline:
                 final_path = finish_qwen_portrait(
                     raw_diffused, qwen_debug_path, studio_output_size,
                     backdrop, transparent=studio_transparent,
+                    uniform_hair=studio_delight_50 and bool(reference_images),
+                    bulk_hair=studio_delight_50 and portrait_vl and not reference_images,
+                    fast_png=studio_skip_review and bool(reference_images),
                     school_id=True, preserve_frame=portrait_vl, save_foreground=studio_artifact_directory is not None,
                     foreground=foreground,
                     # Session 51: only set when fit_diffusion_portrait padded this

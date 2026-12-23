@@ -142,6 +142,7 @@ def export_qwen_foreground(
     dpi: tuple[int, int] = (300, 300),
     crop_box: list[int] | None = None,
     timings: dict[str, float] | None = None,
+    fast_png: bool = False,
 ) -> Path:
     """Resize and composite the straight-alpha portrait exactly once."""
     rgba = np.asarray(foreground.convert("RGBA"))
@@ -157,6 +158,7 @@ def export_qwen_foreground(
         rgba[..., :3], rgba[..., 3], crop_box or [0, 0, width, crop_height],
         {name: background} if background is not None else {},
         destination.parent, destination.stem, target_size=size, dpi=dpi,
+        **({"png_compression": 1} if fast_png else {}),
         variants=(name,), **({"timings": timings} if timings is not None else {}),
     )["exported"][name])
 
@@ -280,6 +282,74 @@ def _decontaminate_hair_edge_halo(foreground, output_background, source_backgrou
     return Image.fromarray(out_rgba, "RGBA"), info
 
 
+def uniform_hair_plate(plate):
+    """Refine the decoded backdrop before framing a solid Uniform Swap export."""
+    from local_enhance import refine_hair_gaps, recover_strands
+    source, old, matte, empty = plate
+    alpha = np.where(empty, 0, matte)
+    refined = recover_strands(source, old, refine_hair_gaps(source, old, alpha))
+    # For pastel blue the saturated-blue strand estimator abstains. Recover
+    # translucent dark strands only where adjacent pixels confirm the backdrop.
+    lower = False
+    if 30 <= old[2] - old[0] < 105 and old[1] > old[0] + 15:
+        h, w = alpha.shape
+        y, x = np.ogrid[:h, :w]
+        outer = (y < .68*h) & ((abs(x-w/2) > .19*w) | (y < .18*h))
+        dark = np.array([29, 24, 22], np.float32)
+        line = old - dark
+        opacity = np.clip(((old-source)*line).sum(axis=2)/(line@line), 0, 1)
+        error = np.linalg.norm(source-old+opacity[..., None]*line, axis=2)
+        near = cv2.dilate((opacity < .04).astype(np.uint8), np.ones((11,11), np.uint8))
+        strands = outer & (near > 0) & (error < 13) & (opacity > .055)
+        n, ids, stats, _ = cv2.connectedComponentsWithStats(strands.astype(np.uint8))
+        valid = (stats[:,4] >= 7) & (np.bincount(ids.ravel(), weights=(opacity>.16).ravel(), minlength=n) >= 2)
+        valid[0] = False
+        refined = np.where(valid[ids], opacity, refined)
+        radius = max(4, round(.045*w))
+        hair = cv2.dilate((source.max(axis=2)<85).astype(np.uint8),
+                          np.ones((2*radius+1,)*2, np.uint8))
+        gaps = outer & (hair > 0) & (error < 12) & (opacity <= .055)
+        refined[gaps] = 0
+        # Below the jaw require a smooth backdrop patch, not isolated checks.
+        seed = cv2.erode(((error < 10) & (opacity < .12)).astype(np.uint8),
+                         np.ones((5,5), np.uint8))
+        smooth = cv2.dilate(seed, np.ones((15,15), np.uint8)) > 0
+        lower = (y > .53*h) & (hair > 0) & smooth & (error < 15) & (opacity < .55)
+        refined[lower] = np.where(opacity[lower] < .09, 0, opacity[lower])
+    # A light check shirt can resemble the backdrop beside the neck.
+    h, w = alpha.shape
+    y, x = np.ogrid[:h, :w]
+    side = abs(x-w/2)/w
+    zone = (y < .20*h) | ((side > .19) & (y < .55*h)) | ((side > .29) & (y < .655*h))
+    zone |= lower & (side > .14) & (y < .69*h)
+    refined = np.where(zone & (refined != alpha), np.where(refined <= 4/255, 0, refined), alpha)
+    return source, old, refined, refined == 0
+
+
+def bulk_hair_plate(plate):
+    # Pale backdrop transmitted through curls can be darker than the corners.
+    # Accept local blue patches bounded by dark hair, including small holes
+    # that the initial segmentation treated as opaque.
+    source, old, alpha, empty = uniform_hair_plate(plate)
+    if not (30 <= old[2] - old[0] < 105 and old[1] > old[0] + 15):
+        return source, old, alpha, empty
+    h, w = alpha.shape
+    y, x = np.ogrid[:h, :w]
+    outer = (y > .30*h) & (abs(x - w/2) > .14*w) & (y < .665*h)
+    line = old - np.array([29, 24, 22], np.float32)
+    opacity = np.clip(((old-source)*line).sum(axis=2)/(line@line), 0, 1)
+    error = np.linalg.norm(source-old+opacity[..., None]*line, axis=2)
+    r = max(3, round(.015*w))
+    kernel = (2*r+1,)*2
+    dark = cv2.boxFilter((source.max(axis=2)<135).astype(np.float32), -1, kernel)
+    seed = (opacity < .22) & (error < 13)
+    nearby = cv2.boxFilter(seed.astype(np.float32), -1, kernel)
+    support = (outer & (dark > .025) & (nearby > .006) & (error < 21)
+               & (source[..., 2] - source[..., 0] > 19) & (opacity < .65))
+    refined = np.where(support, np.minimum(alpha, np.where(opacity < .085, 0, opacity)), alpha)
+    return source, old, refined, refined == 0
+
+
 def finish_qwen_portrait(
     decoded: Image.Image,
     raw_path: Path,
@@ -290,16 +360,28 @@ def finish_qwen_portrait(
     school_id: bool = False,
     preserve_frame: bool = False,
     save_foreground: bool = False,
+    uniform_hair: bool = False,
+    bulk_hair: bool = False,
+    fast_png: bool = False,
     foreground: Image.Image | None = None,
     padding_geometry: dict | None = None,
     timings: dict[str, float] | None = None,
     source_background_rgb: tuple[float, float, float] | None = None,
 ) -> Path:
     """Write the native normalized diagnostic and the alpha-aware deliverable."""
+    framing_source = None
+    png_options = {"compress_level": 1} if fast_png else {}
     normalized_path = raw_path.with_name(f"{raw_path.stem.removesuffix('_qwen_raw')}_background_normalized_raw.png")
     if foreground is None:
         plate = separate_qwen_background(decoded)
-        normalize_qwen_background(plate, background).save(normalized_path)
+        if bulk_hair and not transparent:
+            # Recovering flyaways must not shift the original Bulk crop.
+            if school_id:
+                framing_source = qwen_foreground(plate, target_background=background)
+            plate = bulk_hair_plate(plate)
+        elif uniform_hair and not transparent:
+            plate = uniform_hair_plate(plate)
+        normalize_qwen_background(plate, background).save(normalized_path, **png_options)
         foreground = qwen_foreground(plate, target_background=background)
         # Only on the freshly-built matte, before the neck-compositing path
         # (which supplies its own `foreground` and is untouched by this).
@@ -316,7 +398,7 @@ def finish_qwen_portrait(
             if halo_info.get("pixels_corrected"):
                 _LOG.info("[STUDIO_EDGE_DECONTAMINATION] %s", halo_info["actions"][-1])
     if save_foreground:
-        foreground.save(raw_path.with_name("normalized_foreground.png"))
+        foreground.save(raw_path.with_name("normalized_foreground.png"), **png_options)
     crop_box = None
     if school_id:
         from pipelines.school_id_framing import plan_school_id_crop
@@ -328,7 +410,10 @@ def finish_qwen_portrait(
             scale = padding_geometry["uniform_scale"]
             content_box = (ox, oy, ox + sw * scale, oy + sh * scale)
         start = perf_counter()
-        framing = plan_school_id_crop(foreground, size, content_box=content_box, preserve_frame=preserve_frame)
+        framing = plan_school_id_crop(
+            framing_source if framing_source is not None else foreground, size,
+            content_box=content_box, preserve_frame=preserve_frame,
+        )
         if timings is not None:
             timings["crop_assessment"] = perf_counter() - start
         normalized_path.with_name(
@@ -342,7 +427,7 @@ def finish_qwen_portrait(
         raw_path.with_name(raw_path.stem.removesuffix("_qwen_raw")),
         size,
         None if transparent else background,
-        crop_box=crop_box, **({"timings": timings} if timings is not None else {}),
+        crop_box=crop_box, fast_png=fast_png, **({"timings": timings} if timings is not None else {}),
     )
 
 
@@ -747,6 +832,9 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
                 Image.fromarray(cropped_rgb).save(qualification.directory / "face_aware_crop_preview.png")
                 person = Image.fromarray(cropped_rgb)
 
+    if client_direct:
+        from pipelines.studio_garment import visible_reference, conditioning_reference, direct_instructions
+        reference = visible_reference(reference)
     reference_pixels = np.asarray(reference.convert("RGB"))
     reference_review = getattr(qualification, "reference_review", None) if qualification_id is not None else None
     if reference_review is None:
@@ -760,7 +848,7 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
     if info.get("ref_class") != "GARMENT_ONLY" and not info.get("extracted"):
         raise RuntimeError("UNIFORM_REFERENCE_REVIEW_REQUIRED: garment extraction failed")
     garment_reference = Image.fromarray(garment)
-    admitted_artifacts = require_studio_uniform_admission() if qualification_id is None else None
+    admitted_artifacts = require_studio_uniform_admission(parallel=client_direct) if qualification_id is None else None
     verify_source = getattr(neck_input_provider, "verify_source", None)
     if pilot_directory is not None and neck_input_provider is None:
         from pipelines.studio_neck_compositing import StudioNeckPreflightReview
@@ -827,7 +915,18 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
                 "A patterned collar with coloured edging does not match the reference."
             )
     else:
-        prompt = build_qwen_uniform_prompt(collar_type)
+        if client_direct:
+            prompt, generation_options["negative_prompt"] = direct_instructions(garment_reference, collar_type)
+            if not transparent:
+                from local_enhance import backdrop_instruction
+                rgb = QwenEditPipeline._parse_bg_color(generation_background)
+                prompt = backdrop_instruction(",".join(map(str, rgb))) + prompt
+                avoid = "other background color, background gradients, background shadows, scenery, color spill, "
+                if rgb == (4, 126, 246):
+                    avoid += "pastel blue backdrop, light blue backdrop, white backdrop, washed-out backdrop, "
+                generation_options["negative_prompt"] = avoid + generation_options["negative_prompt"]
+        else:
+            prompt = build_qwen_uniform_prompt(collar_type)
         if qualification_id is None and light_review is not None:
             # Measure the actual conditioning image if an existing guard modified it.
             evidence = StudioLightReview(person).source if prepared else light_review.source
@@ -858,13 +957,10 @@ def run_studio_uniform(person, reference, *, job_id, background, collar_type, si
                            "Keep earrings or a bindi only if actually present in image 1. "
                            "Leave bare ears bare. Remove the original necklace and clothing badges.")
     if client_direct:
-        from PIL import ImageOps
-
-        # Preserve the validated direct Studio conditioning and four-step schedule.
-        garment_reference = ImageOps.contain(garment_reference, (672, 880), Image.Resampling.LANCZOS)
+        garment_reference = conditioning_reference(garment_reference)
         generation_options.update(
             studio_skip_review=True, studio_delight_50=True, seed=direct_seed, preserve_reference_aspect=True,
-            max_sequence_length=512, conditioning_max_dimension=512, true_cfg_scale=1.0,
+            max_sequence_length=512, conditioning_max_dimension=512, true_cfg_scale=1.15,
             width=672, height=880, max_generation_dimension=896,
         )
         generation_options["studio_artifact_directory"] = _private_review_directory(job_id, direct=True)
