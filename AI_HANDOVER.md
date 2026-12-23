@@ -4,6 +4,18 @@
 
 ## Local cleanup and next session
 
+### Latest outputs and legacy lab cleanup | 2026-12-23
+
+After both follow-up moves, `C:\AI\vsoul-studio\outputs\` contained **64,629 files**. The counts below are snapshots. Python may regenerate bytecode during later use.
+
+- `backups/outputs-cleanup-round2/` holds 214 files (198 duplicate regression images, 10 obsolete generation candidates and 6 logs) plus 7,360 bytecode files. All 7,360 retained sources compiled in memory. All 7,574 archived files (233.97 MiB) and the retained counterparts passed SHA-256 checks. All 65,087 remaining files matched the inventory. Three original checkout checks passed and all 95 Session 166 frozen files matched the tag.
+- `backups/legacy-lab-cleanup/` holds 458 files (147.75 MiB) from `production_acceptance/v13_3_20_lab/`, comprising 450 files from the pip-only `venv/`, two partial downloads and six logs. All 458 hashes matched. The remaining 64,629 files matched the expected paths, sizes and modification times.
+- Before each move the queues were idle and the selected files passed exclusive-access checks. After each move both desktop source manifests passed (103 files each), and all 20 CPU tests passed with zero CUDA initialization calls. Enhance replay differed at 25 pixels, the existing tolerance limit. These checks did not exercise live GPU generation.
+
+Keep `v13_3_20_lab/runtime/` (44,791 files, 9.20 GiB) and `upstream/` in place. The desktop uses isolated dependencies, but historical GPU scripts load DLLs from the runtime and commercial remediation tests use the upstream checkout.
+
+Both archives are private and relative to the session workspace (`../../backups/` from `work/source-push`). Each has `files/` mirroring the outputs tree, `manifest.csv`, `RESTORE.txt` and `desktop-tests.log`. Restore only to vacant paths while idle and verify hashes. These same-drive moves reclaimed no disk space. See `backups/outputs-cleanup-round2/production-folders.csv` for the audit before the lab cleanup.
+
 ### Outputs cleanup in the original checkout | 2026-12-23
 
 The private archive at `backups/outputs-cleanup/files/` in the session workspace mirrors `C:\AI\vsoul-studio\outputs\`. From `work/source-push`, use `../../backups/outputs-cleanup/`. Both locations are on the same drive, so the move did not free disk space.
