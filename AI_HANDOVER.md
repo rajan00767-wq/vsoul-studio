@@ -4,7 +4,14 @@
 
 ## Local cleanup and next session
 
-### Latest outputs and legacy lab cleanup | 2026-12-23
+### Evidence ZIP cleanup | 2026-12-23
+
+Four historical ZIPs (50.04 MiB) moved from `C:\AI\vsoul-studio\outputs\production_acceptance\` to the private session backup `backups/evidence-zip-cleanup/` (`../../backups/evidence-zip-cleanup/` from `work/source-push`). They cover V13.3.13 configurations G and H and the V13.3.43 and V13.3.44 photographic evidence. The move stayed on the same drive.
+
+- All queues were idle and exclusive file access succeeded before the move. All four backups passed SHA-256 and ZIP integrity checks. All 329 standalone matches were verified. The other 39 ZIPs retained their hashes, sizes and modification times. Keep those 39 in place. See `backups/evidence-zip-audit/decisions.csv` for dependencies and review notes.
+- All 20 CPU regression tests passed with zero CUDA initializations. Enhance replay differed by 25 pixels, the existing tolerance limit. The backup contains `desktop-tests.log`, `manifest.csv` and `RESTORE.txt`. Its `files/` tree mirrors `outputs/`. Restore only to vacant paths while idle and verify hashes before and after copying.
+
+### Outputs and legacy lab cleanup | 2026-12-23
 
 After both follow-up moves, `C:\AI\vsoul-studio\outputs\` contained **64,629 files**. The counts below are snapshots. Python may regenerate bytecode during later use.
 
