@@ -4,11 +4,25 @@
 
 ## Local cleanup and next session
 
-### Evidence ZIP cleanup | 2026-12-23
+### Evidence ZIP cleanup, round 2 | 2026-12-23
+
+**36 evidence ZIPs remain** in `C:\AI\vsoul-studio\outputs\production_acceptance\`. The 24 remaining review cases and 12 protected archives matched their original hashes, sizes and modification times. Keep them in place. The session workspace contains the per-archive assessment in `evidence-backup-review/decisions.csv`.
+
+The private backup `backups/evidence-zip-cleanup-round2/` (`../../backups/evidence-zip-cleanup-round2/` from `work/source-push`) holds three ZIPs totaling 64.19 MiB. Its `files/` tree mirrors `outputs/` on the same drive.
+
+- `V13_3_25_PHOTOGRAPHIC_QUALITY_EVIDENCE.zip`
+- `V13_3_26_QUALITY_EVIDENCE.zip`
+- `V13_3_27_PHOTOGRAPHIC_EVIDENCE.zip`
+
+All queues were idle and exclusive access checks passed before the move. All 193 members had exact matches in retained outputs or local backups. All three archived ZIPs passed SHA-256 and ZIP integrity checks. See `manifest.csv` and `RESTORE.txt` in the backup before restoring.
+
+All 20 isolated CPU regression tests passed with zero CUDA initialization calls. Enhance replay differed by 25 pixels, the existing tolerance limit. See `desktop-tests.log` in the backup.
+
+### Evidence ZIP cleanup, round 1 | 2026-12-23
 
 Four historical ZIPs (50.04 MiB) moved from `C:\AI\vsoul-studio\outputs\production_acceptance\` to the private session backup `backups/evidence-zip-cleanup/` (`../../backups/evidence-zip-cleanup/` from `work/source-push`). They cover V13.3.13 configurations G and H and the V13.3.43 and V13.3.44 photographic evidence. The move stayed on the same drive.
 
-- All queues were idle and exclusive file access succeeded before the move. All four backups passed SHA-256 and ZIP integrity checks. All 329 standalone matches were verified. The other 39 ZIPs retained their hashes, sizes and modification times. Keep those 39 in place. See `backups/evidence-zip-audit/decisions.csv` for dependencies and review notes.
+- All queues were idle and exclusive file access succeeded before the move. All four backups passed SHA-256 and ZIP integrity checks. All 329 standalone matches were verified. The other 39 ZIPs retained their hashes, sizes and modification times. Round 2 above subsequently archived three of those 39. See `backups/evidence-zip-audit/decisions.csv` for dependencies and review notes.
 - All 20 CPU regression tests passed with zero CUDA initializations. Enhance replay differed by 25 pixels, the existing tolerance limit. The backup contains `desktop-tests.log`, `manifest.csv` and `RESTORE.txt`. Its `files/` tree mirrors `outputs/`. Restore only to vacant paths while idle and verify hashes before and after copying.
 
 ### Outputs and legacy lab cleanup | 2026-12-23
