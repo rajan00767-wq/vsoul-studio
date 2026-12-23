@@ -1,8 +1,17 @@
-# VSoul Studio | Local desktop handover | 2026-12-22
+# VSoul Studio | Local desktop handover | 2026-12-23
 
 **Resume here.** This checkpoint supersedes the earlier status and next-step notes below. The local Windows app is ready for testing. No public deployment or commercial release was performed.
 
 ## Local cleanup and next session
+
+### Outputs cleanup in the original checkout | 2026-12-23
+
+The private archive at `backups/outputs-cleanup/files/` in the session workspace mirrors `C:\AI\vsoul-studio\outputs\`. From `work/source-push`, use `../../backups/outputs-cleanup/`. Both locations are on the same drive, so the move did not free disk space.
+
+- All four queues were empty and all 3,728 files passed exclusive-access checks. The archive contains 3,597 files from 39 completed test cases, 51 diagnostics, 14 server logs and 66 duplicate images (1.41 GiB total).
+- SHA-256 checks passed for every archived file and all 66 retained matching images. All 72,661 remaining files matched the audit by path, size and modification time. The original inventory is in `backups/outputs-audit-20261223/`.
+- All 95 frozen files matched the Session 166 tag. Both `source-push` and `local50` passed their respective 103-file source checks. Three original checkout checks and all 20 desktop CPU tests passed with zero CUDA initializations. Enhance replay differed at 25 pixels, the allowed limit, with no differences in the protected facial region.
+- See `outputs-cleanup-verify.log`, `manifest.json` and `RESTORE.txt` in the archive. If historical tests need these files, wait for idle workers, check hashes and restore only to vacant paths. Keep the archive outside Git.
 
 ### Scratch cleanup in the original checkout
 
