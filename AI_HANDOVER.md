@@ -4,13 +4,23 @@
 
 ## Local cleanup and next session
 
-Continue in `work/source-push` on `v13.3-local-enhance`. The last code change was `56bf600`. Commit `241caa57d8d76d21c5ec2fda201d90d36d98dc5c` recorded the first Markdown cleanup. The subsequent workspace cleanup was local only. The live desktop still uses `work/local50` and does not include the Phase 2.2 fixes.
+### Scratch cleanup in the original checkout
+
+Backup paths below are relative to the session workspace, two directories above `work/source-push`. Keep these private backups outside Git.
+
+- `backups/scratch-session-archive/scratch/` mirrors `C:\AI\vsoul-studio\scratch\`. It contains `session102/B`, `session103/B`, `session104/B` and the six logs from `session122` and `session129`. All 22 archived files (20.04 GiB) passed SHA-256 verification. The 16 build files matched their corresponding `A` copies, which remain in place. The move stayed on C: and freed little disk space.
+- Before repeating an A/B build comparison, read `backups/scratch-session-archive/RESTORE.txt` and copy the relevant `B` folder back to its original path only if vacant. Verify against `manifest.json` in the same backup directory.
+- `backups/scratch-log-cleanup/logs/` holds 144 earlier top-level scratch logs. The 63 cleared bytecode files can be regenerated from their retained Python sources. See `backups/scratch-log-cleanup/manifest.json` and `session-review.csv` for the cleanup record and the earlier 88-session audit. The audit predates the five folder moves.
+
+Leave shared model files, provisioning caches and portrait evidence in place. Three historical review directories in `session157_dev` were inaccessible. No application restart, GPU run or deployment accompanied these moves.
+
+Continue in `work/source-push` on `v13.3-local-enhance`. The Phase 2.2 application changes were in `56bf600`. Commit `241caa57d8d76d21c5ec2fda201d90d36d98dc5c` recorded the first Markdown cleanup. The subsequent workspace cleanup was local only. The live desktop still uses `work/local50` and does not include the Phase 2.2 fixes.
 
 ### Documentation layout and overnight archive
 
 On `v13.3-local-enhance` the three root Markdown files are `README.md`, `CLAUDE.md` and this handover. Read [development instructions](docs/AGENTS.md) explicitly when working outside `docs/` because tools may only discover instructions in ancestor directories. See the [model license registry](docs/MODEL_LICENSE_REGISTRY.md) and [historical reports](docs/reports/). Older reports and recovery manifests describe paths at the time of capture.
 
-The separate original checkout at `C:\AI\vsoul-studio` had ten historical files, six completed overnight runs and two completed smoke tests moved to `backups/overnight-cleanup/files/` in the session workspace. Restore from the same relative path after checking `manifest.json`. Four smoke-test folders without summaries remain in place. The scratch audit is in `backups/overnight-cleanup/`. No scratch files were moved. Shared models, prior evidence and inaccessible review directories need separate review before cleanup.
+The separate original checkout at `C:\AI\vsoul-studio` had ten historical files, six completed overnight runs and two completed smoke tests moved to `backups/overnight-cleanup/files/` in the session workspace. Restore from the same relative path after checking `manifest.json`. Four smoke-test folders without summaries remain in place. The scratch audit is in `backups/overnight-cleanup/`. The overnight archive preceded the separate scratch cleanup above. Shared models, prior evidence and inaccessible review directories need separate review before cleanup.
 
 All 10,494 archived files passed SHA-256 verification. Both reporting checks passed in the original checkout. All 20 desktop CPU tests passed again after the documentation move with zero CUDA initialization calls. The logs are in `backups/overnight-cleanup/`. Historical evidence builders now collect reports from `docs/reports/`. For old packages, copy the relevant archived Markdown there in an isolated checkout first. In particular, the prior cleanup archived all V13.3.36 and V13.3.40 reports. Source-only ZIP checks can also flag the two intentionally ignored CSV outputs, `TEST_RESULTS.csv` and `FRESH_INFERENCE_BENCHMARK.csv`. Keep them out of Git.
 
